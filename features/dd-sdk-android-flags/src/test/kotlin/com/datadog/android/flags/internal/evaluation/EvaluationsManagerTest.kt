@@ -26,6 +26,9 @@ import com.datadog.android.flags.FlagsStateListener
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.FlagsStateManager
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.LogcatFlagsDebugLogger
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
@@ -3013,6 +3016,129 @@ internal class EvaluationsManagerTest {
         }.whenever(mockDataStore).value<FlagsStateEntry>(any(), anyOrNull(), any(), any())
         return DefaultFlagsRepository(mockSdkCore, fakeTargetingKey, mockDataStore, null)
     }
+
+    // region Debug records
+
+    @Test
+    fun `M reach Ready and call back W updateEvaluationsForContext() {debug record sink throws}`(
+        @Forgery fakeContext: EvaluationContext,
+        @StringForgery fakeClientName: String,
+        @StringForgery fakeInstanceId: String,
+        @StringForgery fakeMessage: String,
+        @Mock mockCallback: EvaluationContextCallback
+    ) {
+        // Given
+        whenever(
+            mockInternalLogger.log(
+                eq(InternalLogger.Level.DEBUG),
+                eq(InternalLogger.Target.USER),
+                any(),
+                anyOrNull(),
+                any(),
+                anyOrNull()
+            )
+        ) doAnswer {
+            it.getArgument<() -> String>(2).invoke()
+            error(fakeMessage)
+        }
+        val debugLogger = LogcatFlagsDebugLogger(mockInternalLogger, mockTimeProvider, fakeClientName, fakeInstanceId)
+        val stateManager = FlagsStateManager(
+            DDCoreStateHolder.create(
+                initialState = FlagsClientState.NotReady,
+                onStateChanged = FlagsStateListener::onStateChanged
+            )
+        )
+        val testedManager = createDebugManager(stateManager, fakeInstanceId, debugLogger)
+        stubEmptyResponse(fakeContext)
+
+        // When
+        assertDoesNotThrow { testedManager.updateEvaluationsForContext(fakeContext, mockCallback) }
+
+        // Then
+        verify(mockCallback).onSuccess()
+        assertThat(stateManager.getCurrentState()).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M send the debug instance ID and write the installation W updateEvaluationsForContext()`(
+        @Forgery fakeContext: EvaluationContext,
+        @StringForgery fakeInstanceId: String,
+        @Mock mockDebugLogger: FlagsDebugLogger
+    ) {
+        // Given
+        val testedManager = createDebugManager(mockFlagsStateManager, fakeInstanceId, mockDebugLogger)
+        stubEmptyResponse(fakeContext)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        argumentCaptor<Diagnostics> {
+            verify(mockAssignmentsDownloader).readPrecomputedFlags(eq(fakeContext), eq(fakeDatadogContext), capture())
+            assertThat(firstValue.sdk.instanceId).isEqualTo(fakeInstanceId)
+        }
+        argumentCaptor<() -> Map<String, Any?>> {
+            verify(mockDebugLogger).event(eq(FlagsDebugEvent.CONFIGURATION_INSTALLED), capture())
+            val details = firstValue.invoke()
+            assertThat(details["source"]).isEqualTo("network")
+            assertThat(details["flagCount"]).isEqualTo(0)
+            assertThat(details["state"]).isEqualTo("READY")
+        }
+    }
+
+    @Test
+    fun `M write the previous and new states W updateEvaluationsForContext()`(
+        @Forgery fakeContext: EvaluationContext,
+        @StringForgery fakeInstanceId: String,
+        @Mock mockDebugLogger: FlagsDebugLogger
+    ) {
+        // Given
+        val testedManager = createDebugManager(mockFlagsStateManager, fakeInstanceId, mockDebugLogger)
+        stubEmptyResponse(fakeContext)
+
+        // When
+        testedManager.updateEvaluationsForContext(fakeContext)
+
+        // Then
+        argumentCaptor<() -> Map<String, Any?>> {
+            verify(mockDebugLogger, atLeastOnce()).event(eq(FlagsDebugEvent.PROVIDER_STATE_CHANGED), capture())
+            val states = allValues.map { it.invoke() }
+            assertThat(states.first()["previousState"]).isEqualTo("NOT_READY")
+            assertThat(states.last()["state"]).isEqualTo("READY")
+            assertThat(states.last()["error"]).isNull()
+            states.zipWithNext().forEach { (previous, next) ->
+                assertThat(next["previousState"]).isEqualTo(previous["state"])
+            }
+        }
+    }
+
+    private fun createDebugManager(
+        flagStateManager: FlagsStateManager,
+        instanceId: String,
+        debugLogger: FlagsDebugLogger
+    ): EvaluationsManager = EvaluationsManager(
+        sdkCore = mockSdkCore,
+        executorService = mockExecutorService,
+        internalLogger = mockInternalLogger,
+        flagsRepository = mockFlagsRepository,
+        assignmentsReader = mockAssignmentsDownloader,
+        precomputeMapper = mockPrecomputeMapper,
+        flagStateManager = flagStateManager,
+        initializationTimeoutMs = null,
+        initializationTimeoutScheduler = { _, _ -> {} },
+        experimentationOptOut = ExperimentationOptOut(),
+        instanceId = instanceId,
+        debugLogger = debugLogger
+    )
+
+    private fun stubEmptyResponse(context: EvaluationContext) {
+        whenever(
+            mockAssignmentsDownloader.readPrecomputedFlags(eq(context), eq(fakeDatadogContext), isA<Diagnostics>())
+        ) doReturn PrecomputedAssignmentsResponse("response", null)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+    }
+
+    // endregion
 
     private fun createManagerWithRepository(repository: FlagsRepository): EvaluationsManager = EvaluationsManager(
         sdkCore = mockSdkCore,

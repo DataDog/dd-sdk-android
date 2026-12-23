@@ -8,6 +8,11 @@ package com.datadog.android.flags.internal.repository.net
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.ExperimentationOptOutMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.debugFields
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.evaluation.wireValue
 import com.datadog.android.flags.internal.model.AssignmentsResponse
@@ -25,7 +30,8 @@ import com.google.gson.JsonParseException
  */
 internal class PrecomputeMapper(
     private val internalLogger: InternalLogger,
-    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED
+    private val experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
 ) {
     private val warnedDestinations = mutableSetOf<String>()
 
@@ -64,8 +70,23 @@ internal class PrecomputeMapper(
             }
             if (assignments.values.any { !VariationType.isSupported(it.variationType) }) warnUnsupportedType()
             warnUnknownDestinations(assignments.values)
+            debugLogger.event(FlagsDebugEvent.CONFIGURATION_DECODED) {
+                mapOf(
+                    FlagsDebugField.FLAG_COUNT to assignments.size,
+                    "obfuscated" to (obfuscation != null),
+                    "observeFullEvaluationData" to observeFullEvaluationData,
+                    "flags" to assignments.mapValues { (_, flag) -> flag.debugFields() }
+                )
+            }
             PrecomputedAssignments(assignments, obfuscation, observeFullEvaluationData)
         } else {
+            debugLogger.event(FlagsDebugEvent.CONFIGURATION_REJECTED) {
+                mapOf(
+                    FlagsDebugField.REASON to "experimentation_policy_mismatch",
+                    "mode" to experimentationOptOutMode.wireValue,
+                    "optedOut" to (experimentationOptOut != null)
+                )
+            }
             internalLogger.log(
                 InternalLogger.Level.WARN,
                 InternalLogger.Target.USER,
@@ -83,6 +104,10 @@ internal class PrecomputeMapper(
             null
         }
     } catch (e: JsonParseException) {
+        debugLogger.event(FlagsDebugEvent.CONFIGURATION_DECODE_FAILED) {
+            // Parser messages can quote response text, which a credentialed response must not expose.
+            mapOf("errorType" to e.javaClass.name, "message" to if (redactErrors) null else e.message)
+        }
         logParseFailure(e, redactErrors)
         null
     }

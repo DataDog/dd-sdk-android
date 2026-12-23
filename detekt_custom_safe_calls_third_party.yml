@@ -1210,6 +1210,7 @@ datadog:
       - "okhttp3.Headers.Builder.build()"
       - "okhttp3.Headers.Builder.constructor()"
       - "okhttp3.Headers.getDate(kotlin.String)"
+      - "okhttp3.Headers.names()"
       - "okhttp3.Headers.toMultimap()"
       - "okhttp3.Headers.values(kotlin.String)"
       - "okhttp3.HttpUrl.host()"
@@ -1272,6 +1273,7 @@ datadog:
       # region org.json
       - "org.json.JSONArray.constructor()"
       - "org.json.JSONArray.length()"
+      - "org.json.JSONArray.opt(kotlin.Int)"
       - "org.json.JSONArray.put(kotlin.Any?)"
       - "org.json.JSONArray.toJsonArray()"
       - "org.json.JSONObject.constructor()"

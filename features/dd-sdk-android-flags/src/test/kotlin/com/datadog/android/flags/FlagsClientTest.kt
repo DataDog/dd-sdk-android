@@ -17,9 +17,12 @@ import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.internal.DatadogFlagsClient
 import com.datadog.android.flags.internal.FlagsFeature
 import com.datadog.android.flags.internal.NoOpFlagsClient
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
+import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
+import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -27,6 +30,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.Call
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -39,8 +43,10 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -65,6 +71,15 @@ internal class FlagsClientTest {
 
     @Mock
     lateinit var mockSecondFlagsClient: FlagsClient
+
+    @Mock
+    lateinit var mockClientSdkCore: FeatureSdkCore
+
+    @Mock
+    lateinit var mockClientFeatureScope: FeatureScope
+
+    @Mock
+    lateinit var mockClientDataStore: DataStoreHandler
 
     @BeforeEach
     fun `set up`() {
@@ -191,6 +206,53 @@ internal class FlagsClientTest {
 
         // Then
         assertThat(client.getFlagAssignmentsSnapshot()).containsOnlyKeys(fakeFlagKey)
+    }
+
+    @Test
+    fun `M write the requested and effective selection W createInternal() {flag selection}`(
+        @StringForgery(regex = "[a-z]{1,32}") fakeTag: String,
+        @StringForgery fakeClientName: String
+    ) {
+        // Given
+        val configuration = FlagsConfiguration.Builder()
+            .trackEvaluations(false)
+            .flagSelection(tags = listOf(" $fakeTag ", fakeTag), keyPatterns = null)
+            .build()
+
+        // When
+        createClient(configuration, fakeClientName)
+
+        // Then
+        val details = debugRecord(FlagsDebugEvent.CONFIGURATION_SELECTION).getJSONObject("details")
+        assertThat(details.getJSONObject("requested").getJSONArray("tags").toString())
+            .isEqualTo(JSONArray(listOf(" $fakeTag ", fakeTag)).toString())
+        assertThat(details.getJSONObject("requested").isNull("keyPatterns")).isTrue()
+        assertThat(details.getJSONObject("effective").getJSONArray("tags").toString())
+            .isEqualTo(JSONArray(listOf(fakeTag)).toString())
+        assertThat(details.getJSONObject("effective").getJSONArray("keyPatterns").length()).isZero()
+        assertThat(details.isNull("error")).isTrue()
+    }
+
+    @Test
+    fun `M write the drop reason W createInternal() {too many flag selection values}`(
+        @StringForgery(regex = "[a-z]{1,32}") fakeTag: String,
+        @StringForgery fakeClientName: String
+    ) {
+        // Given
+        val fakeTags = (0..FlagSelectionCanonicalizer.MAX_VALUES).map { "$fakeTag$it" }
+        val configuration = FlagsConfiguration.Builder()
+            .trackEvaluations(false)
+            .flagSelection(tags = fakeTags, keyPatterns = null)
+            .build()
+
+        // When
+        createClient(configuration, fakeClientName)
+
+        // Then
+        val details = debugRecord(FlagsDebugEvent.CONFIGURATION_SELECTION).getJSONObject("details")
+        assertThat(details.getJSONObject("requested").getJSONArray("tags").length()).isEqualTo(fakeTags.size)
+        assertThat(details.isNull("effective")).isTrue()
+        assertThat(details.getString("error")).isEqualTo(FlagSelectionError.TOO_MANY_VALUES.reason)
     }
 
     // region Static Flag Resolution Methods
@@ -424,4 +486,42 @@ internal class FlagsClientTest {
     }
 
     // endregion
+
+    private fun createClient(configuration: FlagsConfiguration, name: String) {
+        whenever(mockClientSdkCore.internalLogger).thenReturn(mockInternalLogger)
+        whenever(mockClientSdkCore.timeProvider).thenReturn(mock())
+        whenever(mockClientSdkCore.createSingleThreadExecutorService(any())).thenReturn(mock<ExecutorService>())
+        whenever(mockClientSdkCore.createOkHttpCallFactory(any())).thenReturn(mock<Call.Factory>())
+        whenever(mockClientFeatureScope.dataStore).thenReturn(mockClientDataStore)
+        whenever(mockClientSdkCore.getFeature(FLAGS_FEATURE_NAME)).thenReturn(mockClientFeatureScope)
+        FlagsClient.createInternal(
+            configuration = configuration,
+            featureSdkCore = mockClientSdkCore,
+            flagsFeature = FlagsFeature(mockClientSdkCore, configuration),
+            evaluationsFeature = null,
+            name = name,
+            evaluationTelemetryOptOutParameterEnabled = false
+        )
+    }
+
+    private fun debugRecord(event: String): JSONObject {
+        val messages = argumentCaptor<() -> String> {
+            verify(mockInternalLogger, atLeastOnce()).log(
+                eq(InternalLogger.Level.DEBUG),
+                eq(InternalLogger.Target.USER),
+                capture(),
+                isNull(),
+                eq(false),
+                isNull()
+            )
+        }.allValues.map { it() }
+        return messages
+            .filter { it.startsWith("$DEBUG_RECORD_PREFIX{") }
+            .map { JSONObject(it.removePrefix(DEBUG_RECORD_PREFIX)) }
+            .single { it.getString("event") == event }
+    }
+
+    companion object {
+        private const val DEBUG_RECORD_PREFIX = "${FlagsFeature.LOG_TAG} "
+    }
 }

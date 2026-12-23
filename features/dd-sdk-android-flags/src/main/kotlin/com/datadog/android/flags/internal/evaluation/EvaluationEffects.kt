@@ -7,9 +7,17 @@
 package com.datadog.android.flags.internal.evaluation
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
 
 /** Delivers committed transitions in order, without holding the context policy lock. */
-internal class EvaluationEffects(private val lock: Any, private val logger: InternalLogger) {
+internal class EvaluationEffects(
+    private val lock: Any,
+    private val logger: InternalLogger,
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
+) {
     private val pending = ArrayDeque<() -> Unit>()
     private var draining = false
 
@@ -42,6 +50,7 @@ internal class EvaluationEffects(private val lock: Any, private val logger: Inte
                 { "A feature flags state listener or evaluation callback failed." },
                 throwable
             )
+            debugLogger.event(FlagsDebugEvent.PROVIDER_LISTENER_FAILED) { mapOf(FlagsDebugField.ERROR to throwable) }
         }
     }
 }

@@ -22,6 +22,8 @@ import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
 import com.datadog.android.flags.internal.evaluation.InitializationTimeoutScheduler
 import com.datadog.android.flags.internal.net.ExposuresRequestFactory
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
@@ -105,7 +107,7 @@ internal class FlagsFeature(
 
     // region Domain Objects
 
-    private val flagSelectionResult = FlagSelectionCanonicalizer.canonicalize(flagsConfiguration.flagSelection)
+    internal val flagSelectionResult = FlagSelectionCanonicalizer.canonicalize(flagsConfiguration.flagSelection)
 
     internal val flagSelection: CanonicalFlagSelection? =
         (flagSelectionResult as? FlagSelectionResult.Selected)?.selection
@@ -298,6 +300,15 @@ internal class FlagsFeature(
             }
         }
         val existingMode = (existingClient as? DatadogFlagsClient)?.experimentationOptOut?.mode
+        // The strict policy below can throw, so the record comes first.
+        (existingClient as? DatadogFlagsClient)?.debugLogger?.event(FlagsDebugEvent.INIT_FAILED) {
+            mapOf(
+                FlagsDebugField.REASON to "name_reused",
+                "configuration" to "ignored",
+                "requestedExperimentationOptOutMode" to experimentationOptOutMode,
+                "existingExperimentationOptOutMode" to existingMode
+            )
+        }
         val message = if (existingMode != null && existingMode != experimentationOptOutMode) {
             "Attempted to create a FlagsClient named '$name' with experimentation opt-out mode " +
                 "$experimentationOptOutMode, but one already exists with mode $existingMode. " +
@@ -378,7 +389,7 @@ internal class FlagsFeature(
     }
 
     internal companion object {
-        private const val LOG_TAG = "[Datadog Flags]"
+        internal const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
         internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =

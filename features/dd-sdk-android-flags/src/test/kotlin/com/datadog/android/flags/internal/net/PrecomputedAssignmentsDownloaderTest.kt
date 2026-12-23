@@ -9,6 +9,8 @@ package com.datadog.android.flags.internal.net
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
@@ -35,6 +37,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.assertj.core.api.Assertions.assertThat
+import org.json.JSONObject
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -78,6 +81,9 @@ internal class PrecomputedAssignmentsDownloaderTest {
     @Mock
     lateinit var mockCall: Call
 
+    @Mock
+    lateinit var mockDebugLogger: FlagsDebugLogger
+
     @Forgery
     lateinit var fakeDiagnostics: Diagnostics
 
@@ -98,7 +104,8 @@ internal class PrecomputedAssignmentsDownloaderTest {
         testedDownloader = PrecomputedAssignmentsDownloader(
             callFactory = mockCallFactory,
             internalLogger = mockInternalLogger,
-            requestFactory = mockRequestFactory
+            requestFactory = mockRequestFactory,
+            debugLogger = mockDebugLogger
         )
     }
 
@@ -751,7 +758,132 @@ internal class PrecomputedAssignmentsDownloaderTest {
 
     // endregion
 
+    // region Debug records
+
+    @Test
+    fun `M write the request without credential values W readPrecomputedFlags() {assignment token}`(
+        @StringForgery fakeToken: String,
+        @StringForgery fakeClientToken: String,
+        @StringForgery fakeQueryValue: String,
+        @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeUrl: String,
+        @StringForgery fakeResponseBody: String
+    ) {
+        // Given
+        val fakeRequest = Request.Builder()
+            .url("$fakeUrl?token=$fakeQueryValue")
+            .header("dd-client-token", fakeClientToken)
+            .header(AssignmentAuthorization.HEADER, fakeToken)
+            .post("{\"key\":\"value\"}".toRequestBody("application/json".toMediaType()))
+            .build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, fakeToken))
+            .doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)) doReturn mockCall
+        whenever(mockCall.execute()) doReturn createSuccessfulResponse(fakeResponseBody, fakeUrl)
+
+        // When
+        testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, fakeToken)
+
+        // Then
+        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_STARTED)
+        assertThat(details["endpoint"]).isEqualTo(fakeUrl.replaceFirst(".com/", ".com:443/"))
+        assertThat(details["endpointQueryPresent"]).isEqualTo(true)
+        assertThat(details["headerNames"] as List<*>).containsExactly("dd-client-token")
+        assertThat(details["assignmentCredentialPresent"]).isEqualTo(true)
+        assertThat((details["body"] as JSONObject).getString("key")).isEqualTo("value")
+        assertThat(details.toString()).doesNotContain(fakeToken, fakeClientToken, fakeQueryValue)
+    }
+
+    @Test
+    fun `M omit the endpoint path W readPrecomputedFlags() {custom endpoint}`(
+        @StringForgery(regex = "https://[a-z]+\\.com") fakeHost: String,
+        @StringForgery(regex = "[a-z]{8,16}") fakePathSecret: String,
+        @StringForgery fakeResponseBody: String
+    ) {
+        // Given
+        val fakeUrl = "$fakeHost/$fakePathSecret/precompute-assignments"
+        val fakeRequest = Request.Builder().url(fakeUrl).build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics))
+            .doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)) doReturn mockCall
+        whenever(mockCall.execute()) doReturn createSuccessfulResponse(fakeResponseBody, fakeUrl)
+        testedDownloader = PrecomputedAssignmentsDownloader(
+            callFactory = mockCallFactory,
+            internalLogger = mockInternalLogger,
+            requestFactory = mockRequestFactory,
+            customEndpointConfigured = true,
+            debugLogger = mockDebugLogger
+        )
+
+        // When
+        testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+
+        // Then
+        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_STARTED)
+        assertThat(details["endpoint"]).isEqualTo("$fakeHost:443")
+        assertThat(details["customEndpointConfigured"]).isEqualTo(true)
+        assertThat(details.toString()).doesNotContain(fakePathSecret)
+    }
+
+    @Test
+    fun `M write the failure without the credentialed message W readPrecomputedFlags() {transport failure}`(
+        @BoolForgery fakeCredentialed: Boolean,
+        @StringForgery fakeToken: String,
+        @StringForgery fakeMessage: String,
+        @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeUrl: String
+    ) {
+        // Given
+        val fakeRequest = Request.Builder().url(fakeUrl).build()
+        val token = fakeToken.takeIf { fakeCredentialed }
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, token))
+            .doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)) doReturn mockCall
+        whenever(mockCall.execute()) doThrow IOException(fakeMessage)
+
+        // When
+        if (token == null) {
+            testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+        } else {
+            testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, token)
+        }
+
+        // Then
+        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_FAILED)
+        assertThat(details["errorType"]).isEqualTo(IOException::class.java.name)
+        assertThat(details["message"]).isEqualTo(if (fakeCredentialed) null else fakeMessage)
+    }
+
+    @Test
+    fun `M write the status without the body W readPrecomputedFlags() {error response}`(
+        @StringForgery fakeErrorBody: String,
+        @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeUrl: String
+    ) {
+        // Given
+        val fakeRequest = Request.Builder().url(fakeUrl).build()
+        whenever(mockRequestFactory.create(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics))
+            .doReturn(fakeRequest)
+        whenever(mockCallFactory.newCall(fakeRequest)) doReturn mockCall
+        whenever(mockCall.execute()) doReturn createUnsuccessfulResponse(HTTP_SERVER_ERROR, fakeUrl, fakeErrorBody)
+
+        // When
+        testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
+
+        // Then
+        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_COMPLETED)
+        assertThat(details["httpStatus"]).isEqualTo(HTTP_SERVER_ERROR)
+        assertThat(details["ok"]).isEqualTo(false)
+        assertThat(details["authorizationRejected"]).isEqualTo(false)
+        assertThat(details.toString()).doesNotContain(fakeErrorBody)
+    }
+
+    // endregion
+
     // region Helper methods
+
+    private fun capturedDebugDetails(event: String): Map<String, Any?> {
+        val details = argumentCaptor<() -> Map<String, Any?>>()
+        verify(mockDebugLogger).event(eq(event), details.capture())
+        return details.firstValue.invoke()
+    }
 
     private fun stubSuccessfulCall(
         body: String,
@@ -795,4 +927,8 @@ internal class PrecomputedAssignmentsDownloaderTest {
         .build()
 
     // endregion
+
+    companion object {
+        private const val HTTP_SERVER_ERROR = 500
+    }
 }
