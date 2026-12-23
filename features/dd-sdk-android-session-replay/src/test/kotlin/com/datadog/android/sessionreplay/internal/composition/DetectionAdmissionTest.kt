@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import com.datadog.android.sessionreplay.internal.composition.DetectionAdmission.Companion.DEFAULT_MIN_SIZE
 import com.datadog.android.sessionreplay.internal.composition.DetectionAdmission.Companion.SETTLE_DELAY_NS
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -19,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.times
@@ -112,7 +114,7 @@ internal class DetectionAdmissionTest {
         // Given
         testedAdmission.admits(fakeSignature)
         val firstCheck = scheduledTasks(1).single()
-        testedAdmission.snapshotStarted()
+        testedAdmission.snapshotStarted(1)
 
         // When
         firstCheck.invoke()
@@ -141,6 +143,79 @@ internal class DetectionAdmissionTest {
 
         // Then
         scheduledTasks(1)
+    }
+
+    @Test
+    fun `M admit stable pixels and stop recapturing W snapshotStarted + admits { exceeds initial capacity }`() {
+        // Given
+        testedAdmission = DetectionAdmission(mockScheduler, mockRecaptureTrigger)
+        val fakeCaptureCount = DEFAULT_MIN_SIZE + 1
+        val checks = ArrayDeque<() -> Unit>()
+        whenever(mockScheduler.schedule(any(), any())) doAnswer {
+            checks.addLast(it.getArgument(1))
+            CancellableCaptureWork.NONE
+        }
+
+        // When
+        val admittedCounts = (0 until 6).map { _ ->
+            testedAdmission.snapshotStarted(fakeCaptureCount)
+            val admitted = (0 until fakeCaptureCount).count { testedAdmission.admits(it.toLong()) }
+            while (checks.isNotEmpty()) checks.removeFirst().invoke()
+            admitted
+        }
+
+        // Then
+        assertThat(admittedCounts).containsExactly(0, 501, 501, 501, 501, 501)
+        verify(mockRecaptureTrigger).requestRecapture()
+        scheduledTasks(1)
+    }
+
+    @Test
+    fun `M release excess history W snapshotStarted + admits { a smaller snapshot follows }`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        testedAdmission.snapshotStarted(FAKE_MAX_SIZE + 1)
+        repeat(FAKE_MAX_SIZE + 1) { testedAdmission.admits(fakeSignature + it) }
+
+        // When
+        testedAdmission.snapshotStarted(0)
+        val admitted = testedAdmission.admits(fakeSignature)
+
+        // Then
+        assertThat(admitted).isFalse()
+    }
+
+    @Test
+    fun `M wait for stable pixels W snapshotStarted + admits { changing snapshots exceed initial capacity }`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        val fakeCaptureCount = FAKE_MAX_SIZE + 1
+        testedAdmission.snapshotStarted(fakeCaptureCount)
+        repeat(fakeCaptureCount) { testedAdmission.admits(fakeSignature + it) }
+
+        // When
+        val admittedCounts = (1..6).map { round ->
+            testedAdmission.snapshotStarted(fakeCaptureCount)
+            val admitted = (0 until fakeCaptureCount).count {
+                testedAdmission.admits(fakeSignature + round * fakeCaptureCount + it)
+            }
+            scheduledTasks(round).last().invoke()
+            admitted
+        }
+
+        // Then
+        assertThat(admittedCounts).containsOnly(0)
+        verifyNoInteractions(mockRecaptureTrigger)
+        scheduledTasks(7).last().invoke()
+        verify(mockRecaptureTrigger).requestRecapture()
+        testedAdmission.snapshotStarted(fakeCaptureCount)
+        val stable = (0 until fakeCaptureCount).map {
+            testedAdmission.admits(fakeSignature + 6 * fakeCaptureCount + it)
+        }
+        assertThat(stable).containsOnly(true)
+        scheduledTasks(7)
     }
 
     @Test
