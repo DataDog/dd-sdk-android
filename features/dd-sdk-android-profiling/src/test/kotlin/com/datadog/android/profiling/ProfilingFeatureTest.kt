@@ -1955,7 +1955,7 @@ internal class ProfilingFeatureTest {
         mockInternalLogger.verifyLog(
             level = InternalLogger.Level.DEBUG,
             target = InternalLogger.Target.USER,
-            message = ProfilingFeature.LOG_TRIGGER_PROFILING_DROPPED_QUOTA_DENIED.format(
+            message = ProfilingFeature.LOG_ANR_PROFILE_DROPPED_QUOTA_DENIED.format(
                 Locale.US,
                 QuotaResult.QUOTA_EXCEEDED.reason.rawValue
             ),
