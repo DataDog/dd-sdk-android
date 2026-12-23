@@ -112,11 +112,10 @@ internal class PixelFallbackSnapshotProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
 
-    // A recapture for the captures that the detector turned away, which waits for progress before the next.
-    private val retryRecaptureRequested = AtomicBoolean(false)
-
-    // A recapture that was asked for while another one was awaited, and goes out when that one is over.
-    private val retryRecaptureMissed = AtomicBoolean(false)
+    // Retries wait for progress; record a request made while another is outstanding in the same transition.
+    private val retryRecaptureLock = Any()
+    private var retryRecaptureRequested = false
+    private var retryRecaptureMissed = false
     private val lastResolvedCount = AtomicInteger(0)
     private val placeholdersRemain = AtomicBoolean(false)
 
@@ -133,8 +132,10 @@ internal class PixelFallbackSnapshotProcessor(
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
             if (pending.isEmpty()) {
-                retryRecaptureRequested.set(false)
-                retryRecaptureMissed.set(false)
+                synchronized(retryRecaptureLock) {
+                    retryRecaptureRequested = false
+                    retryRecaptureMissed = false
+                }
                 lastResolvedCount.set(0)
                 placeholdersRemain.set(false)
             }
@@ -186,16 +187,26 @@ internal class PixelFallbackSnapshotProcessor(
     }
 
     private fun requestRetryRecapture() {
-        if (retryRecaptureRequested.compareAndSet(false, true)) {
-            recaptureTrigger.requestRecapture()
-        } else {
-            retryRecaptureMissed.set(true)
+        val request = synchronized(retryRecaptureLock) {
+            if (retryRecaptureRequested) {
+                retryRecaptureMissed = true
+                false
+            } else {
+                retryRecaptureRequested = true
+                true
+            }
         }
+        if (request) recaptureTrigger.requestRecapture()
     }
 
     private fun allowRetryRecapture() {
-        retryRecaptureRequested.set(false)
-        if (retryRecaptureMissed.getAndSet(false)) requestRetryRecapture()
+        val request = synchronized(retryRecaptureLock) {
+            val missed = retryRecaptureMissed
+            retryRecaptureRequested = missed
+            retryRecaptureMissed = false
+            missed
+        }
+        if (request) recaptureTrigger.requestRecapture()
     }
 
     private fun finish(

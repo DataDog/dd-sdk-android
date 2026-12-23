@@ -43,6 +43,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
@@ -56,6 +57,10 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.lang.ref.WeakReference
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -1398,6 +1403,98 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M preserve the retry W process { unavailable detection races with snapshot progress }`(
+        @StringForgery fakeScope: String,
+        @StringForgery fakeResourceId: String,
+        @Mock stubToken: CaptureWorkToken
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val stubGeneration = mock<CaptureGenerationContext> {
+            on { isActive() } doReturn true
+            on { remainingBudgetNs() } doReturn FAKE_DEADLINE_NS
+            on { createWorkToken() } doReturn stubToken
+        }
+        whenever(stubToken.isValid()) doReturn true
+        var fakeSignature = 0L
+        whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doAnswer { fakeSignature }
+        whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doAnswer { fakeSignature + 1 }
+        val callbacks = mutableMapOf<Bitmap, (TextDetectionOutcome) -> Unit>()
+        val detector = textDetector { bitmap, callback -> callbacks[bitmap] = callback }
+        lateinit var resourceCallback: ResourceResolverCallback
+        whenever(mockResourceResolver.resolveResourceIdFromBitmap(any(), any())) doAnswer {
+            resourceCallback = it.getArgument(1)
+            Unit
+        }
+        val recaptures = AtomicInteger()
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptures.incrementAndGet() })
+        val workers = Executors.newFixedThreadPool(2)
+        val barrier = CyclicBarrier(3)
+        try {
+            repeat(40_000) {
+                fakeSignature = it.toLong() * 2
+                fakeScheduler.scheduled.clear()
+                fakeWorkTokens.clear()
+                clearInvocations(
+                    mockResourceResolver,
+                    mockSignatureGenerator,
+                    mockInFlightDetections,
+                    mockDetection,
+                    mockDetectionAdmission,
+                    stubGeneration,
+                    stubToken,
+                    fixture.bitmap,
+                    fixture.otherBitmap
+                )
+                process(
+                    fixture,
+                    detector,
+                    captures = emptyList(),
+                    testedProcessor = testedProcessor,
+                    generation = stubGeneration
+                )
+                recaptures.set(0)
+                process(fixture, detector, testedProcessor = testedProcessor, generation = stubGeneration)
+                fakeScheduler.scheduled.last().second()
+                callbacks.getValue(fixture.bitmap)(TextDetectionOutcome.Unavailable)
+                val processed = process(
+                    fixture,
+                    detector,
+                    captures = listOf(fixture.pending, fixture.otherPending),
+                    snapshot = fixture.twoPixelSnapshot,
+                    testedProcessor = testedProcessor,
+                    generation = stubGeneration
+                )
+                callbacks.getValue(fixture.otherBitmap)(TextDetectionOutcome.Detected(emptyList()))
+                val unavailable = callbacks.getValue(fixture.bitmap)
+
+                // When
+                val detection = workers.submit {
+                    barrier.await(10, TimeUnit.SECONDS)
+                    unavailable(TextDetectionOutcome.Unavailable)
+                }
+                val encoding = workers.submit {
+                    barrier.await(10, TimeUnit.SECONDS)
+                    resourceCallback.onSuccess(fakeResourceId)
+                }
+                barrier.await(10, TimeUnit.SECONDS)
+                detection.get(10, TimeUnit.SECONDS)
+                encoding.get(10, TimeUnit.SECONDS)
+
+                // Then
+                assertThat(processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+                assertThat(
+                    processed.snapshot.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()
+                ).hasSize(1)
+                assertThat(recaptures.get()).describedAs("recaptures after race %s", it).isEqualTo(2)
+            }
+        } finally {
+            workers.shutdownNow()
+            assertThat(workers.awaitTermination(10, TimeUnit.SECONDS)).isTrue()
+        }
+    }
+
+    @Test
     fun `M request a retry recapture again W process { a snapshot without pixel captures came after the last }`(
         @StringForgery fakeScope: String,
         @LongForgery fakeSignature: Long,
@@ -1971,12 +2068,15 @@ internal class PixelFallbackSnapshotProcessorTest {
         }
     }
 
-    private fun createProcessor(textDetector: TextDetector?) = PixelFallbackSnapshotProcessor(
+    private fun createProcessor(
+        textDetector: TextDetector?,
+        recaptureTrigger: RecaptureTrigger = mockRecaptureTrigger
+    ) = PixelFallbackSnapshotProcessor(
         resourceResolver = mockResourceResolver,
         textDetector = textDetector,
         internalLogger = mockInternalLogger,
         detectionTimeoutScheduler = fakeScheduler,
-        recaptureTrigger = mockRecaptureTrigger,
+        recaptureTrigger = recaptureTrigger,
         inFlightDetections = mockInFlightDetections,
         detectionAdmission = mockDetectionAdmission,
         signatureGenerator = mockSignatureGenerator,
@@ -2024,10 +2124,11 @@ internal class PixelFallbackSnapshotProcessorTest {
         snapshot: CapturedFullSnapshot = fixture.snapshot,
         deadlineNs: Long = FAKE_DEADLINE_NS,
         results: MutableList<SnapshotProcessingResult> = mutableListOf(),
-        testedProcessor: PixelFallbackSnapshotProcessor = createProcessor(textDetector)
+        testedProcessor: PixelFallbackSnapshotProcessor = createProcessor(textDetector),
+        generation: CaptureGenerationContext = generationContext(deadlineNs)
     ): Processed {
         val work = testedProcessor.process(
-            SnapshotProcessingRequest(generationContext(deadlineNs), snapshot, captures, fixture.identityFactory),
+            SnapshotProcessingRequest(generation, snapshot, captures, fixture.identityFactory),
             SnapshotProcessingCallback { results += it }
         )
         return Processed(work, results)
