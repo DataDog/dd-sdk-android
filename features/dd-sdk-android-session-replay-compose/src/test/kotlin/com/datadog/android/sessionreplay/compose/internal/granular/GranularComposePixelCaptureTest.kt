@@ -60,6 +60,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -639,6 +640,40 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M keep disjoint crops W decompose() { solid background is culled }`() {
+        // Given
+        offscreenBackgroundScene(structuralBackgroundNode())
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            largeImageRequest(hostBounds = CapturedBounds(0, 0, 256, 256))
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(fakeRasterizer.lastRegions).containsExactly(Rect(0, 300, 40, 340))
+    }
+
+    @Test
+    fun `M protect host pixels W decompose() { culled background has a nonsemantic child }`(
+        @Mock mockLayoutChild: LayoutInfo
+    ) {
+        // Given
+        offscreenBackgroundScene(structuralBackgroundNode(layoutChildren = listOf(mockLayoutChild)))
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            largeImageRequest(hostBounds = CapturedBounds(0, 0, 256, 256))
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
     fun `M protect host pixels W decompose() { background has a nonsemantic layout child }`(
         @Mock mockLayoutChild: LayoutInfo
     ) {
@@ -956,7 +991,24 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         }
     }
 
-    private fun largeImageRequest() = request(
+    private fun offscreenBackgroundScene(background: SemanticsNode) {
+        whenever(mockHost.width).thenReturn(512)
+        whenever(mockHost.height).thenReturn(512)
+        whenever(mockSemanticsUtils.resolveInnerBounds(eq(background), any()))
+            .thenReturn(GlobalBounds(2000, 0, 120, 120))
+        whenever(background.boundsInRoot).thenReturn(ComposeRect(4000f, 0f, 4240f, 240f))
+        val fakeCandidate = node(
+            bounds = GlobalBounds(0, 150, 20, 20),
+            boundsInRoot = ComposeRect(0f, 300f, 40f, 340f)
+        )
+        val fakeCulledLeaves = List(MIN_CULLING_SIBLINGS - 2) {
+            node(bounds = GlobalBounds(2000, 0, 20, 20), boundsInRoot = ComposeRect(4000f, 0f, 4040f, 40f))
+        }
+        scene(background, fakeCandidate, *fakeCulledLeaves.toTypedArray())
+    }
+
+    private fun largeImageRequest(hostBounds: CapturedBounds? = CapturedBounds(0, 0, 1000, 1000)) = request(
+        hostBounds = hostBounds,
         imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
         pixelCapturePlaceholderLabelFor = { bounds, _ ->
             "Image".takeIf { bounds.width >= 100 || bounds.height >= 100 }

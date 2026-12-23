@@ -294,7 +294,11 @@ internal class GranularComposeDecomposer(
             // Containers can have overflowing descendants. Privacy is checked even for culled leaves.
             if (allowCulling && hostClip != null && isFullyOutsideHostClip(bounds, hostClip)) {
                 if (node.children.isEmpty()) {
-                    if (pixelPlaceholderLabel(node, imagePrivacy) != null) hasProtectedContent = true
+                    if (pixelPlaceholderLabel(node, imagePrivacy) != null &&
+                        !StructuralBackground.isOnlyContent(node, reflectionUtils)
+                    ) {
+                        hasProtectedContent = true
+                    }
                     hasCulledLeaf = true
                     return true
                 }
@@ -715,7 +719,7 @@ private object StructuralBackground {
         if (readLayoutChildren(node)?.isEmpty() != true) return false
         val modifiers = node.layoutInfo.getModifierInfo()
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned modifier list; predicates only inspect known elements.
-        return modifiers.isNotEmpty() && modifiers.all {
+        return modifiers.any { reflectionUtils.isBackgroundElement(it.modifier) } && modifiers.all {
             val modifier = it.modifier
             modifier.javaClass in layoutModifierClasses ||
                 (
