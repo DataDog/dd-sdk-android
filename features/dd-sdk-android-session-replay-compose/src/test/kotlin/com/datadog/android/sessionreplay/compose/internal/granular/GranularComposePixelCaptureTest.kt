@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
@@ -37,6 +38,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
@@ -518,19 +520,40 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M rebase crop and output bounds W decompose() { padded outer ComposeView }`(@Mock mockOwner: View) {
+    fun `M retain crop and fallback positions W decompose() { padded outer ComposeView }`(
+        @Mock mockOwner: View,
+        @Mock mockSemanticsOwner: SemanticsOwner
+    ) {
         // Given
         whenever((mockHost as AbstractComposeView).getChildAt(0)).thenReturn(mockOwner)
         whenever(mockOwner.left).thenReturn(20)
         whenever(mockOwner.top).thenReturn(10)
-        scene(node(boundsInRoot = ComposeRect(20f, 0f, 40f, 20f)))
+        whenever(mockOwner.getLocationOnScreen(any())).thenAnswer {
+            it.getArgument<IntArray>(0).apply { this[0] = 20; this[1] = 10 }
+            null
+        }
+        val fakeNode = node(boundsInRoot = ComposeRect(20f, 0f, 40f, 20f))
+        installModifier(fakeNode, Modifier.drawBehind {})
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeNode)).thenReturn(Color.Red.value.toLong())
+        whenever(mockSemanticsUtils.resolveInnerBounds(eq(fakeNode), any())).thenAnswer {
+            val offset = it.getArgument<ComposeWindowOffset>(1)
+            GlobalBounds(10 + offset.xDp, offset.yDp, 10, 10)
+        }
+        val fakeRoot = scene(fakeNode)
+        whenever(mockReflectionUtils.isAndroidComposeView(mockOwner)).thenReturn(true)
+        whenever(mockReflectionUtils.getSemanticsOwner(mockOwner)).thenReturn(mockSemanticsOwner)
+        whenever(mockSemanticsOwner.unmergedRootSemanticsNode).thenReturn(fakeRoot)
+        val testedFallbackDecomposer =
+            pixelDecomposer(FakeComposeHostCaptureRasterizer { regions -> regions.map { null } })
 
         // When
         val result = testedPixelDecomposer.decompose(mockHost, request())
+        val fallback = testedFallbackDecomposer.decompose(mockHost, request())
 
         // Then
-        assertThat(fakeRasterizer.lastRegions).containsExactly(Rect(40, 10, 60, 30))
-        assertThat((checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel).bounds)
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>().single().bounds)
+            .isEqualTo(CapturedBounds(20, 5, 10, 10))
+        assertThat(checkNotNull(fallback).wireframes.filterIsInstance<CapturedWireframe.Shape>().single().bounds)
             .isEqualTo(CapturedBounds(20, 5, 10, 10))
     }
 
