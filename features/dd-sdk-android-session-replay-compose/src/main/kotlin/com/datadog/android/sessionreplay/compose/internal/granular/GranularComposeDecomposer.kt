@@ -97,7 +97,7 @@ internal class GranularComposeDecomposer(
 
     override fun decompose(view: View, request: CompositionHostDecomposeRequest): CompositionHostDecomposeResult? {
         if (isIncompatible.get() || !request.shouldContinue()) return null
-        return disableOnLinkageError { DecomposeSession(view, request).run() }
+        return disableOnLinkageError { DecomposeSession(composeRootOf(view), request).run() }
     }
 
     @Suppress("ReturnCount")
@@ -112,7 +112,7 @@ internal class GranularComposeDecomposer(
             } else {
                 val touchPrivacy = GranularComposeTouchPrivacy(
                     semanticsUtils,
-                    view.resolveComposeWindowOffset(1f),
+                    composeRootOf(view).resolveComposeWindowOffset(1f),
                     shouldContinue
                 )
                 if (touchPrivacy.captureSubtree(root)) touchPrivacy.areas else null
@@ -140,6 +140,10 @@ internal class GranularComposeDecomposer(
         view is AbstractComposeView -> semanticsUtils.findRootSemanticsNode(view)
         else -> null
     }
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // AbstractComposeView owns its single Compose child.
+    private fun composeRootOf(view: View): View =
+        if (view is AbstractComposeView) view.getChildAt(0) ?: view else view
 
     /**
      * Both [SemanticsUtils.resolveBackgroundColor] and the `color` carried by [TextLayoutInfo] are
@@ -446,11 +450,6 @@ internal class GranularComposeDecomposer(
             if (shapeWireframe != null || pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST) return null
             if (hasRestrictedContent(node, imageScope.imagePrivacy)) return null
             val hostBoundsPx = hostRelativeBoundsPx(node) ?: return null
-            if (hostView is AbstractComposeView) {
-                @Suppress("UnsafeThirdPartyFunctionCall") // getChildAt returns null for an absent index.
-                val owner = hostView.getChildAt(0)
-                owner?.let { hostBoundsPx.offset(it.left, it.top) }
-            }
             val pending = PendingCapture(
                 nodeIdentity,
                 bounds,
