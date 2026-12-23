@@ -23,6 +23,9 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.nio.ByteBuffer
@@ -34,6 +37,9 @@ internal class DbRegionFinderTest {
 
     @Mock
     lateinit var mockBitmap: Bitmap
+
+    @Mock
+    lateinit var mockBackgroundPass: BackgroundPass
 
     private lateinit var mockRects: MockedConstruction<Rect>
 
@@ -156,44 +162,36 @@ internal class DbRegionFinderTest {
     }
 
     @Test
-    fun `M read the alternate background only on tiles with sparse dark strokes W findBoxes()`() {
+    fun `M read only selected full tiles W findBoxes()`() {
         // Given
         val height = 384
-        val darkStrokeRow = height - 10
+        val selectedTop = height - TILE_H
         givenBitmap(width = TILE_W, height = height, pixel = 0)
-        val backgrounds = TransparencyProfile.scan(TILE_W, height) { y, row ->
-            row.fill(TRANSLUCENT_WHITE)
-            if (y == darkStrokeRow) row[20] = BLACK
-        }.backgrounds()
-        fakeInference.fill { block(16, 135, 28, 154, 0.9f) }
+        whenever(mockBackgroundPass.color) doReturn WHITE
+        whenever(mockBackgroundPass.readsTile(0, selectedTop)) doReturn true
 
         // When
-        val regions = backgrounds.flatMap { background ->
-            regions(testedFinder.findBoxes(mockBitmap, background, inverted = false) { false })
-        }
+        testedFinder.findBoxes(mockBitmap, mockBackgroundPass, inverted = false) { false }
 
         // Then
-        assertThat(fakeInference.runs).isEqualTo(5)
-        assertThat(regions).hasSize(5)
-        assertThat(regions.first().top).isGreaterThan(TILE_H)
+        assertThat(fakeInference.runs).isEqualTo(1)
+        verify(mockBitmap).getPixels(any(), eq(0), eq(TILE_W), eq(0), eq(selectedTop), eq(TILE_W), eq(TILE_H))
     }
 
     @Test
-    fun `M keep both backgrounds W findBoxes() {the tiles have padding}`() {
+    fun `M read every tile regardless of selection W findBoxes() {the tiles have padding}`() {
         // Given
         val width = TILE_W - 1
         val height = TILE_H * 2
         givenBitmap(width = width, height = height, pixel = 0)
-        val backgrounds = TransparencyProfile.scan(width, height) { y, row ->
-            row.fill(TRANSLUCENT_WHITE)
-            if (y == height - 1) row[0] = BLACK
-        }.backgrounds()
+        whenever(mockBackgroundPass.color) doReturn WHITE
 
         // When
-        backgrounds.forEach { testedFinder.findBoxes(mockBitmap, it, inverted = false) { false } }
+        testedFinder.findBoxes(mockBitmap, mockBackgroundPass, inverted = false) { false }
 
         // Then
-        assertThat(fakeInference.runs).isEqualTo(6)
+        assertThat(fakeInference.runs).isEqualTo(3)
+        verify(mockBackgroundPass, never()).readsTile(any(), any())
     }
 
     @Test
@@ -560,7 +558,6 @@ internal class DbRegionFinderTest {
     private companion object {
         const val BLACK = -0x1000000
         const val WHITE = -0x1
-        const val TRANSLUCENT_WHITE = 0x55FFFFFF
     }
 }
 

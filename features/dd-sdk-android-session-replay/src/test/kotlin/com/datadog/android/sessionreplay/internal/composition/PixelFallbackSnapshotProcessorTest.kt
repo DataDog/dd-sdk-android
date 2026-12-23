@@ -39,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -71,6 +72,15 @@ internal class PixelFallbackSnapshotProcessorTest {
     private val mockRecaptureTrigger: RecaptureTrigger = mock()
     private val mockSignatureGenerator: BitmapSignatureGenerator = mock()
     private val mockDetectionAdmission: DetectionAdmission = mock()
+
+    @Mock
+    lateinit var mockInFlightDetections: InFlightDetections
+
+    @Mock
+    lateinit var mockDetection: InFlightDetections.Detection
+
+    private val fakeFollowers = mutableListOf<InFlightDetections.Follower>()
+    private val fakeWorkTokens = mutableListOf<CaptureWorkToken>()
     private val fakeScheduler = FakeCaptureTaskScheduler()
     private var fakeNowNs = 0L
 
@@ -79,14 +89,23 @@ internal class PixelFallbackSnapshotProcessorTest {
         whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(mockCanvas)
         whenever(mockSignatureGenerator.generateSignature(any())).thenReturn(null)
         whenever(mockDetectionAdmission.admits(any())) doReturn true
+        whenever(mockInFlightDetections.join(any(), any())) doReturn InFlightDetections.Joined.Leads(mockDetection)
     }
 
-    private fun generationContext(deadlineNs: Long): CaptureGenerationContext = CaptureGenerationContext(
-        id = 1L,
-        startedAtNs = 0L,
-        deadlineNs = deadlineNs,
-        timeProvider = CaptureTimeProvider { fakeNowNs }
-    )
+    private fun generationContext(deadlineNs: Long): CaptureGenerationContext = mock {
+        on { id } doReturn 1L
+        on { isActive() } doAnswer { fakeNowNs < deadlineNs }
+        on { remainingBudgetNs() } doAnswer { (deadlineNs - fakeNowNs).coerceAtLeast(0L) }
+        on { createWorkToken() } doAnswer {
+            if (fakeNowNs >= deadlineNs) {
+                null
+            } else {
+                mock<CaptureWorkToken> {
+                    on { isValid() } doAnswer { fakeNowNs < deadlineNs }
+                }.also { token -> fakeWorkTokens += token }
+            }
+        }
+    }
 
     private class Fixture(scope: String) {
         val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(scope))
@@ -602,6 +621,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         assertThat(processed.results).isEmpty()
         otherOnComplete?.invoke(TextDetectionOutcome.Unavailable)
         assertThat(processed.results).hasSize(1)
+        assertThat(fakeWorkTokens).hasSize(2)
+        fakeWorkTokens.forEach { verify(it).complete() }
     }
 
     @Test
@@ -1002,6 +1023,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         process(fixture, detector, testedProcessor = testedProcessor)
 
         // Then
+        verify(mockDetection, times(2)).end(resourceId = null)
         assertThat(detections).isEqualTo(2)
     }
 
@@ -1170,6 +1192,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         process(fixture, detector, testedProcessor = testedProcessor)
 
         // Then
+        verify(mockDetection, times(2)).end(resourceId = null)
         assertThat(detections).isEqualTo(2)
     }
 
@@ -1194,6 +1217,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         process(fixture, detector, testedProcessor = testedProcessor)
 
         // Then
+        verify(mockDetection, times(2)).end(resourceId = null)
         assertThat(detections).isEqualTo(2)
     }
 
@@ -1613,6 +1637,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     ) {
         // Given
         val fixture = Fixture(fakeScope)
+        stubFollowing(fakeSignature)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature
         stubResolution(fakeResourceId)
@@ -1627,12 +1652,16 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // When
         onCompletes.single()(TextDetectionOutcome.Detected(emptyList()))
+        fakeFollowers.single().onEnded(fakeResourceId)
 
         // Then
+        verify(mockDetection).end(fakeResourceId)
         val resolved = PixelResource.Resolved(fakeResourceId, "image/webp")
         assertThat(processed.snapshot.wireframes.map { (it as CapturedWireframe.Pixel).resource })
             .containsExactly(resolved, resolved)
         verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+        assertThat(fakeWorkTokens).hasSize(2)
+        fakeWorkTokens.forEach { verify(it).complete() }
     }
 
     @Test
@@ -1643,6 +1672,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     ) {
         // Given
         val fixture = Fixture(fakeScope)
+        stubFollowing(fakeSignature)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         stubResolution(fakeResourceId)
         var detections = 0
@@ -1657,8 +1687,10 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // When
         checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+        fakeFollowers.single().onEnded(fakeResourceId)
 
         // Then
+        verify(mockDetection).end(fakeResourceId)
         assertThat(detections).isEqualTo(1)
         assertResolved(second.snapshot, fakeResourceId)
     }
@@ -1670,6 +1702,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     ) {
         // Given
         val fixture = Fixture(fakeScope)
+        stubFollowing(fakeSignature)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
         val detector = textDetector { _, onComplete -> capturedOnComplete = onComplete }
@@ -1679,8 +1712,10 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // When
         checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Unavailable)
+        fakeFollowers.single().onEnded(resourceId = null)
 
         // Then
+        verify(mockDetection).end(resourceId = null)
         assertPlaceholderWithoutUpload(second.snapshot)
     }
 
@@ -1691,6 +1726,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     ) {
         // Given
         val fixture = Fixture(fakeScope)
+        stubFollowing(fakeSignature)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         stubResolution(resourceId = null)
         var capturedOnComplete: ((TextDetectionOutcome) -> Unit)? = null
@@ -1701,8 +1737,10 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // When
         checkNotNull(capturedOnComplete).invoke(TextDetectionOutcome.Detected(emptyList()))
+        fakeFollowers.single().onEnded(resourceId = null)
 
         // Then
+        verify(mockDetection).end(resourceId = null)
         assertThat(second.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
     }
 
@@ -1714,6 +1752,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     ) {
         // Given
         val fixture = Fixture(fakeScope)
+        stubFollowing(fakeSignature)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         stubResolution(fakeResourceId)
         var detections = 0
@@ -1733,6 +1772,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         val third = process(fixture, detector, testedProcessor = testedProcessor)
 
         // Then
+        verify(mockDetection).end(fakeResourceId)
+        verify(mockDetection).unfollow(fakeFollowers.single())
         assertThat(second.results).hasSize(1)
         assertThat(second.snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
         assertResolved(third.snapshot, fakeResourceId)
@@ -1748,12 +1789,10 @@ internal class PixelFallbackSnapshotProcessorTest {
         // Given
         val fixture = Fixture(fakeScope)
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
-        val mockDetection: InFlightDetections.Detection = mock()
-        val mockInFlightDetections: InFlightDetections = mock {
-            on { join(eq(fakeSignature), any()) } doReturn InFlightDetections.Joined.Follows(mockDetection)
-        }
+        whenever(mockInFlightDetections.join(eq(fakeSignature), any()))
+            .thenReturn(InFlightDetections.Joined.Follows(mockDetection))
         val detector = textDetector { _, _ -> }
-        val testedProcessor = createProcessor(detector, mockInFlightDetections)
+        val testedProcessor = createProcessor(detector)
         process(fixture, detector, testedProcessor = testedProcessor)
 
         // When
@@ -1764,7 +1803,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M not make the next capture wait W process { the detector throws before reporting }`(
+    fun `M end each failed detection W process { the detector throws before reporting }`(
         @StringForgery fakeScope: String,
         @LongForgery fakeSignature: Long
     ) {
@@ -1787,6 +1826,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         )
 
         // Then
+        verify(mockDetection, times(2)).end(resourceId = null)
         assertThat(detections).isEqualTo(2)
         assertThat(processed.snapshot.wireframes).allMatch { it is CapturedWireframe.PrivacyPlaceholder }
     }
@@ -1853,10 +1893,10 @@ internal class PixelFallbackSnapshotProcessorTest {
         whenever(mockSignatureGenerator.generateSignature(fixture.otherBitmap)) doReturn fakeSignature + 1
         val mockLeading: InFlightDetections.Detection = mock()
         val mockFollowed: InFlightDetections.Detection = mock()
-        val mockInFlightDetections: InFlightDetections = mock {
-            on { join(eq(fakeSignature), any()) } doReturn InFlightDetections.Joined.Leads(mockLeading)
-            on { join(eq(fakeSignature + 1), any()) } doReturn InFlightDetections.Joined.Follows(mockFollowed)
-        }
+        whenever(mockInFlightDetections.join(eq(fakeSignature), any()))
+            .thenReturn(InFlightDetections.Joined.Leads(mockLeading))
+        whenever(mockInFlightDetections.join(eq(fakeSignature + 1), any()))
+            .thenReturn(InFlightDetections.Joined.Follows(mockFollowed))
         val detector = textDetector { _, _ -> fakeScheduler.scheduled.single().second() }
 
         // When
@@ -1865,7 +1905,7 @@ internal class PixelFallbackSnapshotProcessorTest {
             detector,
             captures = listOf(fixture.pending, fixture.otherPending),
             snapshot = fixture.twoPixelSnapshot,
-            testedProcessor = createProcessor(detector, mockInFlightDetections)
+            testedProcessor = createProcessor(detector)
         )
 
         // Then
@@ -2012,20 +2052,26 @@ internal class PixelFallbackSnapshotProcessorTest {
         }
     }
 
-    private fun createProcessor(
-        textDetector: TextDetector?,
-        inFlightDetections: InFlightDetections = InFlightDetections(CaptureTimeProvider { fakeNowNs })
-    ) = PixelFallbackSnapshotProcessor(
+    private fun createProcessor(textDetector: TextDetector?) = PixelFallbackSnapshotProcessor(
         resourceResolver = mockResourceResolver,
         textDetector = textDetector,
         internalLogger = mockInternalLogger,
         detectionTimeoutScheduler = fakeScheduler,
         recaptureTrigger = mockRecaptureTrigger,
-        inFlightDetections = inFlightDetections,
+        inFlightDetections = mockInFlightDetections,
         detectionAdmission = mockDetectionAdmission,
         signatureGenerator = mockSignatureGenerator,
         canvasWrapper = mockCanvasWrapper
     )
+
+    private fun stubFollowing(signature: Long) {
+        whenever(mockInFlightDetections.join(eq(signature), any()))
+            .thenReturn(InFlightDetections.Joined.Leads(mockDetection))
+            .thenAnswer {
+                fakeFollowers += it.getArgument<InFlightDetections.Follower>(1)
+                InFlightDetections.Joined.Follows(mockDetection)
+            }
+    }
 
     // What a detector reports when it searched but found no result to use.
     private fun noResult(unverifiable: Boolean): TextDetectionOutcome =
