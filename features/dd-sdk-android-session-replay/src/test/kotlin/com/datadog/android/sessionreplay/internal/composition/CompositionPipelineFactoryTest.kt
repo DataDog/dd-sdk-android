@@ -159,7 +159,10 @@ internal class CompositionPipelineFactoryTest {
         // Then
         verify(mockSdkCore).createSingleThreadExecutorService("sr-composition-construction")
         verify(mockSdkCore).createSingleThreadExecutorService("sr-composition-processing")
-        verify(mockSdkCore).createScheduledExecutorService("sr-composition-expiry")
+        argumentCaptor<String> {
+            verify(mockSdkCore).createScheduledExecutorService(capture())
+            assertThat(firstValue).isEqualTo("sr-composition-expiry")
+        }
     }
 
     @Test
