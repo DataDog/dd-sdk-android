@@ -55,6 +55,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
@@ -80,6 +81,136 @@ import org.mockito.Mockito.mock as mockJavaClass
 internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     private val fakeRasterizer = FakeComposeHostCaptureRasterizer()
     private val testedPixelDecomposer = pixelDecomposer(fakeRasterizer)
+
+    @ParameterizedTest
+    @CsvSource("MASK_ALL,MASK_NONE", "MASK_LARGE_ONLY,MASK_NONE", "MASK_LARGE_ONLY,MASK_LARGE_ONLY")
+    fun `M protect nonsemantic paint W decompose() { masked ancestor }`(
+        fakeParentPrivacy: ImagePrivacy,
+        fakeChildPrivacy: ImagePrivacy
+    ) {
+        // Given
+        whenever(mockHost.width).thenReturn(512)
+        whenever(mockHost.height).thenReturn(512)
+        val fakeLogo = node(bounds = GlobalBounds(20, 20, 20, 20), boundsInRoot = ComposeRect(40f, 40f, 80f, 80f))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLogo)).thenReturn(fakeChildPrivacy)
+        val fakeParent = node(
+            listOf(fakeLogo),
+            bounds = GlobalBounds(0, 0, 200, 200),
+            boundsInRoot = ComposeRect(0f, 0f, 400f, 400f)
+        )
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeParent)).thenReturn(fakeParentPrivacy)
+        val fakeCanvas = node(
+            bounds = GlobalBounds(0, 0, 200, 200),
+            boundsInRoot = ComposeRect(0f, 0f, 400f, 400f)
+        )
+        installModifier(fakeCanvas, Modifier.drawBehind {})
+        stubLayoutChildren(fakeParent) { listOf(fakeCanvas.layoutInfo, fakeLogo.layoutInfo) }
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, imagePrivacyRequest())
+
+        // Then
+        assertThat(fakeRasterizer.callCount).isZero()
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+    }
+
+    @Test
+    fun `M protect unclassified ancestor paint W decompose()`(@Mock mockImage: ImageBitmap) {
+        // Given
+        whenever(mockHost.width).thenReturn(512)
+        whenever(mockHost.height).thenReturn(512)
+        val fakeLogo = node()
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLogo)).thenReturn(ImagePrivacy.MASK_NONE)
+        val fakeParent = node(listOf(fakeLogo))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeParent)).thenReturn(ImagePrivacy.MASK_ALL)
+        whenever(mockImage.width).thenReturn(240)
+        whenever(mockImage.height).thenReturn(240)
+        installModifier(fakeParent, Modifier.paint(BitmapPainter(mockImage)))
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, imagePrivacyRequest())
+
+        // Then
+        assertThat(fakeRasterizer.callCount).isZero()
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+    }
+
+    @Test
+    fun `M fail closed W decompose() { layout children unavailable }`(@Mock mockLayout: LayoutInfo) {
+        // Given
+        val fakeLogo = node()
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLogo)).thenReturn(ImagePrivacy.MASK_NONE)
+        val fakeParent = node(listOf(fakeLogo))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeParent)).thenReturn(ImagePrivacy.MASK_ALL)
+        whenever(mockLayout.isAttached).thenReturn(true)
+        whenever(mockLayout.isPlaced).thenReturn(true)
+        whenever(mockLayout.getModifierInfo()).thenReturn(emptyList())
+        whenever(fakeParent.layoutInfo).thenReturn(mockLayout)
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, imagePrivacyRequest())
+
+        // Then
+        assertThat(result).isNotNull()
+        assertThat(fakeRasterizer.callCount).isZero()
+        assertThat(fakeIsIncompatible.get()).isFalse()
+    }
+
+    @Test
+    fun `M retain disjoint pixels W decompose() { small text has unclassified modifiers }`() {
+        // Given
+        val fakeText = node(bounds = GlobalBounds(0, 0, 20, 20), boundsInRoot = ComposeRect(0f, 0f, 40f, 40f))
+        text(fakeText, forge.anAlphabeticalString())
+        installModifier(fakeText, Modifier.graphicsLayer())
+        scene(fakeText, node(boundsInRoot = ComposeRect(80f, 0f, 120f, 40f)))
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, largeImageRequest())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>()).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M stop layout inspection and allow a fresh capture W decompose() { deadline expires }`() {
+        // Given
+        val fakeLeaf = node()
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLeaf)).thenReturn(ImagePrivacy.MASK_NONE)
+        val fakeInner = node(listOf(fakeLeaf))
+        val fakeOuter = node(listOf(fakeInner))
+        val fakeRoot = scene(fakeLeaf)
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeRoot)).thenReturn(ImagePrivacy.MASK_ALL)
+        stubLayoutChildren(fakeRoot) { listOf(fakeOuter.layoutInfo) }
+        var fakeActive = true
+        var fakeExpire = true
+        stubLayoutChildren(fakeOuter) {
+            if (fakeExpire) fakeActive = false
+            listOf(fakeInner.layoutInfo)
+        }
+
+        // When
+        val expired = testedPixelDecomposer.decompose(mockHost, imagePrivacyRequest { fakeActive })
+
+        // Then
+        assertThat(expired).isNull()
+        assertThat(fakeRasterizer.callCount).isZero()
+        verify(fakeInner.layoutInfo, never()).getModifierInfo()
+
+        // When
+        fakeExpire = false
+        fakeActive = true
+        val fresh = testedPixelDecomposer.decompose(mockHost, imagePrivacyRequest { fakeActive })
+
+        // Then
+        assertThat(checkNotNull(fresh).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
 
     @Test
     fun `M rasterize only visible leaves W decompose() { culling precedes pixel capture }`() {
@@ -370,7 +501,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         )
 
         // Then
-        assertThat(fakeJudgedPrivacies).containsExactly(fakeHostPrivacy, fakeOverride)
+        assertThat(fakeJudgedPrivacies).containsOnly(fakeHostPrivacy, fakeOverride)
     }
 
     @Test
@@ -467,13 +598,21 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
-    fun `M retain the nearest image override W decompose() { host policy is inherited }`() {
+    fun `M retain the nearest image override W decompose() { host policy is inherited }`(
+        @BoolForgery fakeNonsemanticWrapper: Boolean
+    ) {
         // Given
         whenever(mockHost.width).thenReturn(512)
         whenever(mockHost.height).thenReturn(512)
         val fakeLeaf = node(bounds = GlobalBounds(10, 10, 20, 20), boundsInRoot = ComposeRect(20f, 20f, 60f, 60f))
         whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLeaf)).thenReturn(ImagePrivacy.MASK_NONE)
-        scene(node(listOf(fakeLeaf), GlobalBounds(0, 0, 100, 100), boundsInRoot = ComposeRect(0f, 0f, 200f, 200f)))
+        val fakeParent =
+            node(listOf(fakeLeaf), GlobalBounds(0, 0, 100, 100), boundsInRoot = ComposeRect(0f, 0f, 200f, 200f))
+        if (fakeNonsemanticWrapper) {
+            val fakeWrapper = node(listOf(fakeLeaf))
+            stubLayoutChildren(fakeParent) { listOf(fakeWrapper.layoutInfo) }
+        }
+        scene(fakeParent)
 
         // When
         val result = testedPixelDecomposer.decompose(
@@ -976,6 +1115,12 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
     @Nested
     inner class Rasterization {
+        private val ownerClass = Class.forName("androidx.compose.ui.platform.AndroidComposeView")
+        private val mockHost = mockJavaClass(ownerClass) as View
+        private val dispatchDraw = ownerClass.getDeclaredMethod("dispatchDraw", Canvas::class.java).apply {
+            isAccessible = true
+        }
+
         @Mock
         lateinit var mockBitmap: Bitmap
 
@@ -1006,7 +1151,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
                     // Then
                     assertThat(result).containsExactly(null)
-                    verify(mockHost, never()).draw(any())
+                    dispatchDraw.invoke(verify(mockHost, never()), any<Canvas>())
                     factory.verify(
                         { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) },
                         times(if (fakeExpireDuringAllocation) 1 else 0)
@@ -1060,7 +1205,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                 // Then
                 assertThat(result).containsExactly(null)
                 factory.verifyNoInteractions()
-                verify(mockHost, never()).draw(any())
+                dispatchDraw.invoke(verify(mockHost, never()), any<Canvas>())
             }
         }
 
@@ -1085,7 +1230,66 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
                     // Then
                     assertThat(result).containsExactly(mockCrop)
-                    verify(mockHost).draw(canvases.constructed().single())
+                    dispatchDraw.invoke(verify(mockHost), canvases.constructed().single())
+                    verify(mockHost, never()).draw(any())
+                }
+            }
+        }
+
+        @Test
+        fun `M avoid allocation W captureRegions() { host is not a Compose owner }`(@Mock mockView: View) {
+            // Given
+            whenever(mockView.width).thenReturn(24)
+            whenever(mockView.height).thenReturn(24)
+            mockStatic(Bitmap::class.java).use { factory ->
+                // When
+                val result = testedRasterizer.captureRegions(mockView, listOf(Rect(0, 0, 24, 24)), mockLogger) { true }
+
+                // Then
+                assertThat(result).containsExactly(null)
+                factory.verifyNoInteractions()
+                verify(mockView, never()).draw(any())
+            }
+        }
+
+        @Test
+        fun `M avoid allocation W captureRegions() { geometry preflight exhausts deadline }`() {
+            // Given
+            var fakeActive = true
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenAnswer {
+                fakeActive = false
+                24
+            }
+            mockStatic(Bitmap::class.java).use { factory ->
+                // When
+                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) {
+                    fakeActive
+                }
+
+                // Then
+                assertThat(result).containsExactly(null)
+                factory.verifyNoInteractions()
+            }
+        }
+
+        @Test
+        fun `M propagate fatal drawing errors W captureRegions()`() {
+            // Given
+            val fakeFailure = OutOfMemoryError()
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            whenever(dispatchDraw.invoke(mockHost, any<Canvas>())).thenThrow(fakeFailure)
+            mockStatic(Bitmap::class.java).use { factory ->
+                factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+                mockConstruction(Canvas::class.java).use {
+                    // When
+                    val failure = assertThrows<OutOfMemoryError> {
+                        testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) { true }
+                    }
+
+                    // Then
+                    assertThat(failure).isSameAs(fakeFailure)
                 }
             }
         }
@@ -1127,7 +1331,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             val fakeError = IllegalArgumentException("Software rendering does not support hardware bitmaps")
             whenever(mockHost.width).thenReturn(24)
             whenever(mockHost.height).thenReturn(24)
-            whenever(mockHost.draw(any())).thenThrow(fakeError)
+            whenever(dispatchDraw.invoke(mockHost, any<Canvas>())).thenThrow(fakeError)
 
             mockStatic(Bitmap::class.java).use { factory ->
                 factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
@@ -1168,6 +1372,16 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         scene(background, fakeCandidate, *fakeCulledLeaves.toTypedArray())
     }
 
+    private fun imagePrivacyRequest(shouldContinue: () -> Boolean = { true }) = request(
+        shouldContinue = shouldContinue,
+        pixelCapturePlaceholderLabelFor = { bounds, privacy ->
+            "Image".takeIf {
+                privacy == ImagePrivacy.MASK_ALL ||
+                    (privacy == ImagePrivacy.MASK_LARGE_ONLY && (bounds.width >= 100 || bounds.height >= 100))
+            }
+        }
+    )
+
     private fun largeImageRequest(hostBounds: CapturedBounds? = CapturedBounds(0, 0, 1000, 1000)) = request(
         hostBounds = hostBounds,
         imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
@@ -1188,18 +1402,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         whenever(mockReflectionUtils.isBackgroundElement(fakeBackground)).thenReturn(true)
         whenever(mockReflectionUtils.getColor(fakeBackground)).thenReturn(Color.Red.value.toLong())
         whenever(mockReflectionUtils.getShape(fakeBackground)).thenReturn(shape)
-        val fakeModifiers = fakeNode.layoutInfo.getModifierInfo()
-        val fakeCoordinates = fakeNode.layoutInfo.coordinates
-        val fakeLayoutClass = Class.forName("androidx.compose.ui.node.LayoutNode")
-        val stubLayout = mockJavaClass(fakeLayoutClass) as LayoutInfo
-        whenever(stubLayout.getModifierInfo()).thenReturn(fakeModifiers)
-        whenever(stubLayout.coordinates).thenReturn(fakeCoordinates)
-        whenever(stubLayout.isAttached).thenReturn(true)
-        whenever(stubLayout.isPlaced).thenReturn(true)
-        // The version used by these tests publishes this internal getter with the ui_release suffix.
-        val fakeChildrenGetter = fakeLayoutClass.getDeclaredMethod("getChildren\$ui_release")
-        whenever(fakeChildrenGetter.invoke(stubLayout)).thenReturn(layoutChildren)
-        whenever(fakeNode.layoutInfo).thenReturn(stubLayout)
+        stubLayoutChildren(fakeNode) { layoutChildren }
         return fakeNode
     }
 

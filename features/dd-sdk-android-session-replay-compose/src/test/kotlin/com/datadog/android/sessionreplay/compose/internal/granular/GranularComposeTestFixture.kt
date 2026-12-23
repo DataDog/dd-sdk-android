@@ -35,8 +35,11 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.util.concurrent.atomic.AtomicBoolean
+import org.mockito.Mockito.mock as mockJavaClass
 
 internal abstract class GranularComposeTestFixture {
+    private val layoutClass = Class.forName("androidx.compose.ui.node.LayoutNode")
+    private val layoutChildren = layoutClass.getDeclaredMethod("getChildren\$ui_release")
     protected val mockSemanticsUtils: SemanticsUtils = mock()
     protected val mockReflectionUtils: ReflectionUtils = mock()
     protected val mockLogger: InternalLogger = mock()
@@ -71,12 +74,11 @@ internal abstract class GranularComposeTestFixture {
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
         val stubCoordinates: LayoutCoordinates = mock()
         whenever(stubCoordinates.localBoundingBoxOf(any(), any())).thenReturn(boundsInRoot)
-        val stubLayout: LayoutInfo = mock {
-            on { coordinates } doReturn stubCoordinates
-            on { isAttached } doReturn true
-            on { isPlaced } doReturn true
-            on { getModifierInfo() } doReturn emptyList()
-        }
+        val stubLayout = mockJavaClass(layoutClass) as LayoutInfo
+        whenever(stubLayout.coordinates).thenReturn(stubCoordinates)
+        whenever(stubLayout.isAttached).thenReturn(true)
+        whenever(stubLayout.isPlaced).thenReturn(true)
+        whenever(stubLayout.getModifierInfo()).thenReturn(emptyList())
         val fakeId = forge.anInt()
         val node: SemanticsNode = mock {
             on { id } doReturn fakeId
@@ -87,7 +89,12 @@ internal abstract class GranularComposeTestFixture {
         }
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(node), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(node)).thenReturn(null)
+        stubLayoutChildren(node) { node.children.map { it.layoutInfo } }
         return node
+    }
+
+    protected fun stubLayoutChildren(node: SemanticsNode, children: () -> List<LayoutInfo>) {
+        whenever(layoutChildren.invoke(node.layoutInfo)).thenAnswer { children() }
     }
 
     protected fun scene(vararg children: SemanticsNode): SemanticsNode {
