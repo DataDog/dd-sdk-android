@@ -217,6 +217,28 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
     }
 
     @Test
+    fun `M drop protection views W traverseWindow()`() {
+        // Given
+        val mockRoot = mockViewGroup(GlobalBounds(0, 0, 100, 100))
+        val mockChild = mockView(GlobalBounds(0, 0, 20, 20))
+        mockRoot.withChildren(mockChild)
+        whenever(mockProtectionViewMatcher.isEmptyProtectionView(mockChild)).thenReturn(true)
+        val testedTraversal = traversal()
+
+        // When
+        val result = testedTraversal.traverseWindow(
+            mockRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        )
+
+        // Then
+        val copied = result as WindowCopyResult.Present
+        assertThat(copied.window.views).hasSize(1)
+    }
+
+    @Test
     fun `M retain exact pixel geometry W traverseWindow { coordinates exceed float precision }`() {
         // Given
         val fakePixels = GlobalBounds(-2_000_000_123L, 0, 2_000_000_456L, 100)

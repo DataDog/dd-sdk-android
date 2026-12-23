@@ -13,6 +13,7 @@ import android.view.ViewStub
 import android.widget.TextView
 import androidx.appcompat.widget.ActionBarContextView
 import androidx.appcompat.widget.Toolbar
+import androidx.core.view.insets.ProtectionLayout
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import fr.xgouchet.elmyr.Forge
@@ -124,6 +125,22 @@ internal class ViewUtilsInternalTest {
     }
 
     // endregion
+
+    @Test
+    fun `M retain AndroidX protection views W isSystemNoise()`(
+        @Mock mockView: View,
+        @Mock mockParent: ProtectionLayout
+    ) {
+        // Given
+        whenever(mockView.parent).thenReturn(mockParent)
+        whenever(mockView.tag).thenReturn(ProtectionLayout.PROTECTION_VIEW)
+
+        // When
+        val result = testViewUtilsInternal.isSystemNoise(mockView)
+
+        // Then
+        assertThat(result).isFalse()
+    }
 
     // region System Noise
 

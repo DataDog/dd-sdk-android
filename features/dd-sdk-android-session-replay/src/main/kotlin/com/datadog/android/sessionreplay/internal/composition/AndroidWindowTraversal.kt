@@ -30,6 +30,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
+import com.datadog.android.sessionreplay.internal.recorder.AndroidXProtectionViewMatcher
 import com.datadog.android.sessionreplay.internal.recorder.DefaultOptionSelectorDetector
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
@@ -71,7 +72,8 @@ internal class AndroidWindowTraversal(
     private val pixelCapture: ViewPixelCapture = ViewPixelCapture(internalLogger),
     private val foregroundCapture: ViewForegroundCapture =
         ViewForegroundCapture(internalLogger, pixelCapture = pixelCapture),
-    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector()
+    private val optionSelectorDetector: OptionSelectorDetector = DefaultOptionSelectorDetector(),
+    private val protectionViewMatcher: AndroidXProtectionViewMatcher = AndroidXProtectionViewMatcher()
 ) {
     private val occlusionDetector = ViewOcclusionDetector(drawableToColorMapper, viewUtilsInternal, internalLogger)
     private val compositionHostCapture = compositionHostDecomposer?.let {
@@ -145,7 +147,8 @@ internal class AndroidWindowTraversal(
     @UiThread
     private fun tryVisit(item: WorkItem, state: CopyState): Boolean {
         val view = item.view
-        val isFiltered = viewUtilsInternal.isNotVisible(view) || viewUtilsInternal.isSystemNoise(view)
+        val isFiltered = viewUtilsInternal.isNotVisible(view) || viewUtilsInternal.isSystemNoise(view) ||
+            protectionViewMatcher.isEmptyProtectionView(view)
         if (isFiltered || viewUtilsInternal.isOnSecondaryDisplay(view) ||
             !(view.parent isSameInstanceAs item.expectedParent)
         ) {

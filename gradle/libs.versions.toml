@@ -163,6 +163,9 @@ androidXCollection = { module = "androidx.collection:collection", version.ref = 
 androidXConstraintLayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidXConstraintLayout" }
 androidXCore = { module = "androidx.core:core", version.ref = "androidXCore" }
 androidXCoreKtx = { module = "androidx.core:core-ktx", version.ref = "androidXCore" }
+# Only the minified consumer needs ProtectionLayout, added in Core 1.16.
+androidXCoreProtectionTest = { module = "androidx.core:core", version = "1.16.0" }
+errorProneAnnotations = { module = "com.google.errorprone:error_prone_annotations", version = "2.30.0" }
 androidXFragment = { module = "androidx.fragment:fragment", version.ref = "androidXFragment" }
 androidXLeanback = { module = "androidx.leanback:leanback", version.ref = "androidXLeanback" }
 androidXMetrics = { module = "androidx.metrics:metrics-performance", version.ref = "androidXMetrics" }

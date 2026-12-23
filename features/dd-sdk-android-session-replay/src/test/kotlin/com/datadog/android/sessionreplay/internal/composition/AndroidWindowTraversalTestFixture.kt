@@ -20,6 +20,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMap
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperRegistry
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
+import com.datadog.android.sessionreplay.internal.recorder.AndroidXProtectionViewMatcher
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
 import com.datadog.android.sessionreplay.utils.DrawableToColorMapper
@@ -31,6 +32,7 @@ import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import org.junit.jupiter.api.BeforeEach
+import org.mockito.Mock
 import org.mockito.kotlin.KStubbing
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
@@ -44,6 +46,10 @@ internal abstract class AndroidWindowTraversalTestFixture {
     protected val mockViewBoundsResolver: ViewBoundsResolver = mock()
     protected val mockViewIdentifierResolver: ViewIdentifierResolver = mock()
     protected val mockDrawableToColorMapper: DrawableToColorMapper = mock()
+
+    @Mock
+    protected lateinit var mockProtectionViewMatcher: AndroidXProtectionViewMatcher
+
     private lateinit var nextViewId: AtomicLong
     protected lateinit var identityFactory: DefaultCapturedIdentityFactory
     protected lateinit var fakeContext: CaptureGenerationContext
@@ -134,7 +140,8 @@ internal abstract class AndroidWindowTraversalTestFixture {
         compositionHostDecomposer = compositionHostDecomposer,
         pixelCapture = pixelCapture,
         rootImagePrivacy = rootImagePrivacy,
-        optionSelectorDetector = optionSelectorDetector
+        optionSelectorDetector = optionSelectorDetector,
+        protectionViewMatcher = mockProtectionViewMatcher
     )
 
     /** These trees are tiny and the deadline is generous, so a call is expected to complete in one slice. */
