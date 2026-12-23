@@ -485,6 +485,11 @@ public abstract interface class com/datadog/android/api/feature/StorageBackedFea
 	public abstract fun getStorageConfiguration ()Lcom/datadog/android/api/storage/FeatureStorageConfiguration;
 }
 
+public abstract interface class com/datadog/android/api/feature/UploadTimingOverride {
+	public abstract fun getBatchSize ()Lcom/datadog/android/core/configuration/BatchSize;
+	public abstract fun getUploadFrequency ()Lcom/datadog/android/core/configuration/UploadFrequency;
+}
+
 public abstract interface class com/datadog/android/api/instrumentation/network/ExtendedRequestInfo {
 	public abstract fun tag (Ljava/lang/Class;)Ljava/lang/Object;
 }
