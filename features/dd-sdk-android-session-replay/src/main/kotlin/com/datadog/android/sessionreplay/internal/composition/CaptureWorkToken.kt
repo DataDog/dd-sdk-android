@@ -6,17 +6,21 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import com.datadog.android.lint.InternalApi
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Callback identity allocated from, and invalidated with, one generation scope. */
-internal class CaptureWorkToken internal constructor(
+@InternalApi
+class CaptureWorkToken internal constructor(
     private val context: CaptureGenerationContext,
     private val registry: GenerationWorkRegistry
 ) {
     private val valid = AtomicBoolean(true)
 
+    /** Whether this token can still contribute to its active capture generation. */
     fun isValid(): Boolean = valid.get() && context.isActive()
 
+    /** Releases this work once; true only when released for a generation that remains active. */
     fun complete(): Boolean {
         if (!valid.compareAndSet(true, false)) return false
         registry.release(this)

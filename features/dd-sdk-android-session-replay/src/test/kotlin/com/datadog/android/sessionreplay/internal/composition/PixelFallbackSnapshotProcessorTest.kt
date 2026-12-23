@@ -16,6 +16,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
+import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -27,6 +28,7 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -118,6 +120,116 @@ internal class PixelFallbackSnapshotProcessorTest {
         val otherPixel = identityFactory.imageWireframe(otherOwner)
         val twoPixelSnapshot =
             snapshot.copy(wireframes = snapshot.wireframes + pixelWireframe.copy(identity = otherPixel))
+    }
+
+    @Test
+    fun `M select structural fallback W process() { Compose pixels fail after capture }`(
+        @StringForgery fakeScope: String,
+        @BoolForgery fakeEncodingFailure: Boolean
+    ) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeText = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFixture.ownerIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    modifiers = listOf(CapturedModifier.Opacity(0.5)),
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Wireframe(fakeText.identity)
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeText
+        )
+        stubResolution(null)
+
+        // When
+        val processed = process(
+            fakeFixture,
+            textDetector = if (fakeEncodingFailure) detectedRegion() else null,
+            snapshot = fakeSnapshot
+        )
+
+        // Then
+        assertThat(processed.snapshot.wireframes).containsExactly(fakeText)
+        assertThat(processed.snapshot.layers.single().modifiers).containsExactly(CapturedModifier.Opacity(0.5))
+        assertThat(
+            processed.snapshot.layers.single().children
+        ).containsExactly(CapturedChild.Wireframe(fakeText.identity))
+    }
+
+    @Test
+    fun `M retain fallback W process() { asynchronous detection is unavailable }`(@StringForgery fakeScope: String) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeFallback = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFixture.ownerIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Wireframe(fakeFallback.identity)
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeFallback
+        )
+        lateinit var fakeDetectionCallback: (TextDetectionOutcome) -> Unit
+        val stubDetector = textDetector { _, callback -> fakeDetectionCallback = callback }
+
+        // When
+        val processed = process(fakeFixture, textDetector = stubDetector, snapshot = fakeSnapshot)
+        fakeDetectionCallback(TextDetectionOutcome.Unavailable)
+
+        // Then
+        assertThat(processed.snapshot.wireframes).containsExactly(fakeFallback)
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
+    fun `M drop structural alternatives W process() { Compose pixels resolve }`(@StringForgery fakeScope: String) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeFallbackIdentity = fakeFixture.identityFactory.composeNode(fakeFixture.ownerIdentity, "fallback")
+        val fakeText = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFallbackIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeFallback = CapturedLayer(
+            fakeFallbackIdentity,
+            CapturedLayerKind.COMPOSE_NODE,
+            fakeFixture.bounds,
+            listOf(CapturedChild.Wireframe(fakeText.identity))
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFallback,
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Layer(fakeFallbackIdentity),
+                    modifiers = listOf(CapturedModifier.Opacity(0.5))
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeText
+        )
+        stubResolution(fakeScope)
+
+        // When
+        val processed = process(fakeFixture, textDetector = detectedRegion(), snapshot = fakeSnapshot)
+
+        // Then
+        assertThat(processed.snapshot.layers).hasSize(1)
+        assertThat(
+            processed.snapshot.layers.single().children
+        ).containsExactly(CapturedChild.Wireframe(fakeFixture.pixelIdentity))
+        assertThat(processed.snapshot.layers.single().modifiers).isEmpty()
+        assertResolved(processed.snapshot, fakeScope)
     }
 
     @Test
