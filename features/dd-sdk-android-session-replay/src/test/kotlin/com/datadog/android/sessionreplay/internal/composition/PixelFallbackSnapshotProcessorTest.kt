@@ -2250,7 +2250,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         process(fixture, textDetector = null)
 
         // Then
-        verify(mockDetectionAdmission, times(2)).snapshotStarted()
+        verify(mockDetectionAdmission).snapshotStarted(0)
+        verify(mockDetectionAdmission).snapshotStarted(1)
     }
 
     private class Processed(val work: CancellableCaptureWork, val results: List<SnapshotProcessingResult>) {

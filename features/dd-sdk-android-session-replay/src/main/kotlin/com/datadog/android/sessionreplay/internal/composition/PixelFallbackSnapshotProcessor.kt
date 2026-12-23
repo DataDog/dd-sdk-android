@@ -130,9 +130,9 @@ internal class PixelFallbackSnapshotProcessor(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
-        detectionAdmission.snapshotStarted()
         rememberedRecapturePending.set(false)
         val pending = request.capturesInSnapshot()
+        detectionAdmission.snapshotStarted(pending.size)
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
             if (pending.isEmpty()) {
