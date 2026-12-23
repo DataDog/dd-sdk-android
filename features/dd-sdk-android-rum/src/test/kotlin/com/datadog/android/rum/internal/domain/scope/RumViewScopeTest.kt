@@ -6941,6 +6941,197 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M set profiling status RUNNING in ErrorEvent W handleEvent(AddError) {Memory Warning, profiler running}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {Memory Warning, profiler not running}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M include quotaReason in ErrorEvent W handleEvent(AddError) {Memory Warning, quota denied}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        @Forgery fakeQuotaReason: QuotaReason,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.STOPPED)
+                .hasProfilingQuotaReason(fakeQuotaReason)
+        }
+    }
+
+    @Test
+    fun `M ignore stale quotaReason in ErrorEvent W handleEvent(AddError) {Memory Warning, other session}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        @Forgery fakeQuotaReason: QuotaReason,
+        @StringForgery fakeOtherSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = false,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {fatal Memory Warning, profiler running}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message = fakeMessage,
+            source = fakeSource,
+            throwable = null,
+            stacktrace = null,
+            isFatal = true,
+            eventTime = fakeEventTime,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            category = ErrorEvent.Category.MEMORY_WARNING
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            assertThat(firstValue as ErrorEvent).hasNoProfiling()
+        }
+    }
+
+    @Test
     fun `M set profiling status RUNNING in ErrorEvent W handleEvent(AddError) {fatal OOM, OOM trigger registered}`(
         @StringForgery message: String,
         @Forgery source: RumErrorSource,

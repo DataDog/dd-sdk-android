@@ -787,7 +787,9 @@ internal open class RumViewScope(
                     status = ErrorEvent.ProfilingStatus.RUNNING
                 )
 
-            event.throwable is ANRException -> resolveErrorProfilingStatus(datadogContext)
+            event.throwable is ANRException ||
+                errorCategory == ErrorEvent.Category.MEMORY_WARNING ->
+                resolveErrorProfilingStatus(datadogContext)
 
             else -> null
         }
