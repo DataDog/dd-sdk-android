@@ -376,6 +376,68 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M reject foreign crops W decompose() { stricter policy is inherited from the host }`(
+        @BoolForgery fakeCandidateFirst: Boolean
+    ) {
+        // Given
+        whenever(mockHost.width).thenReturn(512)
+        whenever(mockHost.height).thenReturn(512)
+        val fakeText = node(bounds = GlobalBounds(0, 0, 10, 10), boundsInRoot = ComposeRect(0f, 0f, 20f, 20f))
+        text(fakeText, forge.anAlphabeticalString())
+        val fakeScope = node(
+            listOf(fakeText),
+            GlobalBounds(0, 0, 20, 20),
+            boundsInRoot = ComposeRect(0f, 0f, 40f, 40f)
+        )
+        val fakeCandidate = node(
+            bounds = GlobalBounds(40, 0, 20, 20),
+            boundsInRoot = ComposeRect(80f, 0f, 120f, 40f)
+        )
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeCandidate)).thenReturn(ImagePrivacy.MASK_NONE)
+        if (fakeCandidateFirst) scene(fakeCandidate, fakeScope) else scene(fakeScope, fakeCandidate)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_ALL,
+                hostBounds = CapturedBounds(0, 0, 256, 256),
+                pixelCapturePlaceholderLabelFor = { _, privacy -> "Image".takeIf { privacy == ImagePrivacy.MASK_ALL } }
+            )
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(fakeRasterizer.callCount).isZero()
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).isEmpty()
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>()).hasSize(1)
+    }
+
+    @Test
+    fun `M retain the nearest image override W decompose() { host policy is inherited }`() {
+        // Given
+        whenever(mockHost.width).thenReturn(512)
+        whenever(mockHost.height).thenReturn(512)
+        val fakeLeaf = node(bounds = GlobalBounds(10, 10, 20, 20), boundsInRoot = ComposeRect(20f, 20f, 60f, 60f))
+        whenever(mockSemanticsUtils.getImagePrivacyOverride(fakeLeaf)).thenReturn(ImagePrivacy.MASK_NONE)
+        scene(node(listOf(fakeLeaf), GlobalBounds(0, 0, 100, 100), boundsInRoot = ComposeRect(0f, 0f, 200f, 200f)))
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_ALL,
+                hostBounds = CapturedBounds(0, 0, 256, 256),
+                pixelCapturePlaceholderLabelFor = { _, privacy -> "Image".takeIf { privacy == ImagePrivacy.MASK_ALL } }
+            )
+        )
+
+        // Then
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+        assertThat(checkNotNull(result).wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+    }
+
+    @Test
     fun `M capture the node W decompose() { looser image override nested in a stricter one }`(
         @StringForgery fakeLabel: String
     ) {

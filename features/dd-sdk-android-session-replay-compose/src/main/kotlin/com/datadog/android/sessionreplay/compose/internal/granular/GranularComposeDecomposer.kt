@@ -172,20 +172,19 @@ internal class GranularComposeDecomposer(
     ) {
         // The nearest override on this path remains authoritative. Other stricter scopes can paint
         // outside semantics bounds, so spatial separation cannot prove this host crop safe.
-        fun wouldExpose(override: ImagePrivacyOverride): Boolean =
-            override !in imageScope.overrides &&
-                override.imagePrivacy.isStricterThan(imageScope.imagePrivacy)
+        fun wouldExpose(node: ImagePrivacyNode): Boolean =
+            node.imagePrivacy.isStricterThan(imageScope.imagePrivacy) && node !in imageScope.path
     }
 
-    /** A node's `sessionReplayImagePrivacy` override, whose paint extent may be unknown. */
-    private class ImagePrivacyOverride(val imagePrivacy: ImagePrivacy)
+    /** A node's effective image policy, whose paint extent may be unknown. */
+    private class ImagePrivacyNode(val imagePrivacy: ImagePrivacy)
 
-    /** The image privacy in effect for a node, and the overrides on its path from the root that decided it. */
+    /** The image privacy in effect for a node, and the nodes on its path with a masking policy. */
     private class ImagePrivacyScope(
         val imagePrivacy: ImagePrivacy,
-        val overrides: List<ImagePrivacyOverride> = emptyList()
+        val path: List<ImagePrivacyNode> = emptyList()
     ) {
-        fun enter(override: ImagePrivacyOverride) = ImagePrivacyScope(override.imagePrivacy, overrides + override)
+        fun enter(node: ImagePrivacyNode) = ImagePrivacyScope(node.imagePrivacy, path + node)
     }
 
     /** One [decompose] call's state - a fresh instance per call, so this class itself stays stateless. */
@@ -209,7 +208,7 @@ internal class GranularComposeDecomposer(
         private var hasProtectedContent = false
         private var fallbackOwner: CapturedIdentity? = null
         private val structuralRegions = mutableListOf<Pair<ComposeRect, CapturedIdentity?>>()
-        private val imageOverrides = mutableListOf<ImagePrivacyOverride>()
+        private val imageNodes = mutableListOf<ImagePrivacyNode>()
 
         @Suppress("ReturnCount")
         fun run(): CompositionHostDecomposeResult? {
@@ -354,10 +353,13 @@ internal class GranularComposeDecomposer(
 
         // Inherited like the legacy Compose mappers do: the nearest override wins.
         private fun resolveImageScope(node: SemanticsNode, parent: ImagePrivacyScope): ImagePrivacyScope {
-            val privacy = semanticsUtils.getImagePrivacyOverride(node) ?: return parent
-            val override = ImagePrivacyOverride(privacy)
-            imageOverrides += override
-            return parent.enter(override)
+            val privacy = semanticsUtils.getImagePrivacyOverride(node) ?: parent.imagePrivacy
+            if (privacy == ImagePrivacy.MASK_NONE) {
+                return if (parent.imagePrivacy == privacy) parent else ImagePrivacyScope(privacy, parent.path)
+            }
+            val imageNode = ImagePrivacyNode(privacy)
+            imageNodes += imageNode
+            return parent.enter(imageNode)
         }
 
         /**
@@ -508,7 +510,7 @@ internal class GranularComposeDecomposer(
             val eligible = pendingCaptures.filter { pending ->
                 // A host crop already contains ancestor opacity; applying the retained layer again is incorrect.
                 !hasProtectedContent && pending.placeholderLabel == null && !pending.hasRetainedOpacity &&
-                    imageOverrides.none { pending.wouldExpose(it) } &&
+                    imageNodes.none { pending.wouldExpose(it) } &&
                     pendingCaptures.all { it === pending || !it.boundsInRoot.overlaps(pending.boundsInRoot) } &&
                     structuralRegions.all { (bounds, owner) ->
                         owner == pending.nodeIdentity || !bounds.overlaps(pending.boundsInRoot)
