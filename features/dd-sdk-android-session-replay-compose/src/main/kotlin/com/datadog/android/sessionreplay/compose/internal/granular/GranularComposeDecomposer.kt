@@ -225,14 +225,9 @@ internal class GranularComposeDecomposer(
             val rootChildren = mutableListOf<CapturedChild>()
             if (!walkChildren(root.children, rootChildren, textPrivacy, imageScope)) return null
             if (rootChildren.isEmpty() && !hasCulledLeaf) return null
-            // The batched draw itself is one potentially-expensive operation outside the per-node
-            // checkpoint loop above, and (like any draw) can't be interrupted once started - so the
-            // deadline is checked once more immediately before it, mirroring the native pixel-fallback
-            // path's own "these checks must occur first because a started draw cannot be interrupted"
-            // rule. Skipping it here degrades this generation the same way an aborted node walk
-            // already does: no partial tree, the caller's own post-call re-check discards the window.
+            // Skip filtering expired work; the batch checks again before and after drawing.
             if (pendingCaptures.isNotEmpty() && !request.shouldContinue()) return null
-            resolvePendingCaptures()
+            if (!resolvePendingCaptures()) return null
             return CompositionHostDecomposeResult(rootChildren, nodes, wireframes, touchPrivacy.areas)
         }
 
@@ -498,6 +493,17 @@ internal class GranularComposeDecomposer(
             return override != null && override != imagePrivacy
         }
 
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned lists; predicates compare rectangles and identities.
+        private fun eligibleCaptures(): List<PendingCapture> = pendingCaptures.filter { pending ->
+            // A host crop already contains ancestor opacity; applying the retained layer again is incorrect.
+            !hasProtectedContent && pending.placeholderLabel == null && !pending.hasRetainedOpacity &&
+                imageNodes.none { pending.wouldExpose(it) } &&
+                pendingCaptures.all { it === pending || !it.boundsInRoot.overlaps(pending.boundsInRoot) } &&
+                structuralRegions.all { (bounds, owner) ->
+                    owner == pending.nodeIdentity || !bounds.overlaps(pending.boundsInRoot)
+                }
+        }
+
         /**
          * Privacy is checked *before* asking [hostRasterizer] to draw anything, same as the native
          * pixel-fallback path - an ineligible region is never even included in the batched draw
@@ -507,25 +513,19 @@ internal class GranularComposeDecomposer(
          * correctness requirement here, not just a performance optimization. Overlapping pixels or
          * structural content must not be composited twice, so those crops use their fallback instead.
          */
-        private fun resolvePendingCaptures() {
-            if (pendingCaptures.isEmpty()) return
-            @Suppress("UnsafeThirdPartyFunctionCall") // Owned lists; predicates compare rectangles and identities.
-            val eligible = pendingCaptures.filter { pending ->
-                // A host crop already contains ancestor opacity; applying the retained layer again is incorrect.
-                !hasProtectedContent && pending.placeholderLabel == null && !pending.hasRetainedOpacity &&
-                    imageNodes.none { pending.wouldExpose(it) } &&
-                    pendingCaptures.all { it === pending || !it.boundsInRoot.overlaps(pending.boundsInRoot) } &&
-                    structuralRegions.all { (bounds, owner) ->
-                        owner == pending.nodeIdentity || !bounds.overlaps(pending.boundsInRoot)
-                    }
-            }
+        @Suppress("ReturnCount") // Empty or expired batches do not produce partial captures.
+        private fun resolvePendingCaptures(): Boolean {
+            if (pendingCaptures.isEmpty()) return true
+            val eligible = eligibleCaptures()
+            if (!request.shouldContinue()) return false
             val crops = if (eligible.isEmpty()) {
                 emptyMap()
             } else {
                 val bitmaps = hostRasterizer.captureRegions(
                     hostView,
                     eligible.map { it.hostBoundsPx },
-                    request.internalLogger
+                    request.internalLogger,
+                    request.shouldContinue
                 )
 
                 // zip pairs elements positionally and never throws; hostRasterizer.captureRegions
@@ -535,6 +535,7 @@ internal class GranularComposeDecomposer(
                 val paired = eligible.map { it.nodeIdentity }.zip(bitmaps)
                 paired.toMap()
             }
+            if (!request.shouldContinue()) return false
             pendingCaptures.forEach { pending ->
                 val cropped = crops[pending.nodeIdentity]
                 val children = if (cropped == null && pending.fallbackChildren.isNotEmpty()) {
@@ -551,6 +552,7 @@ internal class GranularComposeDecomposer(
                     if (pending.fallbackChildren.isEmpty()) emptyList() else pending.fallbackModifiers
                 )
             }
+            return true
         }
 
         private fun resolveOneCapture(pending: PendingCapture, cropped: Bitmap?): CapturedWireframe {
@@ -819,30 +821,50 @@ private fun hostRelativeBoundsPx(node: SemanticsNode): Rect? {
  * per input region, in the same order, null where that specific crop failed.
  */
 internal fun interface ComposeHostCaptureRasterizer {
-    fun captureRegions(hostView: View, regions: List<Rect>, internalLogger: InternalLogger): List<Bitmap?>
+    fun captureRegions(
+        hostView: View,
+        regions: List<Rect>,
+        internalLogger: InternalLogger,
+        shouldContinue: () -> Boolean
+    ): List<Bitmap?>
 }
 
 internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterizer {
 
-    override fun captureRegions(hostView: View, regions: List<Rect>, internalLogger: InternalLogger): List<Bitmap?> {
-        val hostBitmap = rasterize(hostView, internalLogger) ?: return regions.map { null }
+    override fun captureRegions(
+        hostView: View,
+        regions: List<Rect>,
+        internalLogger: InternalLogger,
+        shouldContinue: () -> Boolean
+    ): List<Bitmap?> {
+        val hostBitmap = if (shouldContinue()) rasterize(hostView, internalLogger, shouldContinue) else null
+        if (hostBitmap == null) return regions.map { null }
         var remainingPixels = MAX_RASTER_PIXELS
         return regions.map { region ->
-            cropSafely(hostBitmap, region, remainingPixels, internalLogger)?.also {
-                remainingPixels -= it.width.toLong() * it.height
+            if (shouldContinue()) {
+                cropSafely(hostBitmap, region, remainingPixels, internalLogger)?.also {
+                    remainingPixels -= it.width.toLong() * it.height
+                }
+            } else {
+                null
             }
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun rasterize(view: View, internalLogger: InternalLogger): Bitmap? {
+    private fun rasterize(view: View, internalLogger: InternalLogger, shouldContinue: () -> Boolean): Bitmap? {
         if (view.width <= 0 || view.height <= 0 || view.width.toLong() * view.height > MAX_RASTER_PIXELS) return null
         var bitmap: Bitmap? = null
         return try {
             bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            @Suppress("UnsafeThirdPartyFunctionCall") // view.draw runs arbitrary custom draw code; caught below
-            view.draw(Canvas(bitmap))
-            bitmap
+            if (shouldContinue()) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // view.draw runs arbitrary custom draw code; caught below
+                view.draw(Canvas(bitmap))
+                bitmap
+            } else {
+                bitmap.recycle()
+                null
+            }
         } catch (e: Exception) {
             bitmap?.recycle()
             internalLogger.log(
