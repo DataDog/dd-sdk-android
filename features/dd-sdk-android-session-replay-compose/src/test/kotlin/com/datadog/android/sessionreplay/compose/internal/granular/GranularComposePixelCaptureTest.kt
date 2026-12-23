@@ -52,6 +52,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
@@ -530,6 +532,27 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(fakeRasterizer.lastRegions).containsExactly(Rect(40, 10, 60, 30))
         assertThat((checkNotNull(result).wireframes.single() as CapturedWireframe.Pixel).bounds)
             .isEqualTo(CapturedBounds(20, 5, 10, 10))
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [198, 200])
+    fun `M apply size privacy to the outer crop W decompose() { inner layout is smaller }`(fakeCropWidthPx: Int) {
+        // Given
+        val fakeImage = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, fakeCropWidthPx.toFloat(), 120f)
+        )
+        whenever(fakeImage.layoutInfo.coordinates.localBoundingBoxOf(any(), any()))
+            .thenReturn(ComposeRect(0f, 0f, 120f, 120f))
+        scene(fakeImage)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, largeImageRequest())
+
+        // Then
+        val fakeAllowed = fakeCropWidthPx < 200
+        assertThat(checkNotNull(result).wireframes.any { it is CapturedWireframe.Pixel }).isEqualTo(fakeAllowed)
+        assertThat(fakeRasterizer.callCount).isEqualTo(if (fakeAllowed) 1 else 0)
     }
 
     @Test
