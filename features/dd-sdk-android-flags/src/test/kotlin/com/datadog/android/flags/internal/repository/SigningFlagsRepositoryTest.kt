@@ -75,7 +75,7 @@ internal class SigningFlagsRepositoryTest {
         whenever(signing.expiryNow(any())) doReturn VERIFIED_AT
         val ordinary = mock<FlagsRepository>()
         whenever(ordinary.firstFlags) doReturn FirstFlagsLatch()
-        whenever(ordinary.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())) doReturn
+        whenever(ordinary.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull(), any())) doReturn
             FlagsInstallation { }
         val repository = SigningFlagsRepository({ ordinary }, signing, { it.run() }, AgeLimit.NONE)
         val context = EvaluationContext("subject")
@@ -90,7 +90,7 @@ internal class SigningFlagsRepositoryTest {
         // Then
         assertThat(restored).isNull()
         verify(ordinary, times(1))
-            .installFlagsAndContext(any(), eq(verifiedFlags), anyOrNull(), any(), anyOrNull())
+            .installFlagsAndContext(any(), eq(verifiedFlags), anyOrNull(), any(), anyOrNull(), any())
     }
 
     private fun proof() = VerifiedResponse(

@@ -52,7 +52,9 @@ internal class FlagsPersistenceManager(
         currentTimestamp: Long,
         callback: DataStoreWriteCallback? = null,
         obfuscation: FlagKeyObfuscation? = null,
-        observeFullEvaluationData: Boolean = false
+        observeFullEvaluationData: Boolean = false,
+        assignmentAuthorized: Boolean = true,
+        backendScope: String? = null
     ) {
         val entry = FlagsStateEntry(
             evaluationContext = context,
@@ -61,6 +63,8 @@ internal class FlagsPersistenceManager(
             obfuscation = obfuscation,
             observeFullEvaluationData = observeFullEvaluationData,
             flagSelection = flagSelection,
+            assignmentAuthorized = assignmentAuthorized,
+            backendScope = backendScope,
             responseSigningCacheScope = responseSigningCacheScope
         )
 

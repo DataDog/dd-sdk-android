@@ -33,6 +33,7 @@ import com.datadog.android.flags.internal.net.PrecomputedAssignmentsDownloader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
 import com.datadog.android.flags.internal.persistence.FlagsPersistenceManager
 import com.datadog.android.flags.internal.repository.AgeLimit
+import com.datadog.android.flags.internal.repository.BackendScope
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
@@ -593,7 +594,12 @@ interface FlagsClient {
                         responseSigningCacheScope = scope,
                         observeSigning = observeSigning,
                         expireAfter = expireAfter,
-                        staleAfter = staleAfter
+                        staleAfter = staleAfter,
+                        backendScope = {
+                            (featureSdkCore as? InternalSdkCore)?.getDatadogContext(emptySet())?.let {
+                                BackendScope.of(it, configuration.customFlagEndpoint)
+                            }
+                        }
                     )
                 } else {
                     NoOpFlagsRepository()
@@ -666,7 +672,8 @@ interface FlagsClient {
                 assignmentAuthorization = assignmentAuthorization,
                 unsupportedSigningError = unsupportedSigningError,
                 expireAfterMs = configuration.expireAfterMs,
-                staleAfterMs = configuration.staleAfterMs
+                staleAfterMs = configuration.staleAfterMs,
+                refetchAfterMs = configuration.refetchAfterMs
             )
 
             val rumEvaluationLogger = createRumEvaluationLogger(featureSdkCore)
