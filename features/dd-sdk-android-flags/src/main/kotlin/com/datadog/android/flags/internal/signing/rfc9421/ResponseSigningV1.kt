@@ -80,12 +80,24 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         // Step 10: the response body matches its `x-datadog-feature-flags-content-digest`.
         val digest = digest(proof.digestHeader, RESPONSE_DIGEST_SYNTAX)
         v1Check(digest.contentEquals(proof.bodySha256), RESPONSE_DIGEST)
-        val signature = der(proof.signature)
-        v1Check(
-            verifySignature(provider, leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), signature),
-            SIGNATURE_MISMATCH
-        )
+        checkLeafSignature(leafPublicKey, proof.signatureBase.toByteArray(Charsets.US_ASCII), proof.signature)
         proof
+    }
+
+    /**
+     * Corpus step 11 alone: the P1363 [signature] encoding, then the ECDSA P-256 check of [message] with
+     * [leafPublicKey]. [verifySignature] runs the same check on the signature base.
+     *
+     * @param leafPublicKey the public key of the leaf certificate.
+     * @param message the signed bytes.
+     * @param signature the raw P1363 signature (`r || s`).
+     */
+    fun verifyLeafSignature(leafPublicKey: PublicKey, message: ByteArray, signature: ByteArray): ResponseResult<Unit> =
+        result { checkLeafSignature(leafPublicKey, message, signature) }
+
+    @Throws(SigningCheckException::class)
+    private fun checkLeafSignature(leafPublicKey: PublicKey, message: ByteArray, signature: ByteArray) {
+        v1Check(verifySignature(provider, leafPublicKey, message, der(signature)), SIGNATURE_MISMATCH)
     }
 
     private fun <T : Any> result(check: () -> T): ResponseResult<T> = try {
@@ -108,6 +120,11 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         v1Check(parameters.keyid == leaf.sha256().toHexString(), PARAMETER_KEYID_RULE)
         val responseValues = responseValues(covered, request, headers)
         val base = signatureBase(covered, proof.input, request, status, responseValues)
+        // Rule 10: a covered leaf floor is canonical unix seconds.
+        responseValues[MINIMUM_LEAF_NOT_BEFORE_HEADER]?.let { value ->
+            val seconds = value.takeIf { it.matches(UNIX_SECONDS) }?.toLongOrNull()
+            v1Check(seconds != null && seconds <= MAX_SAFE_INTEGER, MINIMUM_LEAF_NOT_BEFORE_SYNTAX)
+        }
         checkProofWindow(now, parameters.created, parameters.expires)
         return ParsedProof(
             issuedAt = parameters.created,
@@ -134,7 +151,8 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
             v1Check(member.parameters.isEmpty(), SIGNATURE_SYNTAX)
             ((member as? SfMember.Item)?.value as? SfBareItem.Bytes)?.value ?: v1Failure(SIGNATURE_SYNTAX)
         }
-        val proofLines = PROOF_HEADERS.map { headers.values(it) }
+        // A proof header with an empty value counts as absent (rule 7).
+        val proofLines = PROOF_HEADERS.map { name -> headers.values(name).filter { it.isNotEmpty() } }
         v1Check(
             inputs.isNotEmpty() && signatures.isNotEmpty() && proofLines.all { it.isNotEmpty() },
             MISSING_PROOF
@@ -285,6 +303,11 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
         private const val PATH = "@path"
         private const val QUERY = "@query"
         private const val REQ = "req"
+
+        // 1 to 16 decimal digits, with no leading zero except for 0 itself.
+        private val UNIX_SECONDS = Regex("0|[1-9][0-9]{0,15}")
+        private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+
         private val PROOF_HEADERS = listOf(SIGNING_CERTIFICATE_HEADER, SIGNING_CHAIN_HEADER, RESPONSE_DIGEST_HEADER)
 
         /** Rule 4: the response headers that the SDK acts on, only when the signature covers them. */
@@ -351,6 +374,7 @@ internal class ResponseSigningV1(private val providerName: String = DEFAULT_SIGN
 
         /** Android only: the response body is larger than [MAX_RESPONSE_BYTES]. */
         const val RESPONSE_TOO_LARGE = "response-too-large"
+        const val MINIMUM_LEAF_NOT_BEFORE_SYNTAX = "minimum-leaf-not-before-syntax"
         const val ACCEPT_SIGNATURE = "accept-signature"
         const val REQUEST_DIGEST = "request-digest"
         const val DUPLICATE_REQUEST_HEADER = "duplicate-request-header"

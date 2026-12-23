@@ -11,7 +11,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.Headers
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.internal.http.HttpMethod
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
@@ -124,7 +126,7 @@ internal class ResponseSigningV1ConformanceTest {
 
     private fun request(json: JsonObject): Request = Request.Builder()
         .url(json["url"].asString)
-        .method(json["method"].asString, bytes(json["body_base64"].asString).toRequestBody(null))
+        .method(json["method"].asString, body(json["method"].asString, json["body_base64"].asString))
         .headers(headers(json.getAsJsonArray("headers")))
         .build()
 
@@ -148,9 +150,13 @@ internal class ResponseSigningV1ConformanceTest {
         return KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spki))
     }
 
+    // OkHttp cannot build a GET with a body. The request-shape case tests the method, so its body is dropped.
+    private fun body(method: String, base64: String): RequestBody? =
+        if (HttpMethod.permitsRequestBody(method)) bytes(base64).toRequestBody(null) else null
+
     companion object {
-        private const val CORPUS_CASES = 265
-        private const val CHAIN_CASES = 53
+        private const val CORPUS_CASES = 278
+        private const val CHAIN_CASES = 41
         private const val P256_SPKI_SIZE = 91
         private val P256_SPKI_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d030107034200".decodeHex()
         private val unrelatedKey: PublicKey by lazy { V1TestSigner.keyPair().public }
@@ -161,25 +167,20 @@ internal class ResponseSigningV1ConformanceTest {
             "chain-link",
             "chain-name",
             "key-identifier",
-            "validity-containment",
             "certificate-encoding",
             "critical-extension",
             "unsupported-constraint",
             "leaf-basic-constraints",
-            "leaf-key-usage",
             "leaf-eku",
             "leaf-lifetime",
             "intermediate-basic-constraints",
             "intermediate-path-length",
-            "intermediate-key-usage",
             "intermediate-eku",
             "root-eku",
-            "root-path-length",
             "name-constraints",
             "name-constraints-permitted",
             "leaf-san",
             "leaf-site-host",
-            "intermediate-san",
             "certificate-serial",
             "certificate-time"
         )

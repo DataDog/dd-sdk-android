@@ -2,15 +2,18 @@
 # Unless explicitly stated otherwise, all files in this repository are licensed under the
 # Apache License Version 2.0. This product includes software developed at Datadog
 # (https://www.datadoghq.com/). Copyright 2025-Present Datadog, Inc.
-"""Fetch pinned ffe-system-test-data snapshots into git-ignored folders; never edit imported files.
+"""Fetch pinned snapshots of shared fixtures into git-ignored folders; never edit imported files.
 
 ci/feature-flags-precomputed-fixtures.json lists sources. Each source has a repository path prefix, a destination,
-its own upstream commit SHA, a format, and an optional file map. The repository commits only those pins.
-The default mode materializes every pin; --update moves each pin, except a source with "update": false. That
-source keeps its pin until someone repins it by hand (for example a pin to an unmerged upstream branch).
+its own upstream commit SHA, a format, an optional file map, and an optional repository (default:
+ffe-system-test-data). This SDK repository commits only those pins.
+The default mode materializes every pin; --update moves each ffe-system-test-data pin, except a source with
+"update": false. That source keeps its pin until someone repins it by hand (for example a pin to an unmerged
+upstream branch). A source in another repository keeps its pin: one --ref names a commit of one repository.
 --only selects a source, and can repeat, so that each Gradle module fetches only the sources that its tests read.
 """
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -22,8 +25,10 @@ import uuid
 from pathlib import Path
 
 REPOSITORY = 'https://github.com/DataDog/ffe-system-test-data.git'
-# "precomputed-assignments" imports cases with extracted responses and an index; "tree" copies every file under path.
-FORMATS = {'precomputed-assignments', 'tree'}
+REPOSITORY_PATTERN = r'https://github\.com/DataDog/[A-Za-z0-9._-]+\.git'
+# "precomputed-assignments" imports cases with extracted responses and an index; "tree" copies every file under path;
+# "base64-field" imports each file of the file map, a JSON file, as the bytes of its base64 string at "field".
+FORMATS = {'precomputed-assignments', 'tree', 'base64-field'}
 PRECOMPUTED = {
     'name': 'precomputed-assignments',
     'format': 'precomputed-assignments',
@@ -43,6 +48,23 @@ FETCH_TIMEOUT_SECONDS = 120
 
 def git(source, *args):
     return subprocess.check_output(['git', '-C', str(source), *args])
+
+
+def repository(spec):
+    """Returns the Git URL of the source: ffe-system-test-data unless the source names another repository."""
+    return spec.get('repository', REPOSITORY)
+
+
+def base64_field(content, field, path):
+    """Returns the bytes of the base64 string at the dotted field of a JSON file."""
+    value = json.loads(content)
+    for key in field.split('.'):
+        if not isinstance(value, dict) or key not in value:
+            raise ValueError(f'Missing {field} in {path}')
+        value = value[key]
+    if not isinstance(value, str):
+        raise TypeError(f'{field} in {path} must be a base64 string')
+    return base64.b64decode(value, validate=True)
 
 
 def response_bytes(content):
@@ -89,7 +111,7 @@ def snapshot(source, ref, spec=PRECOMPUTED):
         if target is None:
             if precomputed and path.startswith(prefix + 'cases/') and path.endswith('.json'):
                 target = path[len(prefix):]
-            elif not precomputed and path.startswith(prefix):
+            elif spec['format'] == 'tree' and path.startswith(prefix):
                 target = path[len(prefix):]
         if target is None:
             continue
@@ -101,6 +123,9 @@ def snapshot(source, ref, spec=PRECOMPUTED):
         result[target] = git(source, 'cat-file', 'blob', blob)
     if not result or not all(p in result for p in files.values()):
         raise ValueError('Missing or empty fixture source: ' + spec['name'])
+    if spec['format'] == 'base64-field':
+        for path, target in files.items():
+            result[target] = base64_field(result[target], spec['field'], path)
     if not precomputed:
         return _with_provenance(result, sha, spec)
     cases = sorted(p for p in result if p.startswith('cases/'))
@@ -119,12 +144,15 @@ def snapshot(source, ref, spec=PRECOMPUTED):
 
 def source_spec(spec):
     """Returns the source fields that select and shape the imported files."""
-    return {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    result = {'format': spec['format'], 'path': spec['path'], 'files': spec.get('files', {})}
+    if 'field' in spec:
+        result['field'] = spec['field']
+    return result
 
 
 def _with_provenance(result, sha, spec):
     result['SOURCE.json'] = (json.dumps({
-        'repository': REPOSITORY,
+        'repository': repository(spec),
         'commit': sha,
         'source': source_spec(spec),
         'files': {p: hashlib.sha256(v).hexdigest() for p, v in sorted(result.items())},
@@ -147,7 +175,7 @@ def read_snapshot(destination):
 def verify(destination, spec=PRECOMPUTED):
     content = read_snapshot(destination)
     metadata = json.loads(content.pop('SOURCE.json'))
-    if metadata['repository'] != REPOSITORY or not re.fullmatch(r'[0-9a-f]{40}', metadata['commit']):
+    if metadata['repository'] != repository(spec) or not re.fullmatch(r'[0-9a-f]{40}', metadata['commit']):
         raise ValueError('Invalid source provenance')
     if metadata.get('source') != source_spec(spec):
         raise ValueError(f"Snapshot was imported with a different {spec['name']} source specification; "
@@ -166,10 +194,10 @@ def verify(destination, spec=PRECOMPUTED):
     print(f"Verified {len(cases)} fixtures at {metadata['commit']}")
 
 
-def fetch(source, ref):
+def fetch(source, ref, url=REPOSITORY):
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
-            subprocess.run(['git', '-C', str(source), 'fetch', '-q', '--depth=1', REPOSITORY, ref],
+            subprocess.run(['git', '-C', str(source), 'fetch', '-q', '--depth=1', url, ref],
                            check=True, timeout=FETCH_TIMEOUT_SECONDS)
             return
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -237,6 +265,14 @@ def sources(config):
         files = entry.get('files', {})
         if not isinstance(files, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
             raise ValueError('Source file map must map upstream paths to destination paths: ' + name)
+        if not isinstance(repository(entry), str) or not re.fullmatch(REPOSITORY_PATTERN, repository(entry)):
+            raise ValueError('Source repository must be a DataDog GitHub repository URL: ' + name)
+        if entry['format'] == 'base64-field':
+            field = entry.get('field')
+            if not isinstance(field, str) or not re.fullmatch(r'[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*', field):
+                raise ValueError('A base64-field source must name a JSON field: ' + name)
+            if not files or not all(k.startswith(path) for k in files):
+                raise ValueError('A base64-field source must map files under its path: ' + name)
         if not isinstance(entry.get('update', True), bool):
             raise ValueError('Source update flag must be a boolean: ' + name)
         if entry['destination'] in destinations:
@@ -269,7 +305,7 @@ def checked_destination(root, spec):
             if not provenance.is_file():
                 raise ValueError('Destination must be empty or contain a previous snapshot')
             metadata = json.loads(provenance.read_text())
-            if metadata.get('repository') != REPOSITORY or not isinstance(metadata.get('files'), dict):
+            if metadata.get('repository') != repository(spec) or not isinstance(metadata.get('files'), dict):
                 raise ValueError('Destination must contain valid snapshot provenance')
             extra = read_snapshot(destination).keys() - metadata['files'].keys() - {'SOURCE.json'}
             if extra:
@@ -280,7 +316,11 @@ def checked_destination(root, spec):
 def sync_source(root, spec, args):
     """Materializes one pin, or with --update moves it; returns the resulting commit and file count."""
     pin = spec['commit']
-    update = args.update and spec.get('update', True)
+    # --ref and --source name a commit and a checkout of ffe-system-test-data. A source in another repository keeps
+    # its pin, and a reviewed manifest change moves it. A source with "update": false keeps its pin too.
+    default = repository(spec) == REPOSITORY
+    update = args.update and default and spec.get('update', True)
+    local = args.source if default else None
     destination = checked_destination(root, spec)
     before = read_snapshot(destination)
     current = None
@@ -306,12 +346,12 @@ def sync_source(root, spec, args):
         after = before
     else:
         with tempfile.TemporaryDirectory(prefix='ffe-precompute-') as temporary:
-            source = args.source
+            source = local
             fetched = source is None
             if fetched:
                 source = Path(temporary) / 'source'
                 subprocess.run(['git', 'init', '-q', str(source)], check=True)
-                fetch(source, ref)
+                fetch(source, ref, repository(spec))
                 ref = 'FETCH_HEAD'
             after = snapshot(source, ref, spec)
             pinned = None
@@ -326,7 +366,7 @@ def sync_source(root, spec, args):
                 if pinned is None:
                     try:
                         if fetched:
-                            fetch(source, pin)
+                            fetch(source, pin, repository(spec))
                             pinned = snapshot(source, 'FETCH_HEAD', spec)
                         else:
                             pinned = snapshot(source, pin, spec)
@@ -353,9 +393,10 @@ def sync_source(root, spec, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--update', action='store_true', help='Pin a new upstream revision for each source, then fetch it')
-    parser.add_argument('--ref', help='Revision to pin with --update (default: main)')
-    parser.add_argument('--source', type=Path, help='Read a local Git checkout instead of fetching')
+    parser.add_argument('--update', action='store_true',
+                        help='Pin a new upstream revision for each ffe-system-test-data source, then fetch it')
+    parser.add_argument('--ref', help='Revision of ffe-system-test-data to pin with --update (default: main)')
+    parser.add_argument('--source', type=Path, help='Read a local ffe-system-test-data checkout instead of fetching')
     parser.add_argument('--verify', action='store_true', help='Verify the fetched snapshots against the pins without network access')
     parser.add_argument('--only', metavar='NAME', action='append',
                         help='Sync or verify only the source with this name; repeat it to select more sources')

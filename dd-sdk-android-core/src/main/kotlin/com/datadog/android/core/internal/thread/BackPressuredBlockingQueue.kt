@@ -11,6 +11,7 @@ import com.datadog.android.core.configuration.BackPressureMitigation
 import com.datadog.android.core.configuration.BackPressureStrategy
 import com.datadog.android.internal.thread.NamedExecutionUnit
 import com.datadog.android.internal.time.TimeProvider
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -103,8 +104,9 @@ internal class BackPressuredBlockingQueue<E : Any> : ObservableLinkedBlockingQue
         return if (remainingCapacity == 0) {
             when (backpressureMitigation) {
                 BackPressureMitigation.DROP_OLDEST -> {
-                    val first = take()
-                    notifyItemDropped(first)
+                    // poll() rather than take(): the queue may have been drained since the capacity check,
+                    // and take() would then block the producer until another item is added
+                    poll()?.let { notifyItemDropped(it) }
                     operation(e)
                 }
 
@@ -144,6 +146,8 @@ internal class BackPressuredBlockingQueue<E : Any> : ObservableLinkedBlockingQue
     }
 
     private fun notifyItemDropped(item: E) {
+        // a dropped task never runs, so cancel it to release callers waiting on its Future
+        (item as? Future<*>)?.cancel(false)
         onItemDropped(item)
         val name = (item as? NamedExecutionUnit)?.name ?: item.toString()
         // Note, do not send this to telemetry as it might cause a stack overflow

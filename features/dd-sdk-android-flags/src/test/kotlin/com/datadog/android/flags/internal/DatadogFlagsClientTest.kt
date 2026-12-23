@@ -787,7 +787,8 @@ internal class DatadogFlagsClientTest {
         // Then
         assertThat(result.value).isTrue()
         verify(mockProcessor).processEvent(fakeKey, fakeContext, fakeFlag)
-        verify(mockEvaluationsManager).checkAge()
+        // A read checks proof expiry and the age limits only; it starts no fetch.
+        verify(mockEvaluationsManager).checkServedFlags()
         verifyNoMoreInteractions(mockEvaluationsManager)
         if (enabled) {
             verifyNoInteractions(mockRumEvaluationLogger, mockEvaluationsFeature)
@@ -2604,6 +2605,18 @@ internal class DatadogFlagsClientTest {
         assertThat(result).isSameAs(mockSnapshot)
         verify(mockFlagsRepository).getAssignmentsSnapshot()
         verify(mockFlagsRepository).waitForPersistenceLoad()
+    }
+
+    @Test
+    fun `M check proof expiry and age W getFlagAssignmentsSnapshot() {both overloads}`() {
+        // When
+        testedClient.getFlagAssignmentsSnapshot()
+        testedClient.getFlagAssignmentsSnapshot(fakeDefaultContext)
+
+        // Then
+        // An export is a read: it must apply the proof expiry before the timers run, as an evaluation does.
+        verify(mockEvaluationsManager, times(2)).checkServedFlags()
+        verify(mockEvaluationsManager, never()).checkAge()
     }
 
     @Test

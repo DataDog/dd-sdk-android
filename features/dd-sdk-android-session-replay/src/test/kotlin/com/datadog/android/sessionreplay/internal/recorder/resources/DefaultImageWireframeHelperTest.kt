@@ -9,14 +9,20 @@ package com.datadog.android.sessionreplay.internal.recorder.resources
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.ColorFilter
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.NinePatchDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
 import android.view.View
+import android.widget.EditText
 import android.widget.TextView
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
@@ -27,6 +33,7 @@ import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImag
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.recorder.SystemInformation
+import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
 import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ImageWireframeHelper
@@ -53,6 +60,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.times
@@ -758,6 +766,95 @@ internal class DefaultImageWireframeHelperTest {
         // Then
         assertThat(placeholderWireframe.width.toInt()).isEqualTo(fakeWidth)
         assertThat(placeholderWireframe.height.toInt()).isEqualTo(fakeHeight)
+    }
+
+    @Test
+    fun `M capture the underline at its rounded screen bounds W createImageWireframeByDrawable { EditText background }`(
+        @Mock mockEditText: EditText,
+        @Mock mockBackground: InsetDrawable,
+        @Mock mockStateList: StateListDrawable,
+        @Mock mockUnderline: NinePatchDrawable,
+        @Mock mockUnderlineCopy: NinePatchDrawable,
+        @Mock mockConstantState: Drawable.ConstantState,
+        @Mock mockPaint: Paint,
+        @Mock mockColorFilter: ColorFilter,
+        @Mock mockBackgroundBounds: Rect,
+        @Mock mockUnderlineBounds: Rect
+    ) {
+        // Given
+        val fakeX = 30L
+        val fakeY = 50L
+        val fakeBackgroundWidth = 400
+        val fakeBackgroundHeight = 80
+        val fakeUnderlineWidth = 370
+        val fakeUnderlineHeight = 44
+        val fakeState = intArrayOf(android.R.attr.state_focused, android.R.attr.state_selected)
+        mockDisplayMetrics.density = 2.75f
+        mockBackgroundBounds.left = 2
+        mockBackgroundBounds.top = 4
+        mockUnderlineBounds.left = 16
+        mockUnderlineBounds.top = 25
+        whenever(mockUnderlineBounds.width()).thenReturn(fakeUnderlineWidth)
+        whenever(mockUnderlineBounds.height()).thenReturn(fakeUnderlineHeight)
+        whenever(mockEditText.resources).thenReturn(mockResources)
+        whenever(mockEditText.background).thenReturn(mockBackground)
+        doAnswer { invocation ->
+            val coordinates = invocation.getArgument<IntArray>(0)
+            coordinates[0] = 85
+            coordinates[1] = 140
+            null
+        }.whenever(mockEditText).getLocationOnScreen(any())
+        whenever(mockViewIdentifierResolver.resolveChildUniqueIdentifier(mockEditText, "backgroundDrawable0"))
+            .thenReturn(fakeGeneratedIdentifier)
+        whenever(mockBackground.bounds).thenReturn(mockBackgroundBounds)
+        whenever(mockBackground.drawable).thenReturn(mockStateList)
+        whenever(mockBackground.state).thenReturn(fakeState)
+        whenever(mockUnderline.paint).thenReturn(mockPaint)
+        whenever(mockPaint.colorFilter).thenReturn(mockColorFilter)
+        whenever(mockUnderline.constantState).thenReturn(mockConstantState)
+        whenever(mockConstantState.newDrawable(mockResources)).thenReturn(mockUnderlineCopy)
+        whenever(mockStateList.current).thenReturn(mockUnderline)
+        whenever(mockUnderline.bounds).thenReturn(mockUnderlineBounds)
+
+        // When
+        val wireframe = testedHelper.createImageWireframeByDrawable(
+            view = mockEditText,
+            imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+            currentWireframeIndex = 0,
+            x = fakeX,
+            y = fakeY,
+            width = fakeBackgroundWidth,
+            height = fakeBackgroundHeight,
+            drawable = mockBackground,
+            usePIIPlaceholder = false,
+            prefix = "backgroundDrawable",
+            customResourceIdCacheKey = null,
+            asyncJobStatusCallback = mockAsyncJobStatusCallback
+        ) as MobileSegment.Wireframe.ImageWireframe
+
+        // Then
+        assertThat(wireframe.x).isEqualTo(36L)
+        assertThat(wireframe.y).isEqualTo(59L)
+        assertThat(wireframe.width).isEqualTo(135L)
+        assertThat(wireframe.height).isEqualTo(16L)
+        val drawableIdentity = System.identityHashCode(mockUnderline)
+        val filterIdentity = System.identityHashCode(mockColorFilter)
+        val expectedCacheKey =
+            "text-field-underline-$drawableIdentity-$fakeUnderlineHeight-${fakeState.contentHashCode()}-$filterIdentity"
+        val copier = argumentCaptor<DrawableCopier>()
+        verify(mockResourceResolver).resolveResourceIdFromDrawable(
+            resources = eq(mockResources),
+            displayMetrics = eq(mockDisplayMetrics),
+            originalDrawable = eq(mockUnderline),
+            drawableCopier = copier.capture(),
+            drawableWidth = eq(fakeUnderlineWidth),
+            drawableHeight = eq(fakeUnderlineHeight),
+            customResourceIdCacheKey = eq(expectedCacheKey),
+            resourceResolverCallback = any()
+        )
+        assertThat(copier.firstValue.copy(mockUnderline, mockResources)).isSameAs(mockUnderlineCopy)
+        verify(mockUnderlineCopy).setState(fakeState)
+        verify(mockUnderlineCopy).colorFilter = mockColorFilter
     }
 
     @Test

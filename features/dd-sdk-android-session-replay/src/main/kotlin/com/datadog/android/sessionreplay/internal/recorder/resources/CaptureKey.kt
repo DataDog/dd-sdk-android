@@ -62,9 +62,16 @@ internal sealed class CaptureKey {
 
         override fun hashCode(): Int = hash
 
-        // The default copier has no state, so any two of them copy the same way.
-        private fun hasSameCopier(other: OfDrawable): Boolean =
-            copier === other.copier || (copier is DefaultDrawableCopier && other.copier is DefaultDrawableCopier)
+        private fun hasSameCopier(other: OfDrawable): Boolean {
+            return when {
+                copier === other.copier -> true
+                copier is DefaultDrawableCopier && other.copier is DefaultDrawableCopier -> true
+                copier is UnderlineDrawableCopier && other.copier is UnderlineDrawableCopier -> {
+                    copier.matches(other.copier)
+                }
+                else -> false
+            }
+        }
 
         private fun hasSameSettings(other: OfDrawable): Boolean =
             resources === other.resources &&

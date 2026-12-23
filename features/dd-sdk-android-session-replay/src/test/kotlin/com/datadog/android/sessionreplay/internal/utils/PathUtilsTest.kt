@@ -9,17 +9,12 @@ package com.datadog.android.sessionreplay.internal.utils
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
-import android.graphics.PathMeasure
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
-import com.datadog.android.sessionreplay.internal.recorder.resources.HashGenerator
-import com.datadog.android.sessionreplay.internal.utils.PathUtils.Companion.DEFAULT_MAX_PATH_LENGTH
 import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
-import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
-import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -63,29 +58,15 @@ internal class PathUtilsTest {
     @LongForgery(min = 0xffffffff)
     var fakeCheckmarkColor: Long = 0L
 
-    @Mock lateinit var mockGenerator: HashGenerator
-
-    @Mock lateinit var mockPathMeasure: PathMeasure
-
     @Mock lateinit var mockPath: Path
 
-    @StringForgery
-    lateinit var fakeHash: String
-
     @BeforeEach
-    fun `set up`(forge: Forge) {
-        whenever(mockPathMeasure.getPosTan(any(), any(), any()))
-            .thenReturn(true)
-
-        val fakeContourLength = forge.aFloat(min = DEFAULT_MAX_PATH_LENGTH.toFloat())
-        whenever(mockPathMeasure.length).thenReturn(fakeContourLength)
-
+    fun `set up`() {
         testedUtils = PathUtils(
             logger = mockLogger,
             canvasWrapper = mockCanvasWrapper,
             bitmapWrapper = mockBitmapWrapper,
-            bitmapCachesManager = mockBitmapCachesManager,
-            md5Generator = mockGenerator
+            bitmapCachesManager = mockBitmapCachesManager
         )
     }
 
@@ -159,38 +140,5 @@ internal class PathUtilsTest {
 
         // Then
         assertThat(result).isEqualTo(mockBitmap)
-    }
-
-    @Test
-    fun `M return path W generateKeyForPath`() {
-        // Given
-        whenever(mockGenerator.generate(any())).thenReturn(fakeHash)
-        whenever(mockPathMeasure.nextContour()).thenReturn(true)
-
-        // When
-        val result = testedUtils.generateKeyForPath(
-            path = mockPath,
-            pathMeasure = mockPathMeasure
-        )
-
-        // Then
-        assertThat(result).isEqualTo(fakeHash)
-    }
-
-    @Test
-    fun `M return null W generateKeyForPath { empty points }`() {
-        // Given
-        val emptyPoints = "0.0,0.0;"
-        whenever(mockGenerator.generate(emptyPoints.toByteArray())).thenReturn("")
-        whenever(mockPathMeasure.nextContour()).thenReturn(false)
-
-        // When
-        val result = testedUtils.generateKeyForPath(
-            path = mockPath,
-            pathMeasure = mockPathMeasure
-        )
-
-        // Then
-        assertThat(result).isNull()
     }
 }

@@ -96,7 +96,8 @@ interface InternalSdkCore : FeatureSdkCore {
 
     /**
      * The last successfully fetched and cached remote configuration, or `null` if none is
-     * available (first launch, `remoteConfigurationId` not configured, or deserialization failure).
+     * available (first launch, `remoteConfigurationId` not configured, deserialization failure, or
+     * store-only mode, where a cross-platform wrapper applies the stored document itself).
      *
      * Features read this synchronously once at enable time to apply remote values on top of their
      * developer-supplied configuration. Remote values take precedence over in-code values.
@@ -108,8 +109,10 @@ interface InternalSdkCore : FeatureSdkCore {
      * Sync/apply bookkeeping (CDN version, fetch time, first-applied time) for the currently
      * cached [remoteConfiguration] version, or `null` if [remoteConfiguration] is `null` or was
      * never actually synced from the CDN (e.g. read from a main-process-written cache file in a
-     * secondary process). Reported on the SDK's configuration telemetry event once per session —
-     * see "RFC - Remote Configuration Telemetry".
+     * secondary process). In store-only mode, [remoteConfiguration] is always `null` and this is
+     * non-null only when the wrapper reported that it applied the stored document. Reported on
+     * the SDK's configuration telemetry event once per session — see "RFC - Remote Configuration
+     * Telemetry".
      */
     @InternalApi
     val remoteConfigurationSyncMetadata: RemoteConfigSyncMetadata?
