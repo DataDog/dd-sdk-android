@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:Suppress("INVISIBLE_REFERENCE")
+
 package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.graphics.Bitmap
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
+import androidx.compose.ui.node.MeasureAndLayoutDelegate
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.SemanticsActions
@@ -42,6 +45,7 @@ import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.compose.internal.reflection.ComposeReflection
+import com.datadog.android.sessionreplay.compose.internal.reflection.getDeclaredFieldSafe
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.resolveComposeWindowOffset
@@ -893,6 +897,21 @@ private object ComposeHostContent {
     } catch (_: LinkageError) {
         null
     }
+
+    private val layoutDelegate = try {
+        ComposeReflection.AndroidComposeViewClass?.getDeclaredFieldSafe("measureAndLayoutDelegate", isCritical = false)
+    } catch (_: LinkageError) {
+        null
+    }
+
+    @Suppress("INVISIBLE_MEMBER")
+    fun isLayoutSettled(view: View): Boolean = try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Compatible owner field; rasterize contains reflection failures.
+        val delegate = layoutDelegate?.get(view) as? MeasureAndLayoutDelegate
+        delegate != null && !delegate.hasPendingMeasureOrLayout && !delegate.hasPendingOnPositionedCallbacks
+    } catch (_: LinkageError) {
+        false
+    }
 }
 
 internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterizer {
@@ -924,6 +943,7 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
         if (draw == null || !draw.declaringClass.isInstance(view) || !shouldContinue()) return null
         var bitmap: Bitmap? = null
         return try {
+            if (!view.isAttachedToWindow || !ComposeHostContent.isLayoutSettled(view) || !shouldContinue()) return null
             bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             if (shouldContinue()) {
                 try {

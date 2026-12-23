@@ -49,6 +49,7 @@ import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -1120,6 +1121,10 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         private val dispatchDraw = ownerClass.getDeclaredMethod("dispatchDraw", Canvas::class.java).apply {
             isAccessible = true
         }
+        private val layoutDelegateField = ownerClass.getDeclaredField("measureAndLayoutDelegate").apply {
+            isAccessible = true
+        }
+        private val mockLayoutDelegate = mockJavaClass(layoutDelegateField.type)
 
         @Mock
         lateinit var mockBitmap: Bitmap
@@ -1128,6 +1133,108 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         lateinit var mockCrop: Bitmap
 
         private val testedRasterizer = DefaultComposeHostCaptureRasterizer()
+
+        @BeforeEach
+        fun setUpOwner() {
+            layoutDelegateField.set(mockHost, mockLayoutDelegate)
+            whenever(mockHost.isAttachedToWindow).thenReturn(true)
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["getHasPendingMeasureOrLayout", "getHasPendingOnPositionedCallbacks"])
+        fun `M defer pending layout and allow a fresh capture W captureRegions()`(fakePendingGetter: String) {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            whenever(mockBitmap.width).thenReturn(24)
+            whenever(mockBitmap.height).thenReturn(24)
+            val fakeGetter = layoutDelegateField.type.getMethod(fakePendingGetter)
+            whenever(fakeGetter.invoke(mockLayoutDelegate)).thenReturn(true)
+            mockStatic(Bitmap::class.java).use { factory ->
+                factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+                factory.`when`<Bitmap> { Bitmap.createBitmap(mockBitmap, 0, 0, 12, 12) }.thenReturn(mockCrop)
+                mockConstruction(Canvas::class.java).use { canvases ->
+                    // When
+                    val pending = testedRasterizer.captureRegions(
+                        mockHost,
+                        listOf(Rect(0, 0, 12, 12)),
+                        mockLogger
+                    ) { true }
+
+                    // Then
+                    assertThat(pending).containsExactly(null)
+                    factory.verifyNoInteractions()
+                    dispatchDraw.invoke(verify(mockHost, never()), any<Canvas>())
+
+                    // When
+                    whenever(fakeGetter.invoke(mockLayoutDelegate)).thenReturn(false)
+                    val fresh = testedRasterizer.captureRegions(
+                        mockHost,
+                        listOf(Rect(0, 0, 12, 12)),
+                        mockLogger
+                    ) { true }
+
+                    // Then
+                    assertThat(fresh).containsExactly(mockCrop)
+                    dispatchDraw.invoke(verify(mockHost), canvases.constructed().single())
+                }
+            }
+        }
+
+        @Test
+        fun `M avoid allocation W captureRegions() { layout preflight consumes deadline }`() {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            var fakeActive = true
+            val fakeGetter = layoutDelegateField.type.getMethod("getHasPendingOnPositionedCallbacks")
+            whenever(fakeGetter.invoke(mockLayoutDelegate)).thenAnswer {
+                fakeActive = false
+                false
+            }
+            mockStatic(Bitmap::class.java).use { factory ->
+                // When
+                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 12, 12)), mockLogger) {
+                    fakeActive
+                }
+
+                // Then
+                assertThat(result).containsExactly(null)
+                factory.verifyNoInteractions()
+            }
+        }
+
+        @Test
+        fun `M avoid allocation W captureRegions() { layout state unavailable }`() {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            layoutDelegateField.set(mockHost, null)
+            mockStatic(Bitmap::class.java).use { factory ->
+                // When
+                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 12, 12)), mockLogger) { true }
+
+                // Then
+                assertThat(result).containsExactly(null)
+                factory.verifyNoInteractions()
+            }
+        }
+
+        @Test
+        fun `M avoid allocation W captureRegions() { Compose owner detached }`() {
+            // Given
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            whenever(mockHost.isAttachedToWindow).thenReturn(false)
+            mockStatic(Bitmap::class.java).use { factory ->
+                // When
+                val result = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 12, 12)), mockLogger) { true }
+
+                // Then
+                assertThat(result).containsExactly(null)
+                factory.verifyNoInteractions()
+            }
+        }
 
         @ParameterizedTest
         @ValueSource(booleans = [false, true])
