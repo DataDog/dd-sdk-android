@@ -109,10 +109,16 @@ internal object PixelCaptureEligibility {
         return max(1, (widthPx * scale).toInt()) to max(1, (heightPx * scale).toInt())
     }
 
+    /** Applies detector limits after [rasterSize] scaling, before drawing. */
+    fun canDetectRaster(widthPx: Int, heightPx: Int, canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean): Boolean {
+        val (width, height) = rasterSize(widthPx, heightPx)
+        return canDetectSize(width, height)
+    }
+
     // The budget legacy `DrawableUtils` scales every drawable raster to.
     private const val MAX_RASTER_BYTES = 10L * 1024 * 1024
     private const val ARGB_8888_BYTES_PER_PIXEL = 4
     private const val MAX_CAPTURABLE_AREA_IN_SCREENS = 8L
     private const val MASK_CONTEXTUAL_CONTENT_LABEL = "Content Image"
-    private const val MASK_ALL_CONTENT_LABEL = "Image"
+    internal const val MASK_ALL_CONTENT_LABEL = "Image"
 }

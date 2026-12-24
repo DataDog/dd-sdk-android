@@ -51,6 +51,16 @@ interface TextDetector {
     fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit)
 
     /**
+     * Whether a capture of [widthPx] by [heightPx] pixels can be detected at all. The caller asks before it
+     * draws a capture that needs detection, on the main thread, and gives a capture that this refuses its
+     * placeholder without drawing or detecting it. A detector must refuse only a size that it would always
+     * report as [TextDetectionOutcome.Unavailable]. Must not block and must not throw.
+     */
+    @InternalApi
+    @AnyThread
+    fun canDetect(widthPx: Int, heightPx: Int): Boolean = true
+
+    /**
      * The detector that one pipeline uses, which runs its work on [executor] and reports its failures to
      * [internalLogger], using [timeProvider] for its deadlines. [assetManager] supplies the host application's model.
      * The executor, logger and clock belong to that pipeline's SDK core, and the
@@ -98,4 +108,13 @@ sealed interface TextDetectionOutcome {
      */
     @InternalApi
     object Unavailable : TextDetectionOutcome
+
+    /**
+     * The capture was searched, but whether it shows text could not be told, for example on a capture too
+     * small to recognize reliably. Unlike [Unavailable], this holds for the pixels themselves: detecting the
+     * same pixels again gives the same answer, so the caller may give a later capture of them its placeholder
+     * without detecting it. The caller must treat the capture itself exactly like [Unavailable].
+     */
+    @InternalApi
+    class Unverifiable : TextDetectionOutcome
 }

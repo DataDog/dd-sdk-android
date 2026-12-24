@@ -19,6 +19,7 @@ import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -65,6 +66,37 @@ internal class PixelCaptureEligibilityTest {
         val fakeRatio = fakeWidth.toDouble() / fakeHeight
         assertThat(PixelCaptureEligibility.exceedsRasterBudget(width, height)).isFalse()
         assertThat(width.toDouble() / height).isCloseTo(fakeRatio, within(fakeRatio * 0.01))
+    }
+
+    @Test
+    fun `M ask about the size drawn W canDetectRaster()`(
+        @IntForgery(min = 1, max = 20000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 20000) fakeHeight: Int
+    ) {
+        // Given
+        val sizesAsked = mutableListOf<Pair<Int, Int>>()
+
+        // When
+        PixelCaptureEligibility.canDetectRaster(fakeWidth, fakeHeight) { width, height ->
+            sizesAsked += width to height
+            true
+        }
+
+        // Then
+        assertThat(sizesAsked).containsExactly(PixelCaptureEligibility.rasterSize(fakeWidth, fakeHeight))
+    }
+
+    @Test
+    fun `M return the answer of the check W canDetectRaster()`(
+        @IntForgery(min = 1, max = 20000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 20000) fakeHeight: Int,
+        @BoolForgery fakeAnswer: Boolean
+    ) {
+        // When
+        val result = PixelCaptureEligibility.canDetectRaster(fakeWidth, fakeHeight) { _, _ -> fakeAnswer }
+
+        // Then
+        assertThat(result).isEqualTo(fakeAnswer)
     }
 
     @Test

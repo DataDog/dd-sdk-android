@@ -13,31 +13,15 @@ import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
-import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Finds text on-device with LiteRT and returns bounding boxes. [executor] must run tasks serially.
- * [finderFactory] loads the model on the first detection. Loading failure disables detection for this instance.
- *
- * [maxPixels] limits inference work and [maxInFlight] bounds the bitmaps held by queued requests.
- * Requests rejected by these limits or by a stopped executor report [TextDetectionOutcome.Unavailable]
- * on the caller's thread. The detector checks [timeoutMs] between tiles across all backgrounds and readings.
- * It also checks whether the capture still needs a result before loading the model and between tiles.
- *
- * Inversion helps the model find small light text. An empty result below the trusted size fails closed
- * because both readings can miss tiny text. Faint pixels outside the detected masks also fail closed,
- * since the model can miss readable translucent text even on a contrasting background.
- * A uniform remainder can skip inversion on the default background.
- *
- * [TextDetectionExtensionSupport] binds its detector per core so each core logs failures once.
- *
- * After [idleReleaseMs] of inactivity, the finder can close and reload on demand. The detector keeps one
- * idle check queued and lets it run, since cancelling executor tasks is reported as an error. [release]
- * stops admission before executor shutdown and queues the final model cleanup.
+ * Runs lazy-loaded LiteRT inference on the serial [executor].
+ * Idle checks run rather than being cancelled: the SDK reports cancelled tasks as errors.
+ * [release] closes admission before executor shutdown.
  */
 @Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
 internal class DbTextDetector(
@@ -47,7 +31,7 @@ internal class DbTextDetector(
     private val maxPixels: Long = DEFAULT_MAX_PIXELS,
     private val idleReleaseMs: Long = DEFAULT_IDLE_RELEASE_MS,
     private val finderFactory: () -> DbRegionFinder,
-    private val backgroundsOf: (Bitmap) -> List<Int?> = { TransparencyProfile.of(it).backgrounds() },
+    private val backgroundsOf: (Bitmap) -> List<BackgroundPass> = { TransparencyProfile.of(it).backgrounds() },
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider
 ) : TextDetector {
@@ -67,10 +51,12 @@ internal class DbTextDetector(
     private var idleCheckQueued = false
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-        if (bitmap.exceedsPixelLimit() || !enqueueDetection(bitmap, onComplete)) {
+        if (!canDetect(bitmap.width, bitmap.height) || !enqueueDetection(bitmap, onComplete)) {
             onComplete(TextDetectionOutcome.Unavailable)
         }
     }
+
+    override fun canDetect(widthPx: Int, heightPx: Int): Boolean = fitsPixelLimit(widthPx, heightPx, maxPixels)
 
     override fun release() {
         synchronized(admissionLock) {
@@ -84,13 +70,20 @@ internal class DbTextDetector(
         synchronized(admissionLock) {
             if (released || executor.isShutdown || inFlight >= maxInFlight) return@synchronized false
             inFlight++
-            post { detect(bitmap, onComplete) }
-            true
+            if (post { detect(bitmap, onComplete) }) {
+                true
+            } else {
+                inFlight--
+                false
+            }
         }
 
-    private fun post(task: Runnable) {
-        @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; SDK shutdown follows serialized release.
+    private fun post(task: Runnable): Boolean = try {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Non-null task; rejection is handled here.
         executor.execute(task)
+        true
+    } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
+        false
     }
 
     private fun detect(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
@@ -141,7 +134,7 @@ internal class DbTextDetector(
         val found = mutableListOf<Rect>()
         for (background in backgroundsOf(bitmap)) {
             for (inverted in readings) {
-                val canSkipInversion = inverted && background == null && !shouldStop()
+                val canSkipInversion = inverted && background.color == null && !shouldStop()
                 if (canSkipInversion && finder.hasUniformRemainder(bitmap, found)) break
                 val reading = if (shouldStop()) {
                     FindResult.Cancelled
@@ -164,11 +157,10 @@ internal class DbTextDetector(
         shouldStop: () -> Boolean
     ): TextDetectionOutcome {
         val faintPixelsMasked = finder.areFaintPixelsMasked(bitmap, found, shouldStop)
-        val trustedSize = found.isNotEmpty() || !bitmap.isTooSmallToTrust()
-        return if (shouldStop() || !faintPixelsMasked || !trustedSize) {
-            TextDetectionOutcome.Unavailable
-        } else {
-            TextDetectionOutcome.Detected(found)
+        return when {
+            shouldStop() || !faintPixelsMasked -> TextDetectionOutcome.Unavailable
+            found.isEmpty() && bitmap.isTooSmallToTrust() -> TextDetectionOutcome.Unverifiable()
+            else -> TextDetectionOutcome.Detected(found)
         }
     }
 
@@ -190,21 +182,20 @@ internal class DbTextDetector(
         null
     }
 
-    // A detection that ends restarts the time, and only the last one to end leaves the network idle.
     private fun armIdleRelease() {
         detectionsEnded++
-        if (!idleCheckQueued && finder != null && !hasInFlightRequests()) queueIdleCheck()
+        if (!idleCheckQueued && finder != null) queueIdleCheck()
     }
 
     private fun hasInFlightRequests(): Boolean = synchronized(admissionLock) { inFlight > 0 }
 
     // Idle work shares the submission guard so it cannot race the pipeline's shutdown.
-    @Suppress("UnsafeThirdPartyFunctionCall") // The task is never null; rejection is handled here.
     private fun queueIdleCheck() {
         synchronized(admissionLock) {
             if (released || executor.isShutdown) return
             val endedWhenQueued = detectionsEnded
             idleCheckQueued = try {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Task and time unit are non-null.
                 executor.schedule({ releaseIfIdle(endedWhenQueued) }, idleReleaseMs, TimeUnit.MILLISECONDS)
                 true
             } catch (@Suppress("SwallowedException") e: RejectedExecutionException) {
@@ -213,12 +204,11 @@ internal class DbTextDetector(
         }
     }
 
-    // A request that is queued or running holds a slot, so the network is never closed under one, and arms the next
-    // check when it ends. A detection that ended after this check was queued starts the time again.
+    // Rejection can release a slot without running detect(), so the idle check must rearm itself.
     private fun releaseIfIdle(endedWhenQueued: Long) {
         idleCheckQueued = false
-        if (finder == null || hasInFlightRequests()) return
-        if (detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
+        if (finder == null) return
+        if (!hasInFlightRequests() && detectionsEnded == endedWhenQueued) closeFinder() else queueIdleCheck()
     }
 
     private fun closeFinder() {
@@ -255,9 +245,6 @@ internal class DbTextDetector(
     // nothing there does not show that the capture has no text.
     private fun Bitmap.isTooSmallToTrust(): Boolean = minOf(width, height) < MIN_TRUSTED_SIDE_PX
 
-    // Multiplied as Long, because the pixel count of a large bitmap does not fit an Int.
-    private fun Bitmap.exceedsPixelLimit(): Boolean = width.toLong() * height > maxPixels
-
     internal companion object {
         internal const val DETECTION_FAILED_MESSAGE =
             "On-device text detection failed, so text presence can't be verified"
@@ -284,5 +271,9 @@ internal class DbTextDetector(
         // Cost grows with pixels: about where one detection of a text-heavy capture stays near the 45 ms that
         // detection is given at most, and where a text-heavy one is slow, but still done in a fraction of a second.
         internal const val DEFAULT_MAX_PIXELS = 150_000L
+
+        // Multiplied as Long, because the pixel count of a large bitmap does not fit an Int.
+        internal fun fitsPixelLimit(width: Int, height: Int, maxPixels: Long): Boolean =
+            width.toLong() * height <= maxPixels
     }
 }
