@@ -7,18 +7,22 @@
 package com.datadog.android.sessionreplay.compose.internal.granular
 
 import android.view.View
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
+import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.utils.ReflectionUtils
 import com.datadog.android.sessionreplay.compose.internal.utils.SemanticsUtils
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.CompositionHostDecomposeRequest
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCaptureSink
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -389,7 +393,7 @@ internal class GranularComposeDecomposerTest {
         val stubInteropView: View = mock()
         whenever(mockReflectionUtils.getInteropView(stubLeaf)).thenReturn(stubInteropView)
         var fakeInteropIdentity: CapturedIdentity? = null
-        val fakeRequest = requestWithLargeGroup(stubLeaf, nativeHandoff = { view, identity ->
+        val fakeRequest = requestWithLargeGroup(stubLeaf, nativeHandoff = { view, identity, _, _ ->
             assertThat(view).isSameAs(stubInteropView)
             fakeInteropIdentity = identity
             true
@@ -413,6 +417,15 @@ internal class GranularComposeDecomposerTest {
         whenever(stubLayout.isAttached).thenReturn(true)
         whenever(stubLayout.isPlaced).thenReturn(true)
         whenever(stubNode.children).thenReturn(children)
+        whenever(stubNode.config).thenReturn(SemanticsConfiguration())
+        whenever(stubNode.boundsInRoot).thenReturn(
+            Rect(
+                bounds.x.toFloat(),
+                bounds.y.toFloat(),
+                (bounds.x + bounds.width).toFloat(),
+                (bounds.y + bounds.height).toFloat()
+            )
+        )
         whenever(mockSemanticsUtils.resolveInnerBounds(eq(stubNode), any())).thenReturn(bounds)
         whenever(mockSemanticsUtils.resolveBackgroundColor(stubNode)).thenReturn(null)
         return stubNode
@@ -421,13 +434,13 @@ internal class GranularComposeDecomposerTest {
     private fun requestWithRoot(
         node: SemanticsNode,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest = requestWithRoots(listOf(node), hostBounds, nativeHandoff)
 
     private fun requestWithLargeGroup(
         node: SemanticsNode,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest = requestWithRoots(
         listOf(node) + List(31) { mockNode(GlobalBounds(10, 110, 20, 20)) },
         hostBounds,
@@ -437,21 +450,25 @@ internal class GranularComposeDecomposerTest {
     private fun requestWithRoots(
         nodes: List<SemanticsNode>,
         hostBounds: CapturedBounds? = CapturedBounds(0, 0, 100, 100),
-        nativeHandoff: (View, CapturedIdentity) -> Boolean = { _, _ -> false }
+        nativeHandoff: (View, CapturedIdentity, ImagePrivacy, TextAndInputPrivacy) -> Boolean = { _, _, _, _ -> false }
     ): CompositionHostDecomposeRequest {
         val stubRoot = mockNode(GlobalBounds(0, 0, 100, 100), nodes)
         whenever(mockSemanticsUtils.findRootSemanticsNode(mockView)).thenReturn(stubRoot)
         val stubIdentityFactory: CompositionIdentityFactory = mock()
         whenever(stubIdentityFactory.composeNode(any(), any())).thenAnswer { mock<CapturedIdentity>() }
         whenever(stubIdentityFactory.placeholderWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
+        whenever(stubIdentityFactory.imageWireframe(any())).thenAnswer { mock<CapturedIdentity>() }
         return CompositionHostDecomposeRequest(
             identityFactory = stubIdentityFactory,
             hostIdentity = mock(),
             screenDensity = 1f,
             hostBounds = hostBounds,
             textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL,
+            imagePrivacy = ImagePrivacy.MASK_ALL,
             internalLogger = mock(),
             shouldContinue = { true },
+            pixelCapturePlaceholderLabelFor = { _, _ -> null },
+            pendingPixelCaptureSink = PendingPixelCaptureSink.NoOp,
             nativeViewHandoff = nativeHandoff
         )
     }

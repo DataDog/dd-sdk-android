@@ -110,7 +110,9 @@ internal class AndroidWindowTraversalHandoffGeometryTest : AndroidWindowTraversa
             val request = it.getArgument<CompositionHostDecomposeRequest>(1)
             val childIdentity = request.identityFactory.composeNode(request.hostIdentity, fakeInteropId)
             val child = if (view === mockHost) mockInteropRoot else mockContentRoot
-            assertThat(request.nativeViewHandoff(child, childIdentity)).isTrue()
+            assertThat(
+                request.nativeViewHandoff(child, childIdentity, request.imagePrivacy, request.textAndInputPrivacy)
+            ).isTrue()
             CompositionHostDecomposeResult(
                 listOf(CapturedChild.Layer(childIdentity)),
                 emptyList(),

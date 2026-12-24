@@ -136,6 +136,8 @@ internal class GranularComposeContentTest : GranularComposeTestFixture() {
         // Given
         val child = node()
         scene(child)
+        // Text keeps the node structural; a childless leaf with nothing resolved is pixel-captured instead.
+        text(child, forge.anAlphabeticalString())
         val modifiers = listOf(0.5f, 1f, 0.5f).map { alpha ->
             val modifier: ModifierInfo = mock()
             whenever(modifier.modifier).thenReturn(FakeGraphicsLayer(alpha))
