@@ -2,6 +2,7 @@ datadog:
   UnsafeThirdPartyFunctionCall:
     knownThrowingCalls:
       # region Android
+      - "android.app.Activity.getTaskId():java.lang.RuntimeException"
       - "android.app.ActivityManager.getHistoricalProcessExitReasons(kotlin.String?, kotlin.Int, kotlin.Int):java.lang.RuntimeException"
       - "android.app.ActivityManager.MemoryInfo.constructor():java.lang.RuntimeException"
       - "android.app.ActivityManager.getMemoryInfo(android.app.ActivityManager.MemoryInfo?):java.lang.RuntimeException"

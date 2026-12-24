@@ -388,12 +388,21 @@ internal class CapturedNativeSnapshotBuilderTest {
         )
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
     fun `M paint dimming below dialog over the screen W build()`(
+        fakeHasDimBounds: Boolean,
         @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
     ) {
         // Given
-        val fakeMain = copiedWindow(fakeWindowIdentity)
+        val fakeMainRoot = copiedWindow(fakeWindowIdentity).views.single()
+        val fakeMain = copiedWindow(fakeWindowIdentity).copy(
+            views = listOf(
+                fakeMainRoot.copy(
+                    bounds = if (fakeHasDimBounds) CapturedBounds(100, 100, 100, 100) else fakeMainRoot.bounds
+                )
+            )
+        )
         val fakeDialogIdentity = fakeFactory.window(fakeWindowIdentity.localId + "-dialog")
         val fakeDialogRoot = copiedWindow(fakeDialogIdentity).views.single().copy(
             bounds = CapturedBounds(40L, 31L, 280L, 801L)
@@ -403,7 +412,8 @@ internal class CapturedNativeSnapshotBuilderTest {
             fakeGeneration.id,
             fakeFactory.scope,
             listOf(fakeMain, fakeDialog),
-            CapturedViewportSize(300L, 300L)
+            CapturedViewportSize(300L, 300L),
+            dimBounds = CapturedBounds(0, 0, 300, 300).takeIf { fakeHasDimBounds }
         )
         whenever(mockNativeData.map(any())).thenReturn(CapturedViewMapperResult.None)
         whenever(mockOcclusionDetector.occludedViews(fakeMain, fakeGeneration)).thenReturn(booleanArrayOf(false))
@@ -417,8 +427,9 @@ internal class CapturedNativeSnapshotBuilderTest {
         val snapshot = checkNotNull(result)
         val dim = snapshot.wireframes.filterIsInstance<CapturedWireframe.Shape>()
             .single { it.style?.backgroundColor == "#00000099" }
-        assertThat(dim.bounds).isEqualTo(fakeMain.views.single().bounds)
+        assertThat(dim.bounds).isEqualTo(CapturedBounds(0, 0, 300, 300))
         val wrapper = snapshot.layers.single { it.children.firstOrNull() == CapturedChild.Wireframe(dim.identity) }
+        assertThat(wrapper.bounds).isEqualTo(dim.bounds)
         assertThat(wrapper.children).containsExactly(
             CapturedChild.Wireframe(dim.identity),
             CapturedChild.Layer(fakeDialogRoot.identity)

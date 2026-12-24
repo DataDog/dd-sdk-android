@@ -23,7 +23,8 @@ internal data class CapturedNativeSnapshot(
     val windows: List<CapturedNativeWindow>,
     val viewportSize: CapturedViewportSize,
     val pendingPixelCaptures: List<PendingPixelCapture> = emptyList(),
-    val identityFactory: CapturedIdentityFactory? = null
+    val identityFactory: CapturedIdentityFactory? = null,
+    val dimBounds: CapturedBounds? = null
 ) : CapturedSnapshotInput
 
 /** Preorder copy; each parent index refers to an earlier entry, or -1 for the window root. */

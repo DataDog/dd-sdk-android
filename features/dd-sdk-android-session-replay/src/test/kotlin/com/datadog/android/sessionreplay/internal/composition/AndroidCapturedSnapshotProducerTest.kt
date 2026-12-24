@@ -6,30 +6,50 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.IBinder
+import android.view.LayoutInflater
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -59,14 +79,31 @@ internal class AndroidCapturedSnapshotProducerTest {
 
     @Mock lateinit var mockTouchPrivacyManager: TouchPrivacyManager
 
+    @Mock lateinit var mockFirstActivity: Activity
+
+    @Mock lateinit var mockSecondActivity: Activity
+
+    @Mock lateinit var mockFirstActivityWindow: Window
+
+    @Mock lateinit var mockSecondActivityWindow: Window
+
+    @Mock lateinit var mockDecorContext: ContextWrapper
+
+    @Mock lateinit var mockApplicationContext: Context
+
+    @Mock lateinit var mockLayoutInflater: LayoutInflater
+
+    private var fakeTaskId: Int = 0
     private lateinit var fakeCopiedWindow: CapturedNativeWindow
     private lateinit var fakeContext: CaptureGenerationContext
 
     @BeforeEach
     fun `set up`(
         @LongForgery(min = 1L) fakeViewIdSeed: Long,
-        @Forgery fakeWindow: CapturedNativeWindow
+        @Forgery fakeWindow: CapturedNativeWindow,
+        @IntForgery(min = 1, max = 1_000_000) fakeTaskId: Int
     ) {
+        this.fakeTaskId = fakeTaskId
         fakeCopiedWindow = fakeWindow
         whenever(mockViewIdentifierResolver.resolveViewId(mockFirstWindow)).thenReturn(fakeViewIdSeed)
         whenever(mockViewIdentifierResolver.resolveViewId(mockSecondWindow)).thenReturn(fakeViewIdSeed + 1L)
@@ -205,6 +242,709 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
+    fun `M capture base below dialog W capture() { activity added after its dialog }`(
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.3), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        inOrder(mockTraversal) {
+            verify(mockTraversal).traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))
+        }
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+    }
+
+    @Test
+    fun `M retain other roots order W capture() { late base precedes dialog and attached popup }`(
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentWindowToken: IBinder,
+        @Mock mockThirdWindow: View
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockThirdWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.0)
+        )
+        val fakeThirdId = mockViewIdentifierResolver.resolveViewId(mockFirstWindow) - 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(fakeThirdId)
+        whenever(mockFirstWindow.windowToken).thenReturn(mockParentWindowToken)
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockParentWindowToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        stubWindowToken(mockThirdWindow, mockApplicationToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.views.single().identity.localId }).containsExactly(
+            fakeThirdId.toString(),
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString()
+        )
+        inOrder(mockTraversal) {
+            verify(mockTraversal).traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext))
+        }
+    }
+
+    @Test
+    fun `M stop before traversal W capture() { generation stops during window ordering }`(
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockGeneration: CaptureGenerationContext
+    ) {
+        // Given
+        var fakeActive = true
+        fakeContext = mockGeneration
+        whenever(mockGeneration.shouldContinue()).thenAnswer { fakeActive }
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow)
+        )
+        val fakeParameters = WindowManager.LayoutParams().apply {
+            type = WindowManager.LayoutParams.TYPE_APPLICATION
+            token = mockApplicationToken
+        }
+        whenever(mockFirstWindow.layoutParams).thenAnswer {
+            fakeActive = false
+            fakeParameters
+        }
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockTraversal)
+        verify(mockSecondWindow, never()).layoutParams
+    }
+
+    @Test
+    fun `M include wider lower windows in dim bounds W capture() { shared application token and offset }`(
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockThirdWindow: View,
+        @Mock mockPopupWindow: View,
+        @Mock mockParentWindowToken: IBinder
+    ) {
+        // Given
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeMain = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(600, 100, 100, 100))),
+            dimAmount = 0.0
+        )
+        val fakeLower = fakeMain.copy(views = listOf(fakeRoot.copy(bounds = CapturedBounds(500, 0, 300, 300))))
+        val fakeTop = fakeMain.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(620, 120, 60, 60))),
+            dimAmount = 0.6
+        )
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeRoot.identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockThirdWindow),
+            fakeCopiedWindow = fakeMain
+        )
+        stubWindowToken(
+            mockFirstWindow,
+            mockApplicationToken,
+            type = WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        stubWindowToken(mockSecondWindow, mockApplicationToken, dimBehind = false)
+        stubWindowToken(mockThirdWindow, mockApplicationToken)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(3L)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeLower, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeTop, emptyMap()))
+
+        stubWindowToken(
+            mockPopupWindow,
+            mockParentWindowToken,
+            type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            dimBehind = false
+        )
+        whenever(mockThirdWindow.windowToken).thenReturn(mockParentWindowToken)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockPopupWindow)).thenReturn(4L)
+        whenever(mockTraversal.traverseWindow(eq(mockPopupWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(
+                WindowCopyResult.Present(
+                    fakeMain.copy(views = listOf(fakeRoot.copy(bounds = CapturedBounds(640, 140, 20, 20)))),
+                    emptyMap()
+                )
+            )
+        val fakeInitialWindows = mockWindowSource.snapshot()
+        val fakePopupWindows = fakeInitialWindows.copy(
+            windows = fakeInitialWindows.windows + mockPopupWindow,
+            version = 1L
+        )
+        val fakeFinalWindows = fakeInitialWindows.copy(version = 2L)
+        whenever(mockWindowSource.isCurrent(fakePopupWindows)).thenReturn(true)
+        whenever(mockWindowSource.isCurrent(fakeFinalWindows)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakePopupWindows)
+        val popupResult = testedProducer.capture(fakeContext)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeFinalWindows)
+        val dismissedResult = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.dimBounds).isEqualTo(CapturedBounds(500, 0, 300, 300))
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, 0.6)
+        val popupSnapshot = checkNotNull(popupResult) as CapturedNativeSnapshot
+        assertThat(popupSnapshot.dimBounds).isEqualTo(CapturedBounds(500, 0, 300, 300))
+        assertThat(popupSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, 0.6, 0.0)
+        val dismissedSnapshot = checkNotNull(dismissedResult) as CapturedNativeSnapshot
+        assertThat(dismissedSnapshot.dimBounds).isEqualTo(CapturedBounds(500, 0, 300, 300))
+        assertThat(dismissedSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, 0.6)
+    }
+
+    @ParameterizedTest
+    @CsvSource("false, false", "true, false", "false, true")
+    fun `M preserve dim bounds fallback W capture() { mixed unknown or subwindow ownership }`(
+        fakeUnknownToken: Boolean,
+        fakeSubwindow: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockFirstToken)
+        stubWindowToken(
+            mockSecondWindow,
+            when {
+                fakeUnknownToken -> null
+                fakeSubwindow -> mockFirstToken
+                else -> mockSecondToken
+            },
+            if (fakeSubwindow) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
+            } else {
+                WindowManager.LayoutParams.TYPE_APPLICATION
+            }
+        )
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.dimBounds).isNull()
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M stop copying dim bounds W capture() { generation expires before or during bounds copy }`(
+        fakeExpireBeforeBounds: Boolean,
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        val fakeParameters = mockFirstWindow.layoutParams
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6),
+            resolveViewportSize = {
+                clearInvocations(mockFirstWindow, mockSecondWindow)
+                if (fakeExpireBeforeBounds) {
+                    fakeContext.expire()
+                } else {
+                    whenever(mockFirstWindow.layoutParams).thenAnswer {
+                        fakeContext.expire()
+                        fakeParameters
+                    }
+                }
+                CapturedViewportSize(300, 300)
+            }
+        )
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockSecondWindow)
+        if (fakeExpireBeforeBounds) {
+            verifyNoInteractions(mockFirstWindow)
+        } else {
+            verify(mockFirstWindow).layoutParams
+        }
+    }
+
+    @Test
+    fun `M retain only the top dialog dim W capture() { shared application token }`(
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.9), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+    }
+
+    @Test
+    fun `M restore the lower dialog dim W capture() { top dialog removed }`(
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        testedProducer.capture(fakeContext)
+        val fakeWindows = ActiveWindowSource.Snapshot(listOf(mockFirstWindow), 1L, 1L, 1L)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        ints = [WindowManager.LayoutParams.TYPE_APPLICATION, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL]
+    )
+    fun `M retain independent or unknown window dims W capture()`(
+        fakeWindowType: Int,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @BoolForgery fakeKnownTokens: Boolean
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockFirstToken.takeIf { fakeKnownTokens }, fakeWindowType)
+        stubWindowToken(
+            mockSecondWindow,
+            mockSecondToken.takeIf { fakeKnownTokens },
+            if (fakeWindowType == WindowManager.LayoutParams.TYPE_APPLICATION) {
+                WindowManager.LayoutParams.TYPE_BASE_APPLICATION
+            } else {
+                fakeWindowType
+            }
+        )
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+        inOrder(mockTraversal) {
+            verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext))
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("0.6, true, 0.0", "0.0, true, 0.0", "0.0, false, 0.6")
+    fun `M select only the top subwindow dim W capture() { shared parent token and removal }`(
+        fakeTopDimAmount: Double,
+        fakeTopRequestsDim: Boolean,
+        fakeExpectedLowerDimAmount: Double,
+        @Mock mockParentToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        stubWindowToken(
+            mockSecondWindow,
+            mockParentToken,
+            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            dimBehind = fakeTopRequestsDim
+        )
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = fakeTopDimAmount), emptyMap()))
+        val fakeRemovedWindow = mockWindowSource.snapshot().copy(windows = listOf(mockFirstWindow), version = 1L)
+        whenever(mockWindowSource.isCurrent(fakeRemovedWindow)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeRemovedWindow)
+        val removedResult = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount })
+            .containsExactly(fakeExpectedLowerDimAmount, fakeTopDimAmount)
+        val removedSnapshot = checkNotNull(removedResult) as CapturedNativeSnapshot
+        assertThat(removedSnapshot.windows.map { it.dimAmount }).containsExactly(0.6)
+    }
+
+    @ParameterizedTest
+    @CsvSource("false, 0.6, true", "false, 0.0, false", "true, 0.6, true")
+    fun `M share dim ownership and extent W capture() { panel attached below a newer dialog }`(
+        fakeNewerDialog: Boolean,
+        fakePanelDimAmount: Double,
+        fakeHasDimBounds: Boolean,
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockPanel: View,
+        @Mock mockNewerDialog: View
+    ) {
+        // Given
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeMain = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(100, 100, 100, 100))),
+            dimAmount = 0.0
+        )
+        val fakeDialog = fakeMain.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(0, 0, 300, 300))),
+            dimAmount = 0.9
+        )
+        val fakePanel = fakeMain.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(120, 120, 20, 20))),
+            dimAmount = fakePanelDimAmount
+        )
+        val fakeNewer = fakeMain.copy(dimAmount = 0.3)
+        val fakeWindows = if (fakeNewerDialog) {
+            listOf(mockFirstWindow, mockSecondWindow, mockNewerDialog, mockPanel)
+        } else {
+            listOf(mockFirstWindow, mockSecondWindow, mockPanel)
+        }
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeRoot.identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = fakeWindows,
+            fakeCopiedWindow = fakeMain
+        )
+        stubWindowToken(
+            mockFirstWindow,
+            mockApplicationToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        stubWindowToken(mockNewerDialog, mockApplicationToken)
+        stubWindowToken(mockPanel, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        whenever(mockSecondWindow.windowToken).thenReturn(mockParentToken)
+        val fakePanelId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockPanel)).thenReturn(fakePanelId)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockNewerDialog)).thenReturn(fakePanelId + 1L)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeDialog, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockPanel), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakePanel, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockNewerDialog), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeNewer, emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        val fakeExpectedOrder = listOf(mockFirstWindow, mockSecondWindow, mockPanel) +
+            listOfNotNull(mockNewerDialog.takeIf { fakeNewerDialog })
+        val fakeOrder = argumentCaptor<View>()
+        verify(
+            mockTraversal,
+            times(fakeWindows.size)
+        ).traverseWindow(fakeOrder.capture(), any(), any(), eq(fakeContext))
+        assertThat(fakeOrder.allValues).isEqualTo(fakeExpectedOrder)
+        assertThat(snapshot.windows.map { it.dimAmount }).isEqualTo(
+            if (fakeNewerDialog) listOf(0.0, 0.0, 0.0, 0.3) else listOf(0.0, 0.0, fakePanelDimAmount)
+        )
+        assertThat(snapshot.dimBounds).isEqualTo(CapturedBounds(0, 0, 300, 300).takeIf { fakeHasDimBounds })
+    }
+
+    @ParameterizedTest
+    @MethodSource("subwindowOrders")
+    fun `M use native sublayers W capture() { attached family }`(
+        fakeFirstType: Int,
+        fakeSecondType: Int,
+        fakeParentRequestsDim: Boolean,
+        fakeExpectedOrder: List<Int>,
+        fakeExpectedDims: List<Double>,
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockThirdWindow: View
+    ) {
+        // Given
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeMain = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(0, 0, 300, 300))),
+            dimAmount = if (fakeParentRequestsDim) 0.9 else 0.0
+        )
+        val fakeWindows = listOf(mockFirstWindow, mockSecondWindow, mockThirdWindow)
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeRoot.identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = fakeWindows,
+            fakeCopiedWindow = fakeMain
+        )
+        stubWindowToken(
+            mockFirstWindow,
+            mockApplicationToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = fakeParentRequestsDim
+        )
+        stubWindowToken(mockSecondWindow, mockParentToken, fakeFirstType)
+        stubWindowToken(mockThirdWindow, mockParentToken, fakeSecondType)
+        whenever(mockFirstWindow.windowToken).thenReturn(mockParentToken)
+        val fakeThirdId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(fakeThirdId)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeMain.copy(dimAmount = 0.3), emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeMain.copy(dimAmount = 0.6), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val fakeOrder = argumentCaptor<View>()
+        verify(mockTraversal, times(3)).traverseWindow(fakeOrder.capture(), any(), any(), eq(fakeContext))
+        assertThat(fakeOrder.allValues).isEqualTo(fakeExpectedOrder.map { fakeWindows[it] })
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).isEqualTo(fakeExpectedDims)
+        assertThat(snapshot.dimBounds).isEqualTo(CapturedBounds(0, 0, 300, 300))
+    }
+
+    @Test
+    fun `M keep unresolved family slots W capture() { native sublayers around an unrelated root }`(
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockThirdWindow: View
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockThirdWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.3)
+        )
+        stubWindowToken(mockFirstWindow, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL)
+        stubWindowToken(mockSecondWindow, mockApplicationToken, dimBehind = false)
+        stubWindowToken(mockThirdWindow, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        val fakeThirdId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(fakeThirdId)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.0), emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.6), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        inOrder(mockTraversal) {
+            verify(mockTraversal).traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext))
+            verify(mockTraversal).traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))
+        }
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, 0.3)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M preserve dim fallback and viewport owner W capture() { media below mixed-owner windows }`(
+        fakeMainFiltered: Boolean,
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockMedia: View,
+        @Mock mockOverlay: View
+    ) {
+        // Given
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeMain = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(0, 0, 300, 300))),
+            dimAmount = 0.0
+        )
+        val fakeDialog = fakeMain.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(100, 100, 100, 100))),
+            dimAmount = 0.6
+        )
+        val fakeMedia = fakeMain.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(100, 100, 20, 20)))
+        )
+        val fakeViewportOwners = mutableListOf<View>()
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeRoot.identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockMedia, mockOverlay),
+            fakeCopiedWindow = fakeMain,
+            resolveViewportSize = {
+                fakeViewportOwners += it
+                CapturedViewportSize(300, 300)
+            }
+        )
+        stubWindowToken(
+            mockFirstWindow,
+            mockApplicationToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        stubWindowToken(
+            mockMedia,
+            mockParentToken,
+            WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+            dimBehind = false
+        )
+        stubWindowToken(mockOverlay, null, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, dimBehind = false)
+        whenever(mockFirstWindow.windowToken).thenReturn(mockParentToken)
+        val fakeMediaId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockMedia)).thenReturn(fakeMediaId)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockOverlay)).thenReturn(fakeMediaId + 1L)
+        if (fakeMainFiltered) {
+            whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+                .thenReturn(WindowCopyResult.Filtered)
+        }
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeDialog, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockMedia), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeMedia, emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.first().views.first().bounds).isEqualTo(CapturedBounds(100, 100, 20, 20))
+        assertThat(snapshot.dimBounds)
+            .isEqualTo(if (fakeMainFiltered) CapturedBounds(100, 100, 100, 100) else CapturedBounds(0, 0, 300, 300))
+        assertThat(fakeViewportOwners).containsExactly(mockFirstWindow)
+    }
+
+    @Test
+    fun `M stop before the next parent read W capture() { expiry during attached window lookup }`(
+        @Mock mockApplicationToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockPanel: View
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockPanel),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        stubWindowToken(mockPanel, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        whenever(mockFirstWindow.windowToken).thenAnswer {
+            fakeContext.expire()
+            mockParentToken
+        }
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockSecondWindow, never()).windowToken
+        verifyNoInteractions(mockTraversal)
+    }
+
+    @Test
+    fun `M suppress lower dim W capture() { top dialog requests zero dim }`(
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.0), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0)
+    }
+
+    @Test
+    fun `M retain lower dim W capture() { top window does not dim }`(
+        @Mock mockApplicationToken: IBinder
+    ) {
+        // Given
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6)
+        )
+        stubWindowToken(mockFirstWindow, mockApplicationToken)
+        stubWindowToken(mockSecondWindow, mockApplicationToken, dimBehind = false)
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.0), emptyMap()))
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.0)
+    }
+
+    @Test
     fun `M preserve copied window content W capture()`(@LongForgery fakeTimestamp: Long) {
         // Given
         val testedProducer = producer(
@@ -300,12 +1040,478 @@ internal class AndroidCapturedSnapshotProducerTest {
         assertThat(second.scope).isEqualTo(fakeSecondScope.scope)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "true, 0.6, true, 0.0, 300",
+        "true, 0.6, true, 0.0, 100",
+        "false, 0.6, true, 0.6, 100",
+        "true, 0.0, true, 0.0, 100",
+        "true, 0.0, false, 0.6, 100"
+    )
+    fun `M share task dimming W capture() { different Activity tokens and removal }`(
+        fakeSameTask: Boolean,
+        fakeTopDim: Double,
+        fakeTopRequestsDim: Boolean,
+        fakeExpectedLowerDim: Double,
+        fakeFirstWidth: Long,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockThirdWindow: View
+    ) {
+        // Given
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            secondTaskId = if (fakeSameTask) fakeTaskId else fakeTaskId + 1
+        )
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeLower = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(0, 0, fakeFirstWidth, 300))),
+            dimAmount = 0.0
+        )
+        val fakeDialog = fakeLower.copy(
+            views = listOf(
+                fakeRoot.copy(bounds = CapturedBounds(0, 0, if (fakeFirstWidth == 300L) 100 else 300, 300))
+            ),
+            dimAmount = 0.6
+        )
+        val fakeTop = fakeLower.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(20, 20, 60, 60))),
+            dimAmount = fakeTopDim
+        )
+        stubWindowToken(mockFirstWindow, mockFirstToken, dimBehind = false)
+        stubWindowToken(mockSecondWindow, mockFirstToken)
+        stubWindowToken(
+            mockThirdWindow,
+            mockSecondToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = fakeTopRequestsDim
+        )
+        whenever(mockSecondWindow.context).thenReturn(mockFirstActivity)
+        whenever(mockThirdWindow.context).thenReturn(mockDecorContext)
+        val fakeThirdId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(fakeThirdId)
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeLower, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockSecondWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeDialog, emptyMap()))
+        whenever(mockTraversal.traverseWindow(eq(mockThirdWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeTop, emptyMap()))
+        val fakeInitial = mockWindowSource.snapshot()
+        val fakeWithActivity = fakeInitial.copy(windows = fakeInitial.windows + mockThirdWindow, version = 1L)
+        val fakeRemoved = fakeInitial.copy(version = 2L)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWithActivity)
+        whenever(mockWindowSource.isCurrent(fakeWithActivity)).thenReturn(true)
+        whenever(mockWindowSource.isCurrent(fakeRemoved)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeRemoved)
+        val removedResult = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, fakeExpectedLowerDim, fakeTopDim)
+        assertThat(snapshot.dimBounds).isEqualTo(
+            CapturedBounds(0, 0, 300, 300).takeIf { fakeSameTask && (fakeExpectedLowerDim > 0.0 || fakeTopDim > 0.0) }
+        )
+        val removed = checkNotNull(removedResult) as CapturedNativeSnapshot
+        assertThat(removed.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(removed.dimBounds).isEqualTo(CapturedBounds(0, 0, 300, 300))
+    }
+
+    @Test
+    fun `M retain separate owners W capture() { Activity context does not own the window token }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken, secondTaskId = fakeTaskId + 1)
+        stubWindowToken(mockSecondWindow, mockSecondToken)
+        whenever(mockSecondWindow.context).thenReturn(mockFirstActivity)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+        assertThat(snapshot.dimBounds).isNull()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M recover task ownership W capture() { invalid or failed task lookup becomes available }`(
+        fakeThrows: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        var fakeAvailable = false
+        whenever(mockSecondActivity.getTaskId()).thenAnswer {
+            if (fakeAvailable) {
+                fakeTaskId
+            } else if (fakeThrows) {
+                error("Task service unavailable")
+            } else {
+                -1
+            }
+        }
+
+        // When
+        val unavailableResult = assertDoesNotThrow<CapturedSnapshotInput?> { testedProducer.capture(fakeContext) }
+        fakeAvailable = true
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val unavailable = checkNotNull(unavailableResult) as CapturedNativeSnapshot
+        assertThat(unavailable.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+    }
+
+    @Test
+    fun `M query task IDs once per capture W capture() { later capture and independent producer }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+
+        // When
+        val first = testedProducer.capture(fakeContext)
+        val second = testedProducer.capture(fakeContext)
+        val testedIndependentProducer = taskProducer(mockFirstToken, mockSecondToken)
+        val independent = testedIndependentProducer.capture(fakeContext)
+
+        // Then
+        listOf(first, second, independent).forEach { result ->
+            val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+            assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        }
+        verify(mockFirstActivity, times(3)).getTaskId()
+        verify(mockSecondActivity, times(3)).getTaskId()
+    }
+
+    @Test
+    fun `M refresh dim ownership W capture() { Activity moves between tasks with unchanged windows }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        val fakeInitial = mockWindowSource.snapshot()
+        whenever(mockSecondActivity.getTaskId()).thenReturn(fakeTaskId, fakeTaskId + 1, fakeTaskId)
+
+        // When
+        val first = testedProducer.capture(fakeContext)
+        val moved = testedProducer.capture(fakeContext)
+        val returned = testedProducer.capture(fakeContext)
+
+        // Then
+        val firstSnapshot = checkNotNull(first) as CapturedNativeSnapshot
+        val movedSnapshot = checkNotNull(moved) as CapturedNativeSnapshot
+        val returnedSnapshot = checkNotNull(returned) as CapturedNativeSnapshot
+        assertThat(firstSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(movedSnapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+        assertThat(returnedSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(firstSnapshot.dimBounds).isEqualTo(fakeCopiedWindow.views.first().bounds)
+        assertThat(movedSnapshot.dimBounds).isNull()
+        assertThat(returnedSnapshot.dimBounds).isEqualTo(firstSnapshot.dimBounds)
+        assertThat(mockWindowSource.snapshot()).isSameAs(fakeInitial)
+    }
+
+    @Test
+    fun `M resolve a child task through its parent W capture() { child has no Activity context }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockParentToken: IBinder,
+        @Mock mockChild: View
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubWindowToken(
+            mockFirstWindow,
+            mockFirstToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        whenever(mockFirstWindow.windowToken).thenReturn(mockParentToken)
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.0), emptyMap()))
+        stubWindowToken(mockChild, mockParentToken, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL)
+        whenever(mockChild.context).thenReturn(mockApplicationContext)
+        val fakeChildId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockChild)).thenReturn(fakeChildId)
+        whenever(mockTraversal.traverseWindow(eq(mockChild), any(), any(), eq(fakeContext)))
+            .thenReturn(WindowCopyResult.Present(fakeCopiedWindow.copy(dimAmount = 0.6), emptyMap()))
+        val fakeInitial = mockWindowSource.snapshot()
+        val fakeWithChild = fakeInitial.copy(windows = fakeInitial.windows + mockChild)
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWithChild)
+        whenever(mockWindowSource.isCurrent(fakeWithChild)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, 0.6)
+    }
+
+    @Test
+    fun `M discard task lookup W capture() { deadline passes during the task query }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockSecondActivity.getTaskId()).thenAnswer {
+            fakeContext.expire()
+            fakeTaskId
+        }
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockFirstActivity, never()).getTaskId()
+        verify(mockWindowSource, never()).publishTouchPrivacy(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `M stop before service lookup W capture() { deadline passes while unwrapping the decor context }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockDecorContext.baseContext).thenAnswer {
+            fakeContext.expire()
+            mockApplicationContext
+        }
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockDecorContext, never()).getSystemService(Context.LAYOUT_INFLATER_SERVICE)
+        verify(mockSecondActivity, never()).getTaskId()
+        verify(mockFirstActivity, never()).getTaskId()
+        verify(mockWindowSource, never()).publishTouchPrivacy(any(), any(), any(), any(), any())
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "true, true, true, 0.0, 0.6, false",
+        "true, true, true, 0.3, 0.6, false",
+        "true, true, false, 0.0, 0.6, false",
+        "true, false, true, 0.0, 0.6, false",
+        "true, false, false, 0.0, 0.0, false",
+        "true, false, false, 0.3, 0.0, true",
+        "false, true, true, 0.0, 0.0, false"
+    )
+    fun `M retain Activity dim ownership W capture() { potentially embedded windows }`(
+        fakeIsAtLeastS: Boolean,
+        fakeFirstMultiWindow: Boolean,
+        fakeSecondMultiWindow: Boolean,
+        fakeTopDim: Double,
+        fakeExpectedLowerDim: Double,
+        fakeHasTaskBounds: Boolean,
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockFirstDialog: View,
+        @Mock mockSecondDialog: View
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(fakeIsAtLeastS)
+        whenever(mockFirstActivity.isInMultiWindowMode()).thenReturn(fakeFirstMultiWindow)
+        whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(fakeSecondMultiWindow)
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        val fakeRoot = fakeCopiedWindow.views.first()
+        val fakeLeft = fakeCopiedWindow.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(0, 0, 300, 300))),
+            dimAmount = 0.0
+        )
+        val fakeRight = fakeLeft.copy(views = listOf(fakeRoot.copy(bounds = CapturedBounds(300, 0, 300, 300))))
+        val fakeDialog = fakeLeft.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(100, 100, 100, 100))),
+            dimAmount = 0.6
+        )
+        val fakeTop = fakeRight.copy(
+            views = listOf(fakeRoot.copy(bounds = CapturedBounds(400, 100, 100, 100))),
+            dimAmount = fakeTopDim
+        )
+        val fakeCopies = mapOf(
+            mockFirstWindow to fakeLeft,
+            mockSecondWindow to fakeRight,
+            mockFirstDialog to fakeDialog,
+            mockSecondDialog to fakeTop
+        )
+        stubWindowToken(
+            mockFirstWindow,
+            mockFirstToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        stubWindowToken(
+            mockSecondWindow,
+            mockSecondToken,
+            WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+            dimBehind = false
+        )
+        stubWindowToken(mockFirstDialog, mockFirstToken)
+        stubWindowToken(mockSecondDialog, mockSecondToken)
+        whenever(mockFirstDialog.context).thenReturn(mockFirstActivity)
+        whenever(mockSecondDialog.context).thenReturn(mockDecorContext)
+        val fakeFirstDialogId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockFirstDialog)).thenReturn(fakeFirstDialogId)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockSecondDialog)).thenReturn(fakeFirstDialogId + 1L)
+        fakeCopies.forEach { (window, copy) ->
+            whenever(mockTraversal.traverseWindow(eq(window), any(), any(), eq(fakeContext))).thenAnswer { invocation ->
+                val fakeCopiedRoot = copy.views.first().copy(identity = invocation.getArgument<CapturedIdentity>(1))
+                WindowCopyResult.Present(copy.copy(views = listOf(fakeCopiedRoot)), emptyMap())
+            }
+        }
+        val fakeWindows = mockWindowSource.snapshot().copy(windows = fakeCopies.keys.toList())
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result) as CapturedNativeSnapshot
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, fakeExpectedLowerDim, fakeTopDim)
+        assertThat(snapshot.dimBounds).isEqualTo(CapturedBounds(0, 0, 600, 300).takeIf { fakeHasTaskBounds })
+        if (fakeIsAtLeastS && fakeFirstMultiWindow && fakeSecondMultiWindow) {
+            verify(mockFirstActivity, never()).getTaskId()
+            verify(mockSecondActivity, never()).getTaskId()
+        } else if (!fakeIsAtLeastS) {
+            verify(mockFirstActivity, never()).isInMultiWindowMode()
+            verify(mockSecondActivity, never()).isInMultiWindowMode()
+        }
+    }
+
+    @Test
+    fun `M refresh dim ownership W capture() { Activity enters and leaves multi-window }`(
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(true)
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(false, true, false)
+
+        // When
+        val first = testedProducer.capture(fakeContext)
+        val embedded = testedProducer.capture(fakeContext)
+        val restored = testedProducer.capture(fakeContext)
+
+        // Then
+        val firstSnapshot = checkNotNull(first) as CapturedNativeSnapshot
+        val embeddedSnapshot = checkNotNull(embedded) as CapturedNativeSnapshot
+        val restoredSnapshot = checkNotNull(restored) as CapturedNativeSnapshot
+        assertThat(firstSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(embeddedSnapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+        assertThat(embeddedSnapshot.dimBounds).isNull()
+        assertThat(restoredSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(restoredSnapshot.dimBounds).isEqualTo(firstSnapshot.dimBounds)
+    }
+
+    @Test
+    fun `M stop before Task lookup W capture() { deadline passes during multi-window check }`(
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(true)
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        whenever(mockSecondActivity.isInMultiWindowMode()).thenAnswer {
+            fakeContext.expire()
+            false
+        }
+
+        // When
+        val result = testedProducer.capture(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockFirstActivity, never()).getTaskId()
+        verify(mockSecondActivity, never()).getTaskId()
+        verify(mockWindowSource, never()).publishTouchPrivacy(any(), any(), any(), any(), any())
+    }
+
+    private fun stubWindowToken(
+        window: View,
+        token: IBinder?,
+        type: Int = WindowManager.LayoutParams.TYPE_APPLICATION,
+        dimBehind: Boolean = true
+    ) {
+        val fakeParameters = WindowManager.LayoutParams().apply {
+            this.type = type
+            this.token = token
+            flags = if (dimBehind) WindowManager.LayoutParams.FLAG_DIM_BEHIND else 0
+        }
+        whenever(window.layoutParams).thenReturn(fakeParameters)
+    }
+
+    private fun taskProducer(
+        firstToken: IBinder,
+        secondToken: IBinder,
+        secondTaskId: Int = fakeTaskId,
+        buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    ): AndroidCapturedSnapshotProducer {
+        val testedProducer = producer(
+            scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
+            fakeDeviceTimestampMs = 0L,
+            windows = listOf(mockFirstWindow, mockSecondWindow),
+            fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6),
+            buildSdkVersionProvider = buildSdkVersionProvider
+        )
+        stubWindowToken(mockFirstWindow, firstToken)
+        stubWindowToken(mockSecondWindow, secondToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubActivityTask(mockFirstActivity, mockFirstActivityWindow, firstToken, fakeTaskId)
+        stubActivityTask(mockSecondActivity, mockSecondActivityWindow, secondToken, secondTaskId)
+        whenever(mockFirstWindow.context).thenReturn(mockFirstActivity)
+        whenever(mockSecondWindow.context).thenReturn(mockDecorContext)
+        whenever(mockDecorContext.baseContext).thenReturn(mockApplicationContext)
+        whenever(mockDecorContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE)).thenReturn(mockLayoutInflater)
+        whenever(mockLayoutInflater.context).thenReturn(mockSecondActivity)
+        return testedProducer
+    }
+
+    private fun stubActivityTask(activity: Activity, window: Window, token: IBinder, taskId: Int) {
+        val fakeAttributes = WindowManager.LayoutParams().apply { this.token = token }
+        whenever(activity.window).thenReturn(window)
+        whenever(window.attributes).thenReturn(fakeAttributes)
+        whenever(activity.getTaskId()).thenReturn(taskId)
+    }
+
     private fun producer(
         scope: CapturedRumViewScope?,
         fakeDeviceTimestampMs: Long,
         windows: List<View> = listOf(mockFirstWindow),
         resolveViewportSize: (View) -> CapturedViewportSize = { CapturedViewportSize(0L, 0L) },
-        fakeCopiedWindow: CapturedNativeWindow = this.fakeCopiedWindow
+        fakeCopiedWindow: CapturedNativeWindow = this.fakeCopiedWindow,
+        buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
     ): AndroidCapturedSnapshotProducer {
         val fakeWindows = ActiveWindowSource.Snapshot(windows, 0L, 0L, 0L)
         whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
@@ -332,7 +1538,56 @@ internal class AndroidCapturedSnapshotProducerTest {
             touchPrivacyManager = mockTouchPrivacyManager,
             viewIdentifierResolver = mockViewIdentifierResolver,
             isMainThreadWindow = { true },
-            resolveViewportSize = resolveViewportSize
+            resolveViewportSize = resolveViewportSize,
+            buildSdkVersionProvider = buildSdkVersionProvider
+        )
+    }
+
+    companion object {
+        @JvmStatic
+        fun subwindowOrders(): List<Arguments> = listOf(
+            Arguments.of(
+                WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                false,
+                listOf(0, 2, 1),
+                listOf(0.0, 0.0, 0.3)
+            ),
+            Arguments.of(
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
+                false,
+                listOf(0, 1, 2),
+                listOf(0.0, 0.0, 0.6)
+            ),
+            Arguments.of(
+                WindowManager.LayoutParams.FIRST_SUB_WINDOW + 5,
+                WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,
+                false,
+                listOf(0, 2, 1),
+                listOf(0.0, 0.0, 0.3)
+            ),
+            Arguments.of(
+                WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+                WindowManager.LayoutParams.FIRST_SUB_WINDOW + 4,
+                false,
+                listOf(1, 2, 0),
+                listOf(0.0, 0.6, 0.0)
+            ),
+            Arguments.of(
+                WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+                WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+                false,
+                listOf(2, 1, 0),
+                listOf(0.0, 0.3, 0.0)
+            ),
+            Arguments.of(
+                WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+                WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+                true,
+                listOf(2, 1, 0),
+                listOf(0.0, 0.0, 0.9)
+            )
         )
     }
 }
