@@ -49,6 +49,10 @@ internal class BitmapPool(
                 @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block
                 bitmapGroup.remove(oldValue)
             }
+            bitmapPoolHelper.safeCall {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Owned keys and groups, guarded as above.
+                if (bitmapGroup.isEmpty()) bitmapsBySize.remove(dimensionsKey)
+            }
 
             val isInUse = bitmapPoolHelper.safeCall {
                 @Suppress("UnsafeThirdPartyFunctionCall") // Called within a try/catch block

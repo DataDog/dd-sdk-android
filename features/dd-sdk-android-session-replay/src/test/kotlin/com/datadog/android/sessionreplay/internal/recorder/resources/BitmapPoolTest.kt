@@ -86,6 +86,36 @@ internal class BitmapPoolTest {
     }
 
     @Test
+    fun `M remove empty dimension groups W put() + clear() { changing image sizes }`() {
+        // Given
+        val fakeBitmaps = (768..895).map { width ->
+            mock<Bitmap> {
+                on { this.width } doReturn width
+                on { height } doReturn 1024
+                on { isMutable } doReturn true
+                on { allocationByteCount } doReturn width * 1024 * 4
+                on { config } doReturn mockConfig
+            }
+        }
+
+        fakeBitmaps.forEachIndexed { index, bitmap ->
+            doReturn("dimensions-$index").whenever(spyBitmapPoolHelper).generateKey(bitmap)
+        }
+
+        // When
+        fakeBitmaps.forEach { testedCache.put(it) }
+
+        // Then
+        assertThat(testedCache.bitmapsBySize).hasSize(1)
+
+        // When
+        testedCache.clear()
+
+        // Then
+        assertThat(testedCache.bitmapsBySize).isEmpty()
+    }
+
+    @Test
     fun `M return null W get() { pool does not have bitmaps of the right size }`() {
         // Given
         val bitmapOtherDimensions: Bitmap = mock()
@@ -381,6 +411,7 @@ internal class BitmapPoolTest {
     @Test
     fun `M remove bitmap from bitmapsBySize W clear()`() {
         // Given
+        doReturn(fakeKey).whenever(spyBitmapPoolHelper).generateKey(mockBitmap)
         testedCache.put(mockBitmap)
         assertThat(testedCache.bitmapsBySize[fakeKey]?.size).isEqualTo(1)
 
@@ -388,7 +419,7 @@ internal class BitmapPoolTest {
         testedCache.clear()
 
         // Then
-        assertThat(testedCache.bitmapsBySize[fakeKey]?.size).isEqualTo(0)
+        assertThat(testedCache.bitmapsBySize[fakeKey]).isNull()
     }
 
     @Test
