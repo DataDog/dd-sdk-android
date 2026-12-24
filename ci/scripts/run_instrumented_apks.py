@@ -24,6 +24,8 @@ from instrumentation_to_junit import convert_stream
 
 FIRST_EMULATOR_PORT = 5554
 BOOT_TIMEOUT_SECONDS = 120
+# EX_TEMPFAIL: CI retries jobs that exit with this code.
+EMULATOR_BOOT_FAILURE_EXIT_CODE = 75
 ANDROID_ARCH = "arm64-v8a"
 AVD_NAME_PREFIX = "android_emulator"
 ANDROID_API_COMPONENTS = {
@@ -31,6 +33,10 @@ ANDROID_API_COMPONENTS = {
     28: ("28", "google_apis", "28.0.0"),
     37: ("37.0", "google_apis_ps16k", "37.0.0"),
 }
+
+
+class EmulatorBootError(RuntimeError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -448,7 +454,7 @@ def wait_for_boot(adb: Path, serial: str) -> None:
         )
 
     dump_existing_logcat(adb, serial, Path(f"{serial}-boot-logcat.log"))
-    raise RuntimeError(
+    raise EmulatorBootError(
         f"{serial} did not pass the ADB boot readiness check "
         f"within {BOOT_TIMEOUT_SECONDS} seconds"
     )
@@ -585,6 +591,7 @@ def run_instrumented_apks(
 
     test_exit_code = 0
     upload_exit_code = 0
+    boot_failed = False
     try:
         install_android_components(tools, configurations, dry_run_only)
 
@@ -616,10 +623,16 @@ def run_instrumented_apks(
                 for plan in plans
             ]
             for future in futures:
-                if future.result() != 0:
-                    test_exit_code = 1
+                try:
+                    if future.result() != 0:
+                        test_exit_code = 1
+                except EmulatorBootError as error:
+                    print(error, file=sys.stderr)
+                    boot_failed = True
     finally:
         cleanup()
         if not dry_run_only:
             upload_exit_code = upload_instrumented_junit(junit_reports)
+    if boot_failed:
+        return EMULATOR_BOOT_FAILURE_EXIT_CODE
     return test_exit_code or upload_exit_code
