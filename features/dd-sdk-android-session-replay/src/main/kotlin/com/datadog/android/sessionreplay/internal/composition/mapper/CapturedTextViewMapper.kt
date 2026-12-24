@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.Layout
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -76,6 +77,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
             isOption = mappingContext.hasOptionSelectorParent
         )
         val isLayoutRtl = view.layoutDirection == TextView.LAYOUT_DIRECTION_RTL
+        val gravity = view.gravity
+        val ellipsize = view.ellipsize
+        val hintPadding = captureHintPadding(view, layout, gravity, ellipsize)
         return CapturedTextViewData(
             bounds = bounds,
             text = capturedText.value,
@@ -88,31 +92,68 @@ internal open class CapturedTextViewMapper<T : TextView>(
             compoundDrawableWireframes = resolveCompoundDrawableWireframes(view, mappingContext, bounds),
             family = resolveFontFamily(view.typeface),
             textSizePx = view.textSize.toLong(),
-            textColor = if (view.text.isNullOrEmpty()) {
-                if (view.hintTextColors != null) view.currentHintTextColor else view.currentTextColor
-            } else {
-                view.currentTextColor
-            },
-            truncationMode = when (view.ellipsize) {
+            textColor = resolveTextColor(view),
+            truncationMode = when (ellipsize) {
                 TextUtils.TruncateAt.START -> CapturedTruncationMode.HEAD
                 TextUtils.TruncateAt.END -> CapturedTruncationMode.TAIL
                 TextUtils.TruncateAt.MIDDLE -> CapturedTruncationMode.MIDDLE
                 TextUtils.TruncateAt.MARQUEE -> CapturedTruncationMode.CLIP
                 null -> null
             },
-            paddingTopPx = if (hasLayout) view.totalPaddingTop else view.paddingTop,
-            paddingBottomPx = if (hasLayout) view.totalPaddingBottom else view.paddingBottom,
+            paddingTopPx = hintPadding?.first ?: if (hasLayout) view.totalPaddingTop else view.paddingTop,
+            paddingBottomPx = hintPadding?.second ?: if (hasLayout) view.totalPaddingBottom else view.paddingBottom,
             paddingLeftPx = if (hasLayout) view.totalPaddingLeft else view.paddingLeft,
             paddingRightPx = if (hasLayout) view.totalPaddingRight else view.paddingRight,
             textAlignment = view.textAlignment,
-            gravity = view.gravity,
+            gravity = gravity,
             // Masked text must not reveal its script through alignment.
             isParagraphRtl = if (capturedText.isMasked) isLayoutRtl else isParagraphRtl(view),
             isLayoutRtl = isLayoutRtl,
-            hasLayout = hasLayout,
+            hasTextLayout = hasLayout && hintPadding == null,
             colorStringFormatter = colorStringFormatter
         )
     }
+
+    private fun captureHintPadding(
+        view: T,
+        layout: Layout?,
+        gravity: Int,
+        ellipsize: TextUtils.TruncateAt?
+    ): Pair<Int, Int>? {
+        if (!view.text.isNullOrEmpty() || view.hint.isNullOrEmpty() || view.maxLines == 0) return null
+        // Total padding uses the empty text layout, rather than the separate visible hint layout.
+        var paddingTopPx = view.compoundPaddingTop
+        var paddingBottomPx = view.compoundPaddingBottom
+        val maxLines = view.maxLines
+        val truncatesSingleLine = maxLines == 1 &&
+            (ellipsize == TextUtils.TruncateAt.START || ellipsize == TextUtils.TruncateAt.MIDDLE)
+        val limitsHintLines = ellipsize == TextUtils.TruncateAt.END || truncatesSingleLine
+        val hasFiniteLineLimit = maxLines > 0 && maxLines < Int.MAX_VALUE
+        if (layout != null && hasFiniteLineLimit && limitsHintLines) {
+            val maxHeightPx = if (maxLines == 1) {
+                layout.height.toLong()
+            } else {
+                layout.height.toLong() + (maxLines - 1L) * view.lineHeight
+            }
+            val extraPaddingPx = (view.height - paddingTopPx - paddingBottomPx - maxHeightPx)
+                .coerceAtLeast(0).toInt()
+            val extraTopPx = when (gravity.and(Gravity.VERTICAL_GRAVITY_MASK)) {
+                Gravity.TOP -> 0
+                Gravity.BOTTOM -> extraPaddingPx
+                else -> extraPaddingPx / 2
+            }
+            paddingTopPx += extraTopPx
+            paddingBottomPx += extraPaddingPx - extraTopPx
+        }
+        return paddingTopPx to paddingBottomPx
+    }
+
+    private fun resolveTextColor(view: T): Int =
+        if (view.text.isNullOrEmpty() && view.hintTextColors != null) {
+            view.currentHintTextColor
+        } else {
+            view.currentTextColor
+        }
 
     private fun resolveFontFamily(typeface: Typeface?): String {
         return when (typeface) {
@@ -327,7 +368,8 @@ internal open class CapturedTextViewMapper<T : TextView>(
 
     private fun isParagraphRtl(textView: TextView): Boolean {
         val layout = textView.layout
-        if (layout != null && layout.lineCount > 0) {
+        // The public layout describes the empty text, not the separate layout used to draw its hint.
+        if (!textView.text.isNullOrEmpty() && layout != null && layout.lineCount > 0) {
             @Suppress("UnsafeThirdPartyFunctionCall") // The first line exists.
             return layout.getParagraphDirection(0) < 0
         }
@@ -379,7 +421,7 @@ private data class CapturedTextViewData(
     val gravity: Int,
     val isParagraphRtl: Boolean,
     val isLayoutRtl: Boolean,
-    val hasLayout: Boolean,
+    val hasTextLayout: Boolean,
     val colorStringFormatter: ColorStringFormatter
 ) : CapturedViewData {
     override val isOcclusionBounded: Boolean get() = compoundDrawableWireframes.isEmpty()
@@ -430,7 +472,7 @@ private data class CapturedTextViewData(
             TextView.TEXT_ALIGNMENT_GRAVITY -> return resolveAlignmentFromGravity()
             else -> CapturedHorizontalAlignment.LEFT
         }
-        val vertical = if (hasLayout) CapturedVerticalAlignment.CENTER else resolveVerticalAlignment(gravity)
+        val vertical = if (hasTextLayout) CapturedVerticalAlignment.CENTER else resolveVerticalAlignment(gravity)
         return CapturedAlignment(horizontal, vertical)
     }
 

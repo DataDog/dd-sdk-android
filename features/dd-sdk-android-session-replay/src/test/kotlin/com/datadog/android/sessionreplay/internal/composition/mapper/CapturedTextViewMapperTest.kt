@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.Layout
+import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.widget.TextView
@@ -58,6 +59,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -79,6 +81,9 @@ import org.mockito.quality.Strictness
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class CapturedTextViewMapperTest {
+
+    @Mock
+    lateinit var mockHintBackgroundStyleResolver: CapturedBackgroundShapeStyleResolver
 
     private val mockViewBoundsResolver: ViewBoundsResolver = mock()
     private val mockColorStringFormatter: ColorStringFormatter = mock()
@@ -156,6 +161,167 @@ internal class CapturedTextViewMapperTest {
         } else {
             assertThat(fakeText).isEqualTo(fakeHint)
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource("שלום, 0, 1, RIGHT", "Hint, 1, -1, LEFT")
+    fun `M align by visible hint W map() { opposite empty layout direction }`(
+        fakeHint: String,
+        fakeLayoutDirection: Int,
+        fakeEmptyParagraphDirection: Int,
+        fakeExpected: CapturedHorizontalAlignment
+    ) {
+        // Given
+        val testedHintMapper = hintMapper()
+        val stubLayout: Layout = mock {
+            on { text } doReturn ""
+            on { lineCount } doReturn 1
+            on { getParagraphDirection(0) } doReturn fakeEmptyParagraphDirection
+        }
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn fakeHint
+            on { layout } doReturn stubLayout
+            on { layoutDirection } doReturn fakeLayoutDirection
+            on { textAlignment } doReturn TextView.TEXT_ALIGNMENT_TEXT_START
+        }
+
+        // When
+        val result = testedHintMapper.map(stubView, fakeDefaultMappingContext)
+
+        // Then
+        val wireframe = result.textWireframe()
+        assertThat(wireframe.text).isEqualTo(fakeHint)
+        assertThat(checkNotNull(checkNotNull(wireframe.textPosition).alignment).horizontal).isEqualTo(fakeExpected)
+    }
+
+    @Test
+    fun `M retain layout direction W map() { masked RTL hint }`() {
+        // Given
+        val testedHintMapper = hintMapper()
+        val stubLayout: Layout = mock {
+            on { text } doReturn ""
+            on { lineCount } doReturn 1
+            on { getParagraphDirection(0) } doReturn Layout.DIR_RIGHT_TO_LEFT
+        }
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn "שלום"
+            on { layout } doReturn stubLayout
+            on { layoutDirection } doReturn TextView.LAYOUT_DIRECTION_LTR
+            on { textAlignment } doReturn TextView.TEXT_ALIGNMENT_TEXT_START
+        }
+
+        // When
+        val result = testedHintMapper.map(
+            stubView,
+            fakeDefaultMappingContext.copy(textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL)
+        )
+
+        // Then
+        val wireframe = result.textWireframe()
+        assertThat(wireframe.text).doesNotContain("שלום")
+        assertThat(checkNotNull(checkNotNull(wireframe.textPosition).alignment).horizontal)
+            .isEqualTo(CapturedHorizontalAlignment.LEFT)
+    }
+
+    @ParameterizedTest
+    @MethodSource("hintPlacements")
+    fun `M preserve hint padding and gravity W map() { multiline hint with empty text layout }`(
+        fakeGravity: Int,
+        fakeExpectedGravity: CapturedVerticalAlignment,
+        fakeTotalPaddingTop: Int,
+        fakeTotalPaddingBottom: Int,
+        fakeTextAlignment: Int,
+        @Forgery fakePrivacy: TextAndInputPrivacy,
+        @Mock stubLayout: Layout
+    ) {
+        // Given
+        val testedHintMapper = hintMapper()
+        whenever(stubLayout.text).thenReturn("")
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn "First line\nSecond line"
+            on { layout } doReturn stubLayout
+            on { gravity } doReturn fakeGravity
+            on { textAlignment } doReturn fakeTextAlignment
+            on { compoundPaddingTop } doReturn 4
+            on { compoundPaddingBottom } doReturn 8
+            on { totalPaddingTop } doReturn fakeTotalPaddingTop
+            on { totalPaddingBottom } doReturn fakeTotalPaddingBottom
+        }
+        val fakeContext = fakeDefaultMappingContext.copy(textAndInputPrivacy = fakePrivacy)
+
+        // When
+        val result = testedHintMapper.map(stubView, fakeContext)
+
+        // Then
+        val position = checkNotNull(result.textWireframe().textPosition)
+        assertThat(position.padding).isEqualTo(CapturedPadding(4, 8, 0, 0))
+        assertThat(checkNotNull(position.alignment).vertical).isEqualTo(fakeExpectedGravity)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "TOP, 2147483647, END, 4, 8, false",
+        "CENTER, 0, , 48, 52, false",
+        "TOP, -1, END, 4, 8, false",
+        "TOP, 1, END, 4, 76, false",
+        "CENTER, 1, END, 38, 42, false",
+        "BOTTOM, 1, END, 72, 8, false",
+        "TOP, 2, END, 4, 56, false",
+        "TOP, 1, START, 4, 76, false",
+        "TOP, 1, MIDDLE, 4, 76, false",
+        "TOP, 1, , 4, 8, false",
+        "TOP, 2, START, 4, 8, false",
+        "TOP, 2, MIDDLE, 4, 8, false",
+        "TOP, 2, MARQUEE, 4, 8, false",
+        "CENTER, 1, END, 38, 42, true"
+    )
+    fun `M preserve hint line limits W map() { fixed height and finite max lines }`(
+        fakeExpectedGravity: CapturedVerticalAlignment,
+        fakeMaxLines: Int,
+        fakeEllipsize: TextUtils.TruncateAt?,
+        fakeExpectedTop: Long,
+        fakeExpectedBottom: Long,
+        fakeFillVertical: Boolean,
+        @Mock stubLayout: Layout
+    ) {
+        // Given
+        val testedHintMapper = hintMapper()
+        whenever(stubLayout.text).thenReturn("")
+        whenever(stubLayout.height).thenReturn(20)
+        val stubView = mockTextView {
+            on { text } doReturn ""
+            on { hint } doReturn "First line\nSecond line\nThird line"
+            on { layout } doReturn stubLayout
+            on { height } doReturn 100
+            on { lineHeight } doReturn 20
+            on { maxLines } doReturn fakeMaxLines
+            on { totalPaddingTop } doReturn if (fakeMaxLines == 0) 48 else 0
+            on { totalPaddingBottom } doReturn if (fakeMaxLines == 0) 52 else 0
+            on { ellipsize } doReturn fakeEllipsize
+            on { compoundPaddingTop } doReturn 4
+            on { compoundPaddingBottom } doReturn 8
+            on { textAlignment } doReturn TextView.TEXT_ALIGNMENT_TEXT_START
+            on { gravity } doReturn if (fakeFillVertical) {
+                Gravity.FILL_VERTICAL
+            } else {
+                when (fakeExpectedGravity) {
+                    CapturedVerticalAlignment.TOP -> Gravity.TOP
+                    CapturedVerticalAlignment.CENTER -> Gravity.CENTER_VERTICAL
+                    CapturedVerticalAlignment.BOTTOM -> Gravity.BOTTOM
+                }
+            }
+        }
+
+        // When
+        val result = testedHintMapper.map(stubView, fakeDefaultMappingContext)
+
+        // Then
+        val position = checkNotNull(result.textWireframe().textPosition)
+        assertThat(position.padding).isEqualTo(CapturedPadding(fakeExpectedTop, fakeExpectedBottom, 0, 0))
+        assertThat(checkNotNull(position.alignment).vertical).isEqualTo(fakeExpectedGravity)
     }
 
     @Test
@@ -740,10 +906,18 @@ internal class CapturedTextViewMapperTest {
         assertThat(checkNotNull(position.alignment).horizontal).isEqualTo(CapturedHorizontalAlignment.LEFT)
     }
 
+    private fun hintMapper() = CapturedTextViewMapper<TextView>(
+        viewBoundsResolver = mockViewBoundsResolver,
+        colorStringFormatter = mockColorStringFormatter,
+        backgroundShapeStyleResolver = mockHintBackgroundStyleResolver,
+        internalLogger = mockInternalLogger
+    )
+
     private fun mockTextView(customize: KStubbing<TextView>.() -> Unit = {}): TextView {
         val mockTextView: TextView = mock {
             on { compoundDrawables } doReturn arrayOfNulls(4)
             on { text } doReturn "text"
+            on { maxLines } doReturn Int.MAX_VALUE
             customize()
         }
         whenever(mockViewBoundsResolver.resolveViewGlobalBounds(mockTextView, 1f))
@@ -1646,6 +1820,17 @@ internal class CapturedTextViewMapperTest {
     }
 
     companion object {
+        @JvmStatic
+        fun hintPlacements(): List<Arguments> = listOf(
+            Arguments.of(Gravity.TOP, CapturedVerticalAlignment.TOP, 4, 76),
+            Arguments.of(Gravity.CENTER_VERTICAL, CapturedVerticalAlignment.CENTER, 38, 42),
+            Arguments.of(Gravity.BOTTOM, CapturedVerticalAlignment.BOTTOM, 72, 8)
+        ).flatMap { placement ->
+            listOf(TextView.TEXT_ALIGNMENT_GRAVITY, TextView.TEXT_ALIGNMENT_TEXT_START).map { alignment ->
+                Arguments.of(*placement.get(), alignment)
+            }
+        }
+
         @JvmStatic
         fun verticalPlacements(): List<Arguments> = listOf(
             Triple(Gravity.TOP, CapturedVerticalAlignment.TOP, false),
