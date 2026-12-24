@@ -353,6 +353,11 @@ test-pyramid:api-coverage:
   tags: [ "kvm:amd64" ]
   image: "${CI_EMULATOR_IMAGE_PREFIX}-api${ANDROID_API}"
   timeout: 1h
+  # A KVM node can reject the job pod when its KVM device is unhealthy (kubelet `UnexpectedAdmissionError`).
+  # GitLab reports this as a runner system failure before the script starts; a retry schedules a new pod.
+  retry:
+    max: 2
+    when: runner_system_failure
   variables:
     GRADLE_OPTS: >-
       -Dorg.gradle.project.use-api21-java-backport=true
