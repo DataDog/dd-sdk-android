@@ -25,6 +25,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -83,6 +84,44 @@ internal class SessionReplayLifecycleCallbackTest {
         )
         assertThat(argumentCaptor.firstValue)
             .isInstanceOf(RecorderFragmentLifecycleCallback::class.java)
+    }
+
+    @Test
+    fun `M unregister from every activity W unregisterFragmentLifecycleCallbacks()`(forge: Forge) {
+        // Given
+        val mockFragmentManagers = forge.aList { mock<FragmentManager>() }
+        val mockActivities = mockFragmentManagers.map { fragmentManager ->
+            mock<FragmentActivity> {
+                whenever(it.supportFragmentManager).thenReturn(fragmentManager)
+            }
+        }
+        mockActivities.forEach { testedCallback.onActivityCreated(it, null) }
+
+        // When
+        testedCallback.unregisterFragmentLifecycleCallbacks()
+
+        // Then
+        mockFragmentManagers.forEach {
+            val captor = argumentCaptor<FragmentLifecycleCallbacks>()
+            verify(it).registerFragmentLifecycleCallbacks(captor.capture(), eq(true))
+            verify(it).unregisterFragmentLifecycleCallbacks(captor.firstValue)
+        }
+    }
+
+    @Test
+    fun `M register only once W registerFragmentLifecycleCallbacks() + onActivityCreated() {same activity}`() {
+        // Given
+        val mockFragmentManager: FragmentManager = mock()
+        val mockFragmentActivity: FragmentActivity = mock {
+            whenever(it.supportFragmentManager).thenReturn(mockFragmentManager)
+        }
+
+        // When
+        testedCallback.registerFragmentLifecycleCallbacks(mockFragmentActivity)
+        testedCallback.onActivityCreated(mockFragmentActivity, null)
+
+        // Then
+        verify(mockFragmentManager).registerFragmentLifecycleCallbacks(any(), eq(true))
     }
 
     @Test
