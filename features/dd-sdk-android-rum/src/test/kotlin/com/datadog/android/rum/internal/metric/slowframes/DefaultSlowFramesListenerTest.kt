@@ -8,6 +8,7 @@ package com.datadog.android.rum.internal.metric.slowframes
 import androidx.metrics.performance.FrameData
 import com.datadog.android.rum.configuration.SlowFramesConfiguration
 import com.datadog.android.rum.internal.domain.state.SlowFrameRecord
+import com.datadog.android.rum.internal.domain.state.ViewUIPerformanceReport
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
@@ -30,13 +31,13 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 
 @Extensions(
@@ -714,46 +715,30 @@ internal class DefaultSlowFramesListenerTest {
     }
 
     @Test
-    fun `M return consistent reports W resolveReport { frames reported concurrently }`(forge: Forge) {
+    fun `M return consistent report W resolveReport { called during onFrame }`(forge: Forge) {
         // Given
-        val fakeFrameCount = 1_000
-        // 1ns long frames with non-continuous gaps: records count is equal to the slow frames duration
-        val fakeFrames = List(fakeFrameCount) {
-            forge.aFrameData(
-                frameStartNanos = viewCreatedTimestampNs + it * NANOSECONDS_IN_MILLISECOND,
-                frameDurationUiNanos = 1L
-            )
+        val fakeFrame = forge.aFrameData()
+        var report: ViewUIPerformanceReport.Snapshot? = null
+        val reportThread = Thread {
+            report = testedListener.resolveReport(viewId, false, fakeViewDurationNs)
         }
-        testedListener = stubSlowFramesListener(
-            configuration = SlowFramesConfiguration(
-                maxSlowFramesAmount = fakeFrameCount,
-                maxSlowFrameThresholdNs = Long.MAX_VALUE,
-                continuousSlowFrameThresholdNs = 0L,
-                minViewLifetimeThresholdNs = 0L
-            )
-        )
-        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
-        val firstFrameLatch = CountDownLatch(1)
-        val frameThread = Thread {
-            fakeFrames.forEach {
-                testedListener.onFrame(it)
-                firstFrameLatch.countDown()
+        // Called by onFrame when the duration is already updated, but the record is not added yet
+        doAnswer {
+            reportThread.start()
+            while (reportThread.state != Thread.State.BLOCKED && reportThread.isAlive) {
+                Thread.yield()
             }
-        }
+        }.whenever(mockMetricDispatcher).incrementSlowFrameCount(viewId)
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
 
         // When
-        frameThread.start()
-        firstFrameLatch.await(10, TimeUnit.SECONDS)
-        val reports = List(fakeFrameCount) {
-            testedListener.resolveReport(viewId, false, fakeViewDurationNs)
-        }
-        frameThread.join()
-        val finalReport = testedListener.resolveReport(viewId, true, fakeViewDurationNs)
+        testedListener.onFrame(fakeFrame)
+        reportThread.join()
 
         // Then
-        assertThat(reports.map { it?.slowFramesRecords?.size?.toLong() })
-            .isEqualTo(reports.map { it?.slowFramesDurationNs })
-        assertThat(finalReport?.slowFramesRecords).isEqualTo(fakeFrames.map { it.toSlowFrame() })
+        val resolvedReport = checkNotNull(report)
+        assertThat(resolvedReport.slowFramesDurationNs).isEqualTo(fakeFrame.frameDurationUiNanos)
+        assertThat(resolvedReport.slowFramesRecords).isEqualTo(listOf(fakeFrame.toSlowFrame()))
     }
 
     private fun FrameData.toSlowFrame(
