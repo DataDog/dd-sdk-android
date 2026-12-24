@@ -241,7 +241,7 @@ internal class DbTextDetectorTest {
     }
 
     @Test
-    fun `M fail closed and admit fresh work W detectTextRegions() {unmasked faint pixels}`() {
+    fun `M report Unverifiable and admit fresh work W detectTextRegions() {unmasked faint pixels}`() {
         // Given
         val testedDetector = createDetector(maxInFlight = 1)
         whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doReturn false
@@ -253,7 +253,7 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(outcomes).hasSize(2)
-        assertThat(outcomes.first()).isSameAs(TextDetectionOutcome.Unavailable)
+        assertThat(outcomes.first()).isInstanceOf(TextDetectionOutcome.Unverifiable::class.java)
         assertThat((outcomes.last() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
     }
 
@@ -263,7 +263,7 @@ internal class DbTextDetectorTest {
         var expired = false
         whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer {
             expired = true
-            true
+            false
         }
 
         // When
@@ -278,7 +278,7 @@ internal class DbTextDetectorTest {
         // Given
         whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer {
             fakeNowNs += TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS) + 1
-            true
+            false
         }
 
         // When

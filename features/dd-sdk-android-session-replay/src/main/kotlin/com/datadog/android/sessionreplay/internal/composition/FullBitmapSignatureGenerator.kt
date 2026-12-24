@@ -10,12 +10,7 @@ import android.graphics.Bitmap
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
 
-/**
- * Signs a bitmap with every one of its pixels, so that a change anywhere in it changes the signature.
- * [com.datadog.android.sessionreplay.internal.recorder.resources.DefaultBitmapSignatureGenerator] only samples
- * a grid of pixels, which is enough to tell resources apart cheaply but not to decide that a capture is
- * unchanged: a change between the sampled pixels would go unseen.
- */
+/** Full-pixel keys prevent changes between sampled pixels from reusing stale masked resources. */
 internal class FullBitmapSignatureGenerator(
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : BitmapSignatureGenerator {

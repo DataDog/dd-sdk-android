@@ -109,10 +109,7 @@ internal object PixelCaptureEligibility {
         return max(1, (widthPx * scale).toInt()) to max(1, (heightPx * scale).toInt())
     }
 
-    /**
-     * Whether text detection can take the raster of a [widthPx] x [heightPx] region, judged by [canDetectSize] at
-     * the [rasterSize] that the rasterizers draw it at, before it is drawn.
-     */
+    /** Applies detector limits after [rasterSize] scaling, before drawing. */
     fun canDetectRaster(widthPx: Int, heightPx: Int, canDetectSize: (widthPx: Int, heightPx: Int) -> Boolean): Boolean {
         val (width, height) = rasterSize(widthPx, heightPx)
         return canDetectSize(width, height)
