@@ -60,6 +60,9 @@ internal class PendingImageRequests(
     // bitmap, so bitmaps with the same hash are reserved apart and no bitmap is kept alive.
     private val bitmapReservations: MutableMap<Int, MutableList<BitmapReservation>> = mutableMapOf()
 
+    // Bounds joins and work that does not reserve output pixels.
+    private var pendingCallbacks = 0
+
     /**
      * Starts resolving a capture, or attaches it to the request already resolving the same [key]. The capture reserves
      * [reservedBytes] for what it makes from a bitmap, and the application [bitmaps] a drawable it holds keeps alive.
@@ -82,8 +85,14 @@ internal class PendingImageRequests(
         val request = synchronized(lock) {
             val existing = joinable[key]
             when {
+                pendingCallbacks >= MAX_PENDING_CALLBACKS && (reservedBytes == 0L || existing != null) -> {
+                    isRefused = true
+                    null
+                }
+
                 existing != null -> {
                     existing.join(callback)
+                    pendingCallbacks++
                     null
                 }
 
@@ -93,6 +102,7 @@ internal class PendingImageRequests(
                 }
 
                 else -> {
+                    pendingCallbacks++
                     pendingBytes += reservedBytes
                     val reservations = bitmaps.map { bitmap -> reserve(bitmap) }
                     if (key.holdsDrawableStrongly) heldDrawables++
@@ -213,10 +223,11 @@ internal class PendingImageRequests(
             if (isCompleted) return emptyList()
             isCompleted = true
             pendingBytes -= reservedBytes
+            pendingCallbacks -= callbacks.size
             if (key.holdsDrawableStrongly) heldDrawables--
             reservations.forEach { reservation -> release(reservation) }
             leaveJoinable()
-            callbacks.toList()
+            callbacks.toList().also { callbacks.clear() }
         }
 
         // Once this request stopped being joinable another one with an equal key can have taken its place.
@@ -234,6 +245,7 @@ internal class PendingImageRequests(
         internal const val MAX_PENDING_BYTES = 64L * 1024 * 1024
         internal const val HEAP_FRACTION = 4
         internal const val MAX_HELD_DRAWABLES = 64
+        internal const val MAX_PENDING_CALLBACKS = 1024
         internal const val CAPTURE_CALLBACK_FAILED = "A Session Replay image capture callback threw an exception"
     }
 }

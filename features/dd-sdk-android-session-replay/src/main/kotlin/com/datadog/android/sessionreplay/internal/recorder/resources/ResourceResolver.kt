@@ -21,7 +21,6 @@ import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.utils.DrawableUtils
@@ -138,15 +137,22 @@ internal class ResourceResolver(
         customResourceIdCacheKey: String?,
         resourceResolverCallback: ResourceResolverCallback
     ) {
-        // The caller's path can belong to the UI (e.g. Compose's CheckDrawingCache) and is rebuilt on every draw,
-        // so the worker reads and transforms a copy taken here, on the main thread.
+        val request = pendingImageRequests.start(
+            CaptureKey.OfPath(),
+            0L,
+            emptySet(),
+            resourceResolverCallback
+        ) {
+            customResourceIdCacheKey?.let { bitmapCachesManager.getFromResourceCache(it) }
+        } ?: return
+        // The UI may mutate its path on the next draw; the worker must read a detached copy.
         val pathCopy = Path(path)
-        threadPoolExecutor.executeSafe(RESOURCE_RESOLVER_ALIAS, logger) {
+        executeImageTask(request) {
             if (customResourceIdCacheKey != null) {
                 val resourceId = bitmapCachesManager.getFromResourceCache(customResourceIdCacheKey)
                 if (resourceId != null) {
-                    resourceResolverCallback.onSuccess(resourceId)
-                    return@executeSafe
+                    request.onSuccess(resourceId)
+                    return@executeImageTask
                 }
             }
 
@@ -159,8 +165,8 @@ internal class ResourceResolver(
             )
 
             if (bitmap == null) {
-                resourceResolverCallback.onFailure()
-                return@executeSafe
+                request.onFailure()
+                return@executeImageTask
             }
 
             // Without a custom key, the drawn image is the key: drawing is cheap next to encoding, and a resource is
@@ -170,11 +176,12 @@ internal class ResourceResolver(
                 val resourceId = bitmapCachesManager.getFromResourceCache(key)
                 if (resourceId != null) {
                     bitmapCachesManager.putInBitmapPool(bitmap)
-                    resourceResolverCallback.onSuccess(resourceId)
-                    return@executeSafe
+                    request.onSuccess(resourceId)
+                    return@executeImageTask
                 }
             }
 
+            @Suppress("ThreadSafety") // executeImageTask runs this block on the resource executor.
             compressAndCacheBitmap(
                 drawable = null,
                 bitmap = bitmap,
@@ -182,11 +189,11 @@ internal class ResourceResolver(
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
                         resourceItemCreationHandler.queueItem(resourceId, resourceData)
-                        resourceResolverCallback.onSuccess(resourceId)
+                        request.onSuccess(resourceId)
                     }
 
                     override fun onFailed() {
-                        resourceResolverCallback.onFailure()
+                        request.onFailure()
                     }
                 }
             )

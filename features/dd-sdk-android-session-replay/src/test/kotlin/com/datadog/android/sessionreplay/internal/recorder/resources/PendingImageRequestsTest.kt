@@ -37,10 +37,15 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -84,6 +89,9 @@ internal class PendingImageRequestsTest {
 
     @StringForgery
     lateinit var fakeKey: String
+
+    @Mock
+    lateinit var mockUnreservedCaptureKey: CaptureKey
 
     @StringForgery
     lateinit var fakeResourceId: String
@@ -799,6 +807,86 @@ internal class PendingImageRequestsTest {
         maxHeapBytes = Long.MAX_VALUE,
         identityHashOf = { identityHash }
     )
+
+    @Test
+    fun `M bound callback joins W start() { worker does not progress }`() {
+        // Given
+        val request = startRequest(mockUnreservedCaptureKey, 0L, mockCallback)
+        val fakeCount = PendingImageRequests.MAX_PENDING_CALLBACKS
+
+        // When
+        repeat(fakeCount * 10) { testedRequests.start(mockUnreservedCaptureKey, 0L, mockOtherCallback) }
+        request.onSuccess(fakeResourceId)
+        request.onFailure()
+
+        // Then
+        verify(mockOtherCallback, times(fakeCount * 9 + 1)).onFailure()
+        verify(mockOtherCallback, times(fakeCount - 1)).onSuccess(fakeResourceId)
+        verify(mockCallback).onSuccess(fakeResourceId)
+        verify(mockCallback, never()).onFailure()
+        assertThat(testedRequests.start(mockUnreservedCaptureKey, 0L, mockCallback)).isNotNull()
+    }
+
+    @Test
+    fun `M make progress W start() + onSuccess() { fixed order N plus one zero byte requests }`() {
+        // Given
+        val fakeCapacity = PendingImageRequests.MAX_PENDING_CALLBACKS
+        var fakeCompleted = 0
+        var fakeRefused = 0
+        val fakeCallback = object : ResourceResolverCallback {
+            override fun onSuccess(resourceId: String) { fakeCompleted++ }
+            override fun onFailure() { fakeRefused++ }
+        }
+
+        // When
+        repeat(3) { _ ->
+            val requests = (0..fakeCapacity).mapNotNull {
+                testedRequests.start(bitmapKey("$fakeKey-$it"), 0L, fakeCallback)
+            }
+            requests.forEach { it.onSuccess(fakeResourceId) }
+            testedRequests.start(bitmapKey("$fakeKey-$fakeCapacity"), 0L, fakeCallback)?.onSuccess(fakeResourceId)
+        }
+
+        // Then
+        assertThat(fakeCompleted).isEqualTo(3 * (fakeCapacity + 1))
+        assertThat(fakeRefused).isEqualTo(3)
+    }
+
+    @Test
+    fun `M enforce callback admission atomically W start() + onSuccess() { concurrent joins }`() {
+        // Given
+        val fakeSuccesses = AtomicInteger()
+        val fakeFailures = AtomicInteger()
+        val fakeCallback = object : ResourceResolverCallback {
+            override fun onSuccess(resourceId: String) { fakeSuccesses.incrementAndGet() }
+            override fun onFailure() { fakeFailures.incrementAndGet() }
+        }
+        val fakeCaptureKey = mockUnreservedCaptureKey
+        val request = startRequest(fakeCaptureKey, 0L, fakeCallback)
+        val executor = Executors.newFixedThreadPool(4)
+        val fakeStart = CountDownLatch(1)
+        try {
+            val work = (0 until 4).map { _ ->
+                executor.submit {
+                    check(fakeStart.await(5, TimeUnit.SECONDS))
+                    repeat(1024) { testedRequests.start(fakeCaptureKey, 0L, fakeCallback) }
+                }
+            }
+
+            // When
+            fakeStart.countDown()
+            work.forEach { it.get(5, TimeUnit.SECONDS) }
+            request.onSuccess(fakeResourceId)
+            request.onFailure()
+
+            // Then
+            assertThat(fakeSuccesses.get()).isEqualTo(PendingImageRequests.MAX_PENDING_CALLBACKS)
+            assertThat(fakeFailures.get()).isEqualTo(4097 - PendingImageRequests.MAX_PENDING_CALLBACKS)
+        } finally {
+            fakeStart.countDown()
+            executor.shutdownNow()
+        }
+    }
 
     private fun drawableKey(
         drawable: Drawable = mockDrawable,

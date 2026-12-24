@@ -22,6 +22,11 @@ internal sealed class CaptureKey {
     /** Whether the work holds an application drawable strongly until it is processed. */
     abstract val holdsDrawableStrongly: Boolean
 
+    /** Paths are read on the worker and are never joined before their content has been read. */
+    class OfPath : CaptureKey() {
+        override val holdsDrawableStrongly: Boolean = false
+    }
+
     /** A bitmap, copied when its capture is admitted: the same pixels in the same format. */
     data class OfBitmap(val signature: String) : CaptureKey() {
         override val holdsDrawableStrongly: Boolean = false
