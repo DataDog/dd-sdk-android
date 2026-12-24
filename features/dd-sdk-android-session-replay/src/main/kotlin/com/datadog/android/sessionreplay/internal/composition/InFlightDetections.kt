@@ -6,7 +6,6 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -15,17 +14,22 @@ import java.util.concurrent.TimeUnit
  * starting another, so identical captures share one recognition and do not fill the detector's
  * limited slots.
  *
- * A detection stays listed until it ends, however long it runs, as the detector cannot cancel it and
- * its result is still worth remembering after the capture that started it gave up. One that has run
- * for longer than [maxAgeNs] is taken for lost, so that a detector which never reports cannot keep
- * the same pixels waiting: the next capture of them starts a new detection.
+ * At most [MAX_RUNNING_DETECTIONS] detections are listed. While full, new detections still run but
+ * are not shared. One cleanup task forgets lost entries after [maxAgeNs], even without another capture.
+ * Forgetting only stops new captures from joining: a late result still reaches existing followers
+ * and can be remembered by the capture that started it.
  */
 internal class InFlightDetections(
     private val timeProvider: CaptureTimeProvider,
+    private val scheduler: CaptureTaskScheduler,
     private val maxAgeNs: Long = DEFAULT_MAX_AGE_NS
 ) {
 
-    private val running = ConcurrentHashMap<Long, Detection>()
+    private val lock = Any()
+    private val running: MutableMap<Long, Detection> = HashMap()
+    private var cleanupScheduled = false
+
+    internal val size: Int get() = synchronized(lock) { running.size }
 
     /** A capture that waits for the result of a detection that another capture started. */
     fun interface Follower {
@@ -44,43 +48,61 @@ internal class InFlightDetections(
 
     /** Makes [follower] wait for the running detection of [signature], or starts that detection. */
     fun join(signature: Long, follower: Follower): Joined {
-        while (true) {
-            val now = timeProvider.elapsedRealtimeNanos()
+        var shouldScheduleCleanup = false
+        val joined = synchronized(lock) {
+            val nowNs = timeProvider.elapsedRealtimeNanos()
             val current = running[signature]
-            if (current != null && !current.isLost(now)) {
-                if (current.follow(follower)) return Joined.Follows(current)
-                @Suppress("UnsafeThirdPartyFunctionCall") // Neither argument is null.
-                running.remove(signature, current)
+            if (current != null && !current.isLost(nowNs) && current.follow(follower)) {
+                Joined.Follows(current)
             } else {
-                val own = Detection(signature, now)
-                if (replace(signature, current, own)) return Joined.Leads(own)
+                running.remove(signature)
+                val own = Detection(signature, nowNs)
+                if (running.size < MAX_RUNNING_DETECTIONS) running[signature] = own
+                if (!cleanupScheduled) {
+                    cleanupScheduled = true
+                    shouldScheduleCleanup = true
+                }
+                Joined.Leads(own)
             }
         }
+        if (shouldScheduleCleanup) scheduleCleanup(maxAgeNs)
+        return joined
     }
 
-    // False when another capture got there first.
-    @Suppress("UnsafeThirdPartyFunctionCall") // Neither argument is null.
-    private fun replace(signature: Long, current: Detection?, new: Detection): Boolean =
-        if (current == null) {
-            running.putIfAbsent(signature, new) == null
-        } else {
-            running.replace(signature, current, new)
+    // Only the registry is retained, never a completed detection or a task for every signature.
+    private fun scheduleCleanup(delayNs: Long) {
+        scheduler.schedule(delayNs) {
+            val nextDelayNs = synchronized(lock) {
+                val nowNs = timeProvider.elapsedRealtimeNanos()
+                var nextDelayNs: Long? = null
+                for (signature in running.keys.toList()) {
+                    val remainingNs = running[signature]?.remainingLifetimeNs(nowNs) ?: continue
+                    if (remainingNs <= 0) {
+                        running.remove(signature)
+                    } else {
+                        nextDelayNs = minOf(nextDelayNs ?: remainingNs, remainingNs)
+                    }
+                }
+                cleanupScheduled = nextDelayNs != null
+                nextDelayNs
+            }
+            if (nextDelayNs != null) scheduleCleanup(nextDelayNs)
         }
+    }
 
     /** One running detection, and the captures that wait for its result. */
     inner class Detection internal constructor(private val signature: Long, private val startedAtNs: Long) {
 
-        private val lock = Any()
         private val followers = mutableListOf<Follower>()
         private var ended = false
 
-        /** False if the detection ended already. */
-        internal fun follow(follower: Follower): Boolean = synchronized(lock) {
+        /** Called by [join] with the registry lock held. False if the detection ended already. */
+        internal fun follow(follower: Follower): Boolean {
             if (!ended) {
                 @Suppress("UnsafeThirdPartyFunctionCall") // The list accepts any follower.
                 followers.add(follower)
             }
-            !ended
+            return !ended
         }
 
         /** The capture no longer waits, and its result is not needed any more. */
@@ -96,17 +118,21 @@ internal class InFlightDetections(
             val waiting = synchronized(lock) {
                 if (ended) return
                 ended = true
-                followers.toList()
+                if (running[signature] === this) running.remove(signature)
+                followers.toList().also { followers.clear() }
             }
-            @Suppress("UnsafeThirdPartyFunctionCall") // Neither argument is null.
-            running.remove(signature, this)
             waiting.forEach { it.onEnded(resourceId) }
         }
 
-        internal fun isLost(nowNs: Long): Boolean = nowNs - startedAtNs > maxAgeNs
+        internal fun isLost(nowNs: Long): Boolean = remainingLifetimeNs(nowNs) <= 0
+
+        internal fun remainingLifetimeNs(nowNs: Long): Long = maxAgeNs - (nowNs - startedAtNs)
     }
 
     internal companion object {
+        // A separate metadata limit, well above the detector's eight inference slots.
+        private const val MAX_RUNNING_DETECTIONS = 200
+
         // Well past the two seconds after which the text detection extension reports a detection as unavailable.
         internal val DEFAULT_MAX_AGE_NS = TimeUnit.SECONDS.toNanos(5)
     }
