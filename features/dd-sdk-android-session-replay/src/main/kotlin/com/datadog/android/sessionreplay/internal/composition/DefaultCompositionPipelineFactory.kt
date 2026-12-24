@@ -150,7 +150,7 @@ internal class DefaultCompositionPipelineFactory(
                     internalLogger = internalLogger,
                     detectionTimeoutScheduler = expiryScheduler,
                     recaptureTrigger = recaptureTrigger,
-                    inFlightDetections = InFlightDetections(captureTimeProvider),
+                    inFlightDetections = InFlightDetections(captureTimeProvider, expiryScheduler),
                     detectionAdmission = DetectionAdmission(expiryScheduler, recaptureTrigger)
                 )
             ),
