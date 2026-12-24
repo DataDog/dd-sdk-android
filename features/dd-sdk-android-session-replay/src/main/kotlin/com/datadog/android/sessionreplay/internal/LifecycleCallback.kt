@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.internal
 
 import android.app.Application
 import android.view.Window
+import androidx.annotation.MainThread
 
 /**
  * The Session Replay related LifecycleCallback interface.
@@ -18,4 +19,7 @@ import android.view.Window
 internal interface LifecycleCallback : Application.ActivityLifecycleCallbacks {
 
     fun getCurrentWindows(): List<Window>
+
+    @MainThread
+    fun unregisterFragmentLifecycleCallbacks()
 }

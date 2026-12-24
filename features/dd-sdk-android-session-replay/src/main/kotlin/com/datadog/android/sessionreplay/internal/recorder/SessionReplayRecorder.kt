@@ -316,6 +316,10 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
 
     override fun unregisterCallbacks() {
         appContext.unregisterActivityLifecycleCallbacks(sessionReplayLifecycleCallback)
+        uiHandler.post {
+            @Suppress("ThreadSafety") // handler posts to the main looper
+            sessionReplayLifecycleCallback.unregisterFragmentLifecycleCallbacks()
+        }
         resourceResolver.unregisterCallbacks()
     }
 
