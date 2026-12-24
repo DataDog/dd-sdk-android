@@ -25,6 +25,8 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -38,13 +40,17 @@ import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.inOrder
@@ -53,6 +59,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
 
 @ExtendWith(ForgeExtension::class)
 internal class ViewForegroundCaptureTest {
@@ -146,37 +153,6 @@ internal class ViewForegroundCaptureTest {
             assertThat(shape.bounds).isEqualTo(CapturedBounds(20, 26, 80, 68))
             assertThat(shape.style?.cornerRadius).isEqualTo(12f)
             assertThat(shape.style?.backgroundColor).isEqualTo("#11223380")
-            verifyNoInteractions(mockRasterizer)
-        }
-    }
-
-    @Test
-    fun `M return a placeholder W capture { unreadable foreground outline }`() {
-        // Given
-        val stubView = view()
-        val mockProvider: ViewOutlineProvider = mock()
-        val stubSdkVersion: BuildSdkVersionProvider = mock()
-        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
-        whenever(stubView.clipToOutline).thenReturn(true)
-        whenever(stubView.outlineProvider).thenReturn(mockProvider)
-        val testedCapture = ViewForegroundCapture(
-            mockInternalLogger,
-            mockRasterizer,
-            buildSdkVersionProvider = stubSdkVersion
-        )
-        mockConstruction(Outline::class.java).use {
-            // When
-            val result = testedCapture.capture(stubView, fakeContext)
-
-            // Then
-            val foreground = checkNotNull(result)
-            assertThat(foreground.wireframe).isEqualTo(
-                CapturedWireframe.PrivacyPlaceholder(
-                    fakeFactory.placeholderWireframe(foreground.identity),
-                    checkNotNull(fakeContext.bounds)
-                )
-            )
-            assertThat(fakePending).isEmpty()
             verifyNoInteractions(mockRasterizer)
         }
     }
@@ -1214,6 +1190,91 @@ internal class ViewForegroundCaptureTest {
         whenever(stubConstantState.newDrawable()).thenReturn(mockSample)
         whenever(stubDrawable.constantState).thenReturn(stubConstantState)
         return mockSample
+    }
+}
+
+@ExtendWith(MockitoExtension::class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+internal class ViewForegroundOutlineCaptureTest {
+    @Mock lateinit var mockInternalLogger: InternalLogger
+
+    @Mock lateinit var mockRasterizer: ViewForegroundRasterizer
+
+    @Mock lateinit var mockColorResolver: ForegroundColorResolver
+
+    @Mock lateinit var mockPixelCapture: ViewPixelCapture
+
+    @Mock lateinit var mockIdentityFactory: CapturedIdentityFactory
+
+    @Mock lateinit var mockProvider: ViewOutlineProvider
+
+    @Mock lateinit var stubSdkVersion: BuildSdkVersionProvider
+
+    @Mock lateinit var stubView: View
+
+    @Mock lateinit var stubDrawable: Drawable
+
+    private val fakeIdentity = CapturedIdentity(
+        RumViewIdentityScope("scope"),
+        CapturedIdentityKind.VIEW,
+        null,
+        emptyList(),
+        "view",
+        1L
+    )
+    private lateinit var fakeContext: CapturedMappingContext
+    private lateinit var testedCapture: ViewForegroundCapture
+
+    @BeforeEach
+    fun setUp() {
+        whenever(stubView.foreground).thenReturn(stubDrawable)
+        whenever(stubView.width).thenReturn(100)
+        whenever(stubView.height).thenReturn(80)
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        whenever(mockIdentityFactory.layer(any(), any())).thenReturn(fakeIdentity)
+        whenever(mockIdentityFactory.placeholderWireframe(any())).thenReturn(fakeIdentity)
+        fakeContext = CapturedMappingContext(
+            mockIdentityFactory,
+            fakeIdentity,
+            1f,
+            bounds = CapturedBounds(0, 0, 100, 80)
+        )
+        testedCapture = ViewForegroundCapture(
+            mockInternalLogger,
+            mockRasterizer,
+            mockColorResolver,
+            pixelCapture = mockPixelCapture,
+            buildSdkVersionProvider = stubSdkVersion
+        )
+    }
+
+    @Test
+    fun `M omit a masked foreground W capture { outline is unreadable on API 23 }`() {
+        // Given
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(false)
+
+        // When
+        val result = testedCapture.capture(stubView, fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_ALL))
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockProvider, mockPixelCapture, mockRasterizer)
+    }
+
+    @Test
+    fun `M omit an uncapturable foreground W capture { outline has no readable rectangle }`() {
+        // Given
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        mockConstruction(Outline::class.java).use { outlines ->
+            // When
+            val result = testedCapture.capture(stubView, fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_NONE))
+
+            // Then
+            assertThat(result).isNull()
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verifyNoInteractions(mockPixelCapture, mockRasterizer)
+        }
     }
 }
 
