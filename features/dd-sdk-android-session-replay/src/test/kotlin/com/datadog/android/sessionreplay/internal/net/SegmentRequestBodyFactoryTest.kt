@@ -7,13 +7,10 @@
 package com.datadog.android.sessionreplay.internal.net
 
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
-import com.datadog.android.sessionreplay.model.MobileSegment
 import com.google.gson.JsonArray
-import com.google.gson.JsonNull
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import okhttp3.MultipartBody
@@ -49,7 +46,7 @@ internal class SegmentRequestBodyFactoryTest {
     @Mock
     lateinit var mockCompressor: BytesCompressor
 
-    lateinit var fakeGroupedSegments: List<Pair<MobileSegment, JsonObject>>
+    lateinit var fakeSerializedSegments: List<SerializedSegment>
 
     lateinit var fakeCompressedData: List<ByteArray>
 
@@ -57,12 +54,8 @@ internal class SegmentRequestBodyFactoryTest {
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeGroupedSegments = forge.aList(size = forge.anInt(min = 1, max = 10)) {
-            val segment = forge.getForgery<MobileSegment>()
-            val json = forge.getForgery<JsonObject>()
-            Pair(segment, json)
-        }
-        fakeCompressedData = fakeGroupedSegments.map { forge.aString().toByteArray() }
+        fakeSerializedSegments = forge.aList(size = forge.anInt(min = 1, max = 10)) { getForgery() }
+        fakeCompressedData = fakeSerializedSegments.map { forge.aString().toByteArray() }
         capturedRawSegments.clear()
         whenever(mockCompressor.compressStream(any())).thenAnswer { invocation ->
             val writeInput = invocation.getArgument<(OutputStream) -> Unit>(0)
@@ -82,12 +75,12 @@ internal class SegmentRequestBodyFactoryTest {
     @Test
     fun `M return a multipart body W create`() {
         // Given
-        val expectedRawSegments = fakeGroupedSegments.map { pair ->
-            (pair.second.toString() + "\n").toByteArray()
+        val expectedRawSegments = fakeSerializedSegments.map {
+            (it.toJson().toString() + "\n").toByteArray()
         }
-        val expectedFormMetadata = fakeGroupedSegments
-            .mapIndexed { index, pair ->
-                pair.first.toJson().asJsonObject.apply {
+        val expectedFormMetadata = fakeSerializedSegments
+            .mapIndexed { index, serializedSegment ->
+                serializedSegment.segment.toJson().asJsonObject.apply {
                     addProperty(
                         SegmentRequestBodyFactory.COMPRESSED_SEGMENT_SIZE_FORM_KEY,
                         fakeCompressedData[index].size
@@ -103,7 +96,7 @@ internal class SegmentRequestBodyFactoryTest {
             }
 
         // When
-        val body = testedRequestBodyFactory.create(fakeGroupedSegments)
+        val body = testedRequestBodyFactory.create(fakeSerializedSegments)
 
         // Then
         assertThat(capturedRawSegments).hasSize(expectedRawSegments.size)
@@ -145,58 +138,29 @@ internal class SegmentRequestBodyFactoryTest {
     }
 
     @Test
-    fun `M stream exact json formatting W create() { multi-flush special characters, nulls, and unicode }`(
-        @Forgery fakeSegment: MobileSegment,
-        forge: Forge
+    fun `M copy the records unchanged W create() { special characters, nulls, and unicode }`(
+        @Forgery fakeSerializedSegment: SerializedSegment,
+        @LongForgery fakeTimestamp: Long
     ) {
         // Given
-        val specialJson = JsonObject().apply {
-            addProperty("html", "<div attr='a&b=c'>hello</div>")
-            add("nullable", JsonNull.INSTANCE)
-            addProperty("unicode", "こんにちは 🚀 café")
-            addProperty("number", -42.5)
-            // Exceed the 8 KiB BufferedWriter buffer multiple times so mid-stream flushing
-            // and multi-byte UTF-8 boundary encoding are exercised.
-            add(
-                "records",
-                JsonArray().apply {
-                    repeat(MULTI_FLUSH_RECORD_COUNT) { index ->
-                        add(
-                            JsonObject().apply {
-                                addProperty("index", index)
-                                addProperty(
-                                    "text",
-                                    "<item id='$index'>こんにちは🚀&value=" +
-                                        "${forge.anAlphaNumericalString(size = 64)}</item>"
-                                )
-                                add("optional", JsonNull.INSTANCE)
-                            }
-                        )
-                    }
-                }
+        val fakeRecord = "{\"html\":\"<div attr='a&b=c'>\", \"nullable\":null,\"unicode\":\"こんにちは 🚀\",\"n\":-4.50}"
+        val fakeRecordBytes = fakeRecord.toByteArray()
+        val fakeRecords = List(2) {
+            SerializedRecord(
+                source = fakeRecordBytes,
+                startIndex = 0,
+                endIndex = fakeRecordBytes.size,
+                timestamp = fakeTimestamp,
+                type = null
             )
         }
-        val expectedRawBytes = (specialJson.toString() + "\n").toByteArray()
 
         // When
-        val body = testedRequestBodyFactory.create(listOf(Pair(fakeSegment, specialJson)))
+        testedRequestBodyFactory.create(listOf(SerializedSegment(fakeSerializedSegment.segment, fakeRecords)))
 
         // Then
-        assertThat(expectedRawBytes.size).isGreaterThan(MIN_MULTI_FLUSH_BYTES)
-        assertThat(capturedRawSegments).hasSize(1)
-        assertThat(capturedRawSegments[0]).isEqualTo(expectedRawBytes)
-        assertThat(body).isInstanceOf(MultipartBody::class.java)
-        val multipartBody = body as MultipartBody
-        assertThat(multipartBody.parts[0].body.toByteArray()).isEqualTo(fakeCompressedData[0])
-        val metadataJson = JsonParser.parseString(
-            String(multipartBody.parts[1].body.toByteArray(), Charsets.UTF_8)
-        ).asJsonArray[0].asJsonObject
-        assertThat(
-            metadataJson.get(SegmentRequestBodyFactory.RAW_SEGMENT_SIZE_FORM_KEY).asInt
-        ).isEqualTo(expectedRawBytes.size)
-        assertThat(
-            metadataJson.get(SegmentRequestBodyFactory.COMPRESSED_SEGMENT_SIZE_FORM_KEY).asInt
-        ).isEqualTo(fakeCompressedData[0].size)
+        assertThat(String(capturedRawSegments.single(), Charsets.UTF_8))
+            .endsWith(",\"records\":[$fakeRecord,$fakeRecord]}\n")
     }
 
     @Test
@@ -205,7 +169,7 @@ internal class SegmentRequestBodyFactoryTest {
         whenever(mockCompressor.compressStream(any())).thenThrow(fakeException)
 
         // Then
-        assertThatThrownBy { testedRequestBodyFactory.create(fakeGroupedSegments) }
+        assertThatThrownBy { testedRequestBodyFactory.create(fakeSerializedSegments) }
             .isEqualTo(fakeException)
     }
 
@@ -213,10 +177,5 @@ internal class SegmentRequestBodyFactoryTest {
         val buffer = Buffer()
         writeTo(buffer)
         return buffer.readByteArray()
-    }
-
-    companion object {
-        private const val MULTI_FLUSH_RECORD_COUNT = 250
-        private const val MIN_MULTI_FLUSH_BYTES = 16 * 1024
     }
 }

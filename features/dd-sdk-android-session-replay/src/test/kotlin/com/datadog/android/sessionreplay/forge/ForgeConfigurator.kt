@@ -45,6 +45,7 @@ internal class ForgeConfigurator : BaseConfigurator() {
         forge.addFactory(ShapeStyleForgeryFactory())
         forge.addFactory(ShapeBorderForgeryFactory())
         forge.addFactory(MobileSegmentForgeryFactory())
+        forge.addFactory(SerializedSegmentForgeryFactory())
         forge.addFactory(GlobalBoundsForgeryFactory())
         forge.addFactory(SystemInformationForgeryFactory())
         forge.addFactory(MappingContextForgeryFactory())

@@ -12,8 +12,6 @@ import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.exception.InvalidPayloadFormatException
-import com.datadog.android.sessionreplay.model.MobileSegment
-import com.google.gson.JsonObject
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -69,15 +67,11 @@ internal class SegmentRequestFactoryTest {
 
     private var fakeBatchMetadata: ByteArray? = null
 
-    lateinit var fakeDataGroup: List<Pair<MobileSegment, JsonObject>>
+    lateinit var fakeSerializedSegments: List<SerializedSegment>
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeDataGroup = forge.aList(size = forge.anInt(min = 1, max = 10)) {
-            val segment = forge.getForgery<MobileSegment>()
-            val json = forge.getForgery<JsonObject>()
-            Pair(segment, json)
-        }
+        fakeSerializedSegments = forge.aList(size = forge.anInt(min = 1, max = 10)) { getForgery() }
         fakeMediaType = forge.anElementFrom(
             listOf(
                 MultipartBody.FORM,
@@ -89,10 +83,10 @@ internal class SegmentRequestFactoryTest {
         whenever(mockRequestBody.contentType()).thenReturn(fakeMediaType)
         fakeCompressedSegment = forge.aString().toByteArray()
         fakeBatchMetadata = forge.aNullable { forge.aString().toByteArray() }
-        whenever(mockSegmentRequestBodyFactory.create(fakeDataGroup))
+        whenever(mockSegmentRequestBodyFactory.create(fakeSerializedSegments))
             .thenReturn(mockRequestBody)
         whenever(mockBatchesToSegmentsMapper.map(fakeDatadogContext, fakeBatchData.map { it.data }))
-            .thenReturn(fakeDataGroup)
+            .thenReturn(fakeSerializedSegments)
         testedRequestFactory = SegmentRequestFactory(
             customEndpointUrl = null,
             mockBatchesToSegmentsMapper,
