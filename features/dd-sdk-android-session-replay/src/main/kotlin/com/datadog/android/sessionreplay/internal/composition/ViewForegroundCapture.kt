@@ -58,7 +58,7 @@ internal class ViewForegroundCapture(
             null
         }
         val provider = if (view.clipToOutline) view.outlineProvider else null
-        val outline = provider?.let { readOutline(view, it) ?: return placeholder(context, identity, bounds) }
+        val outline = provider?.let { readOutline(view, it) ?: return null }
         return if (solidColor != null) {
             captureSolid(view, context, identity, bounds, solidColor, outline)
         } else {
