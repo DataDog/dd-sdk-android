@@ -19,8 +19,11 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.never
 import org.mockito.kotlin.reset
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.quality.Strictness
@@ -139,5 +142,35 @@ internal class ResourceItemCreationHandlerTest {
 
         // Then
         verifyNoInteractions(mockDataQueueHandler)
+    }
+
+    @Test
+    fun `M bound recent history W queueItem() { distinct resources without consumer progress }`() {
+        // Given
+        val fakeBytes = byteArrayOf(1)
+        val fakeCount = ResourceItemCreationHandler.MAX_RECENT_RESOURCES * 10
+
+        // When
+        repeat(fakeCount) { testedHandler.queueItem("$fakeResourceId-$it", fakeBytes) }
+
+        // Then
+        assertThat(testedHandler.resourceIdsSeen).hasSize(ResourceItemCreationHandler.MAX_RECENT_RESOURCES)
+        verify(mockDataQueueHandler, times(fakeCount)).addResourceItem(any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun `M allow evicted resources W queueItem() { repeated fixed order larger than history }`() {
+        // Given
+        val fakeBytes = byteArrayOf(1)
+        val fakeCount = ResourceItemCreationHandler.MAX_RECENT_RESOURCES + 1
+
+        // When
+        repeat(3) { _ ->
+            repeat(fakeCount) { testedHandler.queueItem("$fakeResourceId-$it", fakeBytes) }
+        }
+
+        // Then
+        assertThat(testedHandler.resourceIdsSeen).hasSize(ResourceItemCreationHandler.MAX_RECENT_RESOURCES)
+        verify(mockDataQueueHandler, times(3 * fakeCount)).addResourceItem(any(), any(), anyOrNull())
     }
 }

@@ -8,32 +8,33 @@ package com.datadog.android.sessionreplay.internal.recorder.resources
 
 import androidx.annotation.VisibleForTesting
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
-import java.util.Collections
 
 /**
- * [eagerDrain] should be `true` only for a caller whose own trigger for
- * [DataQueueHandler.tryToConsumeItems] isn't tied to the device's actual draw cadence - the
- * composition pipeline only drains this queue as a side effect of a full capture generation
- * completing, which (unlike the legacy pipeline's per-`View.onDraw()` drain) can legitimately sit
- * idle for longer than this queue's own expiry window, e.g. on a screen that renders once and then
- * sits still - so this item would otherwise expire, unconsumed, before the next generation ever
- * completes. Legacy leaves this `false`: its own drain cadence already makes the same race
- * negligible, and eagerly draining there would just add redundant executor churn to an
- * already-frequent call.
+ * Suppresses repeat queueing within a bounded recent history. [eagerDrain] requests a drain after
+ * registration for asynchronous consumers whose normal drain trigger can sit idle. Composition
+ * registers resources inline on its image worker and does not need this trigger.
  */
 internal class ResourceItemCreationHandler(
     private val recordedDataQueueHandler: DataQueueHandler,
     private val eagerDrain: Boolean = false
 ) {
-    // resource IDs previously sent in this session -
-    // optimization to avoid sending the same resource multiple times
-    // atm this set is unbounded but expected to use relatively little space (~80kb per 1k items)
-    @VisibleForTesting internal val resourceIdsSeen: MutableSet<String> =
-        Collections.synchronizedSet(HashSet<String>())
+    // This only avoids repeat queueing. ResourceDataStoreManager independently deduplicates uploads,
+    // including IDs evicted from this recent history.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Empty LinkedHashSet construction has no failing arguments.
+    @VisibleForTesting
+    internal val resourceIdsSeen: MutableSet<String> =
+        LinkedHashSet()
 
+    @Synchronized
     internal fun queueItem(resourceId: String, resourceData: ByteArray) {
-        if (!resourceIdsSeen.contains(resourceId)) {
-            resourceIdsSeen.add(resourceId)
+        if (resourceIdsSeen.add(resourceId)) {
+            if (resourceIdsSeen.size > MAX_RECENT_RESOURCES) {
+                val oldest = resourceIdsSeen.iterator()
+                @Suppress("UnsafeThirdPartyFunctionCall") // The locked set has more than the positive capacity.
+                oldest.next()
+                @Suppress("UnsafeThirdPartyFunctionCall") // A mutable set iterator, immediately after next().
+                oldest.remove()
+            }
 
             recordedDataQueueHandler.addResourceItem(
                 identifier = resourceId,
@@ -43,5 +44,9 @@ internal class ResourceItemCreationHandler(
                 recordedDataQueueHandler.tryToConsumeItems()
             }
         }
+    }
+
+    internal companion object {
+        internal const val MAX_RECENT_RESOURCES = 1024
     }
 }
