@@ -14,9 +14,13 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKind
+import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.utils.CancellationAwareCallback
@@ -39,6 +43,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -1211,6 +1217,123 @@ internal class PixelFallbackSnapshotProcessorTest {
         assertThat(placeholderCounts).containsExactly(9, 1, 0)
         assertThat(recaptureRequested).isFalse()
         verify(mockResourceResolver, times(17)).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [17, 202]) // More than two detector batches, and more than 200 cached unverifiable results.
+    fun `M reach later captures and stop recapturing W process { earlier batches are unverifiable }`(
+        fakeCaptureCount: Int,
+        @StringForgery fakeScope: String,
+        @StringForgery fakeResourceId: String,
+        @BoolForgery fakeOmitOnFailure: Boolean,
+        @Mock stubIdentityFactory: CompositionIdentityFactory
+    ) {
+        // Given
+        val fakeBounds = CapturedBounds(0, 0, 100, 100)
+        val captures = List(fakeCaptureCount) { index ->
+            val owner = CapturedIdentity(
+                RumViewIdentityScope(fakeScope),
+                CapturedIdentityKind.VIEW,
+                null,
+                listOf("window"),
+                "owner-$index",
+                index.toLong()
+            )
+            val image = owner.copy(
+                kind = CapturedIdentityKind.WIREFRAME,
+                wireframeKind = CapturedWireframeKind.IMAGE,
+                wireId = index + 1_000L
+            )
+            val placeholder = image.copy(wireframeKind = CapturedWireframeKind.PLACEHOLDER, wireId = index + 2_000L)
+            whenever(stubIdentityFactory.placeholderWireframe(owner)) doReturn placeholder
+            val fakeSidePx = if (index == fakeCaptureCount - 1) 100 else 20
+            val stubBitmap = mock<Bitmap> {
+                on { width } doReturn fakeSidePx
+                on { height } doReturn fakeSidePx
+                on { config } doReturn Bitmap.Config.ARGB_8888
+            }
+            PendingPixelCapture(
+                image,
+                owner,
+                stubBitmap,
+                failure = if (fakeOmitOnFailure) PixelFailure.OMIT else PixelFailure.PLACEHOLDER
+            )
+        }
+        captures.forEachIndexed { index, capture ->
+            whenever(mockSignatureGenerator.generateSignature(capture.bitmap)) doReturn index.toLong()
+        }
+        val fakeSnapshot = CapturedFullSnapshot(
+            timestamp = 0L,
+            scope = RumViewIdentityScope(fakeScope),
+            root = CapturedLayer(
+                captures.first().ownerIdentity.copy(kind = CapturedIdentityKind.SCREEN_ROOT, wireId = 3_000L),
+                CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
+                fakeBounds,
+                captures.map { CapturedChild.Layer(it.ownerIdentity) }
+            ),
+            layers = captures.map {
+                CapturedLayer(
+                    it.ownerIdentity,
+                    CapturedLayerKind.NATIVE_VIEW,
+                    fakeBounds,
+                    listOf(CapturedChild.Wireframe(it.wireframeIdentity))
+                )
+            },
+            wireframes = captures.map {
+                CapturedWireframe.Pixel(it.wireframeIdentity, fakeBounds, resource = PixelResource.Unresolved)
+            },
+            viewportSize = CapturedViewportSize(100L, 100L)
+        )
+        val callbacks = mutableListOf<Pair<Bitmap, (TextDetectionOutcome) -> Unit>>()
+        val detected = mutableListOf<Bitmap>()
+        val detector = textDetector { bitmap, onComplete ->
+            if (callbacks.size < 8) {
+                detected += bitmap
+                callbacks += bitmap to onComplete
+            } else {
+                onComplete(TextDetectionOutcome.Unavailable)
+            }
+        }
+        stubResolution(fakeResourceId)
+        var recaptureRequested = true
+        val testedProcessor = createProcessor(detector, RecaptureTrigger { recaptureRequested = true })
+
+        // When
+        val snapshots = mutableListOf<CapturedFullSnapshot>()
+        while (recaptureRequested && snapshots.size < 32) {
+            recaptureRequested = false
+            val results = mutableListOf<SnapshotProcessingResult>()
+            testedProcessor.process(
+                SnapshotProcessingRequest(
+                    generationContext(FAKE_DEADLINE_NS),
+                    fakeSnapshot,
+                    captures,
+                    stubIdentityFactory
+                ),
+                SnapshotProcessingCallback { results += it }
+            )
+            callbacks.toList().forEach { (bitmap, callback) ->
+                callback(
+                    if (bitmap === captures.last().bitmap) {
+                        TextDetectionOutcome.Detected(emptyList())
+                    } else {
+                        TextDetectionOutcome.Unverifiable()
+                    }
+                )
+            }
+            callbacks.clear()
+            snapshots += (results.single() as SnapshotProcessingResult.Completed).snapshot
+        }
+        fakeScheduler.scheduled.forEach { it.second() }
+
+        // Then
+        assertThat(detected.distinct()).containsExactlyElementsOf(captures.map { it.bitmap })
+        val pixel = snapshots.last().wireframes.filterIsInstance<CapturedWireframe.Pixel>().single()
+        assertThat(pixel.resource).isEqualTo(PixelResource.Resolved(fakeResourceId, "image/webp"))
+        assertThat(snapshots.last().wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
+            .hasSize(if (fakeOmitOnFailure) 0 else fakeCaptureCount - 1)
+        assertThat(recaptureRequested).isFalse()
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(captures.last().bitmap), any())
     }
 
     @Test
