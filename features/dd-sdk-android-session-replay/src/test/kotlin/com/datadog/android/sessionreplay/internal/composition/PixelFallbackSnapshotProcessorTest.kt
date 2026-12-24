@@ -2525,11 +2525,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     private companion object {
         private fun textDetector(
             detect: (Bitmap, (TextDetectionOutcome) -> Unit) -> Unit
-        ): TextDetector = object : TextDetector {
-            override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
-                detect(bitmap, onComplete)
-            }
-        }
+        ): TextDetector = TextDetector(detect)
 
         const val FAKE_DEADLINE_NS = 1_000_000_000L
         const val FAKE_NOW_NS = 400_000_000L
