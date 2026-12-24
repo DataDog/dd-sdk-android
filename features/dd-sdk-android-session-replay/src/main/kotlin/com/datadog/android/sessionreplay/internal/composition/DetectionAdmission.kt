@@ -12,16 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Admits pixels to text detection once a capture has had them before, so that content which changes
- * with every capture, such as an animation or a scroll, never reaches the detector, while content that
- * stays does. Only the signature of the pixels is kept, never the pixels. The cache holds at least
- * [minSize] signatures, growing to fit the current snapshot's candidate count and shrinking for smaller
- * snapshots. A snapshot therefore cannot evict its own signatures before the next capture sees them.
- *
- * Pixels that are not admitted wait for a later capture, and a screen that does not change would not
- * give them one. So when no snapshot has started for [SETTLE_DELAY_NS] after pixels were turned away,
- * a recapture is requested through [recaptureTrigger]. While snapshots keep coming no recapture is
- * requested, as they are the later captures.
+ * Detects pixels only after seeing them in an earlier snapshot, retaining enough history to avoid self-eviction.
+ * A quiet-screen retry lets static content reach that second snapshot.
  */
 internal class DetectionAdmission(
     private val scheduler: CaptureTaskScheduler,
@@ -29,14 +21,18 @@ internal class DetectionAdmission(
     private val minSize: Int = DEFAULT_MIN_SIZE
 ) {
 
+    private var snapshotMarker = Any()
+
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val sightings = LruCache<Long, Boolean>(minSize)
+    private val sightings = object : LruCache<Long, Any>(minSize) {
+        override fun create(key: Long): Any = snapshotMarker
+    }
     private val snapshotsStarted = AtomicLong(0)
     private val recaptureArmed = AtomicBoolean(false)
 
-    /** A snapshot starts to be processed: the screen is not quiet. */
     fun snapshotStarted(captureCount: Int) {
         snapshotsStarted.incrementAndGet()
+        snapshotMarker = Any()
         val capacity = maxOf(minSize, captureCount)
         if (sightings.maxSize() != capacity) {
             @Suppress("UnsafeThirdPartyFunctionCall") // The constructor already requires minSize > 0.
@@ -44,16 +40,16 @@ internal class DetectionAdmission(
         }
     }
 
-    /** Records a capture of the pixels with [signature], and tells whether an earlier capture had them. */
     fun admits(signature: Long): Boolean {
-        @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
-        val seenBefore = sightings.put(signature, true) != null
-        if (!seenBefore && recaptureArmed.compareAndSet(false, true)) awaitQuiet(snapshotsStarted.get())
+        @Suppress("UnsafeThirdPartyFunctionCall") // Cache misses create a marker; the key is never null.
+        val firstSnapshot = sightings.get(signature)
+        val seenBefore = firstSnapshot != null && firstSnapshot !== snapshotMarker
+        if (!seenBefore && !recaptureArmed.get() && recaptureArmed.compareAndSet(false, true)) {
+            awaitQuiet(snapshotsStarted.get())
+        }
         return seenBefore
     }
 
-    // Looks again after each delay in which a snapshot started, so that content that keeps changing never asks
-    // for a capture of its own.
     private fun awaitQuiet(snapshotsAtArming: Long) {
         scheduler.schedule(SETTLE_DELAY_NS) {
             val snapshots = snapshotsStarted.get()
@@ -67,10 +63,8 @@ internal class DetectionAdmission(
     }
 
     internal companion object {
-        // Retain a small screen's recent history without retaining a larger screen's capacity.
         internal const val DEFAULT_MIN_SIZE = 500
 
-        // Long enough for a screen that is still changing to start another snapshot, short enough to be unnoticed.
         internal val SETTLE_DELAY_NS = TimeUnit.MILLISECONDS.toNanos(300)
     }
 }

@@ -40,13 +40,9 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 
 /**
- * Copies masked text and native styling on the UI thread for wireframe construction on the worker.
- * Non-solid backgrounds and compound drawables contribute privacy-gated raster captures during
- * this same copy. A drawable can paint text of its own, so with [canMaskText], that is with a text
- * detector, those rasters go through text detection; without one they are uploaded as images, as the
- * legacy recorder does. A raster at a size that [canDetectSize] refuses is not drawn, and gets the
- * placeholder that its failed detection would. Relative alignment follows the rendered paragraph
- * direction for text alignment and the layout direction for view alignment.
+ * Copies text and styling on the UI thread for worker-side construction.
+ * Drawable rasters use detection when available; otherwise they follow legacy image behavior.
+ * Detector-refused rasters are skipped before drawing.
  */
 internal open class CapturedTextViewMapper<T : TextView>(
     private val viewBoundsResolver: ViewBoundsResolver = DefaultViewBoundsResolver,
@@ -358,11 +354,9 @@ internal open class CapturedTextViewMapper<T : TextView>(
         return heuristic.isRtl(text, 0, text.length)
     }
 
-    // A raster goes through detection only with a detector, which can refuse its size before it is drawn.
     private fun isRefusedByDetection(widthPx: Int, heightPx: Int): Boolean =
         canMaskText && !PixelCaptureEligibility.canDetectRaster(widthPx, heightPx, canDetectSize)
 
-    // The placeholder that the snapshot processor gives a capture whose detection failed.
     private fun undetectablePlaceholder(
         mappingContext: CapturedMappingContext,
         owner: CapturedIdentity,

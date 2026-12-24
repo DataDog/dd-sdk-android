@@ -48,12 +48,14 @@ internal class DetectionAdmissionTest {
     fun `set up`() {
         whenever(mockScheduler.schedule(any(), any())) doReturn CancellableCaptureWork.NONE
         testedAdmission = DetectionAdmission(mockScheduler, mockRecaptureTrigger, FAKE_MAX_SIZE)
+        testedAdmission.snapshotStarted(FAKE_MAX_SIZE)
     }
 
     @Test
-    fun `M admit the pixels W admits() { second capture of the same pixels }`(@LongForgery fakeSignature: Long) {
+    fun `M admit the pixels W admits() { an earlier snapshot had the same pixels }`(@LongForgery fakeSignature: Long) {
         // Given
         testedAdmission.admits(fakeSignature)
+        testedAdmission.snapshotStarted(FAKE_MAX_SIZE)
 
         // When
         val admitted = testedAdmission.admits(fakeSignature)
@@ -84,6 +86,7 @@ internal class DetectionAdmissionTest {
         testedAdmission.admits(fakeSignature)
         testedAdmission.admits(fakeSignature + 1)
         testedAdmission.admits(fakeSignature + 2)
+        testedAdmission.snapshotStarted(FAKE_MAX_SIZE)
 
         // When
         val admitted = testedAdmission.admits(fakeSignature)
@@ -139,6 +142,9 @@ internal class DetectionAdmissionTest {
     fun `M not check W admits() { the pixels were admitted }`(@LongForgery fakeSignature: Long) {
         // Given
         testedAdmission.admits(fakeSignature)
+        testedAdmission.snapshotStarted(FAKE_MAX_SIZE)
+
+        // When
         testedAdmission.admits(fakeSignature)
 
         // Then
@@ -229,6 +235,36 @@ internal class DetectionAdmissionTest {
 
         // Then
         scheduledTasks(2)
+    }
+
+    @Test
+    fun `M defer changing duplicate pixels W snapshotStarted + admits { no earlier snapshot matches }`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // When
+        val admitted = (0 until 3).flatMap { round ->
+            testedAdmission.snapshotStarted(2)
+            List(2) { testedAdmission.admits(fakeSignature + round) }
+        }
+
+        // Then
+        assertThat(admitted).containsOnly(false)
+        scheduledTasks(1)
+    }
+
+    @Test
+    fun `M admit every duplicate W admits { an earlier snapshot had the same pixels }`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        testedAdmission.admits(fakeSignature)
+        testedAdmission.snapshotStarted(2)
+
+        // When
+        val admitted = List(2) { testedAdmission.admits(fakeSignature) }
+
+        // Then
+        assertThat(admitted).containsOnly(true)
     }
 
     private fun scheduledTasks(count: Int): List<() -> Unit> {
