@@ -6,7 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.processor
 
-import androidx.annotation.MainThread
+import androidx.annotation.AnyThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
@@ -18,7 +18,7 @@ internal class RumContextDataHandler(
     private val internalLogger: InternalLogger
 ) {
 
-    @MainThread
+    @AnyThread
     internal fun createRumContextData(): RecordedQueuedItemContext? {
         val timestamp = timeProvider.getDeviceTimestampMillis()
 

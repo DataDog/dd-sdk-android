@@ -41,6 +41,7 @@ import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImag
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageTypeResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceDrawableKeyGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceItemCreationHandler
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourcesLRUCache
 import com.datadog.android.sessionreplay.internal.recorder.resources.WebPImageCompression
@@ -181,6 +182,7 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
             keyGenerator = ResourceDrawableKeyGenerator()
         )
 
+        val imageResourceQueue = recordedDataQueueHandler
         this.resourceResolver = ResourceResolver(
             applicationContext = appContext,
             recordedDataQueueHandler = recordedDataQueueHandler,
@@ -189,7 +191,14 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
             drawableUtils = DrawableUtils(internalLogger, bitmapCachesManager),
             logger = internalLogger,
             md5HashGenerator = MD5HashGenerator(internalLogger),
-            webPImageCompression = WebPImageCompression(internalLogger)
+            webPImageCompression = WebPImageCompression(internalLogger),
+            resourceItemCreationHandler = ResourceItemCreationHandler(
+                recordedDataQueueHandler = imageResourceQueue,
+                registerResource = { identifier, data ->
+                    @Suppress("ThreadSafety") // Invoked by the serial image worker.
+                    imageResourceQueue.addResourceItemFromImageWorker(identifier, data)
+                }
+            )
         )
 
         this.adaptiveCaptureSchedulingEnabled = adaptiveCaptureSchedulingEnabled

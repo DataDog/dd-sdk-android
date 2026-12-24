@@ -173,4 +173,22 @@ internal class ResourceItemCreationHandlerTest {
         assertThat(testedHandler.resourceIdsSeen).hasSize(ResourceItemCreationHandler.MAX_RECENT_RESOURCES)
         verify(mockDataQueueHandler, times(3 * fakeCount)).addResourceItem(any(), any(), anyOrNull())
     }
+
+    @Test
+    fun `M use worker registration W queueItem()`() {
+        // Given
+        val fakeBytes = byteArrayOf(1)
+        val fakeRegistrations = mutableListOf<Pair<String, ByteArray>>()
+        testedHandler = ResourceItemCreationHandler(
+            mockDataQueueHandler,
+            registerResource = { identifier, bytes -> fakeRegistrations += identifier to bytes }
+        )
+
+        // When
+        testedHandler.queueItem(fakeResourceId, fakeBytes)
+
+        // Then
+        assertThat(fakeRegistrations).containsExactly(fakeResourceId to fakeBytes)
+        verifyNoInteractions(mockDataQueueHandler)
+    }
 }

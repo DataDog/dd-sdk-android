@@ -11,12 +11,15 @@ import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 
 /**
  * Suppresses repeat queueing within a bounded recent history. [eagerDrain] requests a drain after
- * registration for asynchronous consumers whose normal drain trigger can sit idle. Composition
- * registers resources inline on its image worker and does not need this trigger.
+ * registration for asynchronous consumers whose normal drain trigger can sit idle. Encoder callers
+ * provide [registerResource] to hand off bytes on their worker without another resource queue.
  */
 internal class ResourceItemCreationHandler(
     private val recordedDataQueueHandler: DataQueueHandler,
-    private val eagerDrain: Boolean = false
+    private val eagerDrain: Boolean = false,
+    private val registerResource: (String, ByteArray) -> Unit = { identifier, resourceData ->
+        recordedDataQueueHandler.addResourceItem(identifier, resourceData)
+    }
 ) {
     // This only avoids repeat queueing. ResourceDataStoreManager independently deduplicates uploads,
     // including IDs evicted from this recent history.
@@ -36,10 +39,7 @@ internal class ResourceItemCreationHandler(
                 oldest.remove()
             }
 
-            recordedDataQueueHandler.addResourceItem(
-                identifier = resourceId,
-                resourceData = resourceData
-            )
+            registerResource(resourceId, resourceData)
             if (eagerDrain) {
                 recordedDataQueueHandler.tryToConsumeItems()
             }

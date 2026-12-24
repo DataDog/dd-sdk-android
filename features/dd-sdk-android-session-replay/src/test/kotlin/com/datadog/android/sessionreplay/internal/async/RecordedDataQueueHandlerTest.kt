@@ -40,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
@@ -57,6 +58,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -147,6 +149,131 @@ internal class RecordedDataQueueHandlerTest {
             telemetrySampleRate = 1f,
             sampler = mockRateBasedSampler
         )
+    }
+
+    @Test
+    fun `M register without a downstream queue W addResourceItemFromImageWorker()`() {
+        // Given
+        val fakeBytes = byteArrayOf(1)
+
+        // When
+        repeat(1024) { testedHandler.addResourceItemFromImageWorker("$fakeIdentifier-$it", fakeBytes) }
+
+        // Then
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verify(mockProcessor, times(1024)).processResources(any())
+        verifyNoInteractions(spyExecutorService)
+    }
+
+    @Test
+    fun `M close resource admission W clearAndStopProcessingQueue() + addResourceItem()`() {
+        // When
+        testedHandler.clearAndStopProcessingQueue()
+        val item = testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
+
+        // Then
+        assertThat(item).isNull()
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M reject a racing resource W addResourceItem() + clearAndStopProcessingQueue()`() {
+        // Given
+        val fakeStarted = CountDownLatch(1)
+        val fakeContinue = CountDownLatch(1)
+        whenever(mockRumContextDataHandler.createRumContextData()).thenAnswer {
+            fakeStarted.countDown()
+            check(fakeContinue.await(5, TimeUnit.SECONDS))
+            fakeRecordedQueuedItemContext
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            // When
+            val result = executor.submit<ResourceRecordedDataQueueItem?> {
+                testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
+            }
+            assertThat(fakeStarted.await(5, TimeUnit.SECONDS)).isTrue()
+            testedHandler.clearAndStopProcessingQueue()
+            fakeContinue.countDown()
+
+            // Then
+            assertThat(result.get(5, TimeUnit.SECONDS)).isNull()
+            assertThat(fakeRecordedDataQueue).isEmpty()
+            verifyNoInteractions(mockProcessor)
+        } finally {
+            fakeContinue.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M retain no encoded backlog W addResourceItemFromImageWorker() { fixed order N plus one }`(
+        @Mock mockBlockedSnapshot: SnapshotRecordedDataQueueItem
+    ) {
+        // Given
+        fakeRecordedDataQueue.offer(mockBlockedSnapshot)
+        val fakeBytes = byteArrayOf(1)
+
+        // When
+        repeat(3) { _ ->
+            repeat(1025) { testedHandler.addResourceItemFromImageWorker("$fakeIdentifier-$it", fakeBytes) }
+        }
+
+        // Then
+        assertThat(fakeRecordedDataQueue).containsExactly(mockBlockedSnapshot)
+        verify(mockProcessor, times(3075)).processResources(any())
+        verify(mockProcessor, never()).processScreenSnapshots(any())
+        verifyNoInteractions(spyExecutorService)
+    }
+
+    @Test
+    fun `M keep custom resource submission asynchronous W addResourceItem()`() {
+        // When
+        val item = testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
+
+        // Then
+        assertThat(fakeRecordedDataQueue).containsExactly(item)
+        verifyNoInteractions(mockProcessor, spyExecutorService)
+    }
+
+    @Test
+    fun `M keep admission responsive W addResourceItemFromImageWorker() { processing stalls }`() {
+        // Given
+        val fakeStarted = CountDownLatch(1)
+        val fakeContinue = CountDownLatch(1)
+        doAnswer {
+            fakeStarted.countDown()
+            check(fakeContinue.await(10, TimeUnit.SECONDS))
+            null
+        }.whenever(mockProcessor).processResources(any())
+        val executor = Executors.newFixedThreadPool(2)
+        val fakeBytes = byteArrayOf(1)
+        try {
+            val image = executor.submit<ResourceRecordedDataQueueItem?> {
+                testedHandler.addResourceItemFromImageWorker(fakeIdentifier.toString(), fakeBytes)
+            }
+            assertThat(fakeStarted.await(5, TimeUnit.SECONDS)).isTrue()
+
+            // When
+            val custom = executor.submit<ResourceRecordedDataQueueItem?> {
+                testedHandler.addResourceItem("custom-$fakeIdentifier", fakeBytes)
+            }.get(5, TimeUnit.SECONDS)
+            testedHandler.clearAndStopProcessingQueue()
+            val late = testedHandler.addResourceItemFromImageWorker("late-$fakeIdentifier", fakeBytes)
+            fakeContinue.countDown()
+
+            // Then
+            assertThat(custom).isNotNull()
+            assertThat(late).isNull()
+            assertThat(image.get(5, TimeUnit.SECONDS)).isNotNull()
+            assertThat(fakeRecordedDataQueue).isEmpty()
+            verify(mockProcessor).processResources(resourceEventItemCaptor.capture())
+            assertThat(resourceEventItemCaptor.firstValue.identifier).isEqualTo(fakeIdentifier.toString())
+        } finally {
+            fakeContinue.countDown()
+            executor.shutdownNow()
+        }
     }
 
     @ParameterizedTest

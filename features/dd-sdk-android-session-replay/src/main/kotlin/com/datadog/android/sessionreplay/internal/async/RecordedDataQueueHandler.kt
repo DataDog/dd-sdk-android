@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.async
 
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
@@ -36,33 +37,25 @@ internal class RecordedDataQueueHandler(
     telemetrySampleRate: Float = TELEMETRY_SAMPLE_RATE_PERCENT,
     private val sampler: RateBasedSampler<Unit> = RateBasedSampler(telemetrySampleRate)
 ) : DataQueueHandler {
+    private val resourceAdmissionLock = Any()
+    private var isStopped = false
 
     @Synchronized
     override fun clearAndStopProcessingQueue() {
-        recordedDataQueue.clear()
+        synchronized(resourceAdmissionLock) {
+            isStopped = true
+            recordedDataQueue.clear()
+        }
         executorService.shutdown()
     }
 
-    @MainThread
+    @AnyThread
     override fun addResourceItem(
         identifier: String,
         resourceData: ByteArray,
         mimeType: String?
     ): ResourceRecordedDataQueueItem? {
-        val rumContextData = rumContextDataHandler.createRumContextData()
-            ?: return null
-
-        val item = ResourceRecordedDataQueueItem(
-            recordedQueuedItemContext = rumContextData,
-            identifier = identifier,
-            resourceData = resourceData,
-            creationTimestampInNs = timeProvider.getDeviceElapsedTimeNanos(),
-            mimeType = mimeType
-        )
-
-        insertIntoRecordedDataQueue(item)
-
-        return item
+        return registerResourceItem(identifier, resourceData, mimeType, processSynchronously = false)
     }
 
     @MainThread
@@ -115,6 +108,46 @@ internal class RecordedDataQueueHandler(
         executorService.executeSafe("Recorded Data queue processing", internalLogger) {
             triggerProcessingLoop()
         }
+    }
+
+    @WorkerThread
+    internal fun addResourceItemFromImageWorker(
+        identifier: String,
+        resourceData: ByteArray
+    ): ResourceRecordedDataQueueItem? =
+        registerResourceItem(identifier, resourceData, mimeType = null, processSynchronously = true)
+
+    private fun registerResourceItem(
+        identifier: String,
+        resourceData: ByteArray,
+        mimeType: String?,
+        processSynchronously: Boolean
+    ): ResourceRecordedDataQueueItem? {
+        val rumContextData = rumContextDataHandler.createRumContextData()
+            ?: return null
+
+        val item = ResourceRecordedDataQueueItem(
+            recordedQueuedItemContext = rumContextData,
+            identifier = identifier,
+            resourceData = resourceData,
+            creationTimestampInNs = timeProvider.getDeviceElapsedTimeNanos(),
+            mimeType = mimeType
+        )
+
+        val isAdmitted = synchronized(resourceAdmissionLock) {
+            if (isStopped) {
+                false
+            } else {
+                if (!processSynchronously) insertIntoRecordedDataQueue(item)
+                true
+            }
+        }
+        if (isAdmitted && processSynchronously) {
+            // An admitted image can finish during stop; never hold up main-thread custom submissions.
+            @Suppress("ThreadSafety") // Enabled only by addResourceItemFromImageWorker().
+            processResourceEvent(item)
+        }
+        return item.takeIf { isAdmitted }
     }
 
     /**

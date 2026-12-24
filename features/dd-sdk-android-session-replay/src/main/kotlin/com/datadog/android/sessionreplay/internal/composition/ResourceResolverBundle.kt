@@ -30,17 +30,16 @@ import com.datadog.android.sessionreplay.internal.utils.PathUtils
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/** A [ResourceResolver] and the queue that persists the image resources it registers. */
+/** A [ResourceResolver] and its resource-registration handler. */
 internal class ResourceResolverBundle(
     val resourceResolver: ResourceResolver,
     val dataQueueHandler: RecordedDataQueueHandler
 )
 
 /**
- * Builds a [ResourceResolver] wired to its own resource-registration queue, which hashes, encodes
- * and deduplicates images before writing them. Ported from the legacy `SessionReplayRecorder`,
- * which builds the same objects for its own pipeline, except that registered resources drain
- * eagerly: see [ResourceItemCreationHandler] for why.
+ * Registers encoded resources on the serial image worker before reporting their IDs. The bitmap
+ * reservation remains held through registration, so a slower registration cannot accumulate a
+ * separate queue of encoded images. Legacy snapshots, touches and custom resources keep their event queue.
  */
 @Suppress("LongParameterList")
 internal fun buildResourceResolver(
@@ -92,7 +91,10 @@ internal fun buildResourceResolver(
         webPImageCompression = WebPImageCompression(internalLogger),
         resourceItemCreationHandler = ResourceItemCreationHandler(
             recordedDataQueueHandler = recordedDataQueueHandler,
-            eagerDrain = true
+            registerResource = { identifier, data ->
+                @Suppress("ThreadSafety") // Invoked by the serial image worker.
+                recordedDataQueueHandler.addResourceItemFromImageWorker(identifier, data)
+            }
         )
     )
 
