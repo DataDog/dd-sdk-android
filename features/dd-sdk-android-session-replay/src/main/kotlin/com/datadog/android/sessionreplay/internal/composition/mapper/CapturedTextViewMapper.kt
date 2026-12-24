@@ -536,7 +536,7 @@ internal class DefaultViewBackgroundRasterizer(
         } catch (e: Exception) {
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to rasterize view background for pixel-fallback capture" },
                 e,
                 onlyOnce = true
@@ -577,7 +577,7 @@ internal class DefaultCompoundDrawableRasterizer(
         } catch (e: Exception) {
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to rasterize compound drawable for pixel-fallback capture" },
                 e,
                 onlyOnce = true

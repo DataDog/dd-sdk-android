@@ -10,17 +10,22 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.CompoundButton
 import android.widget.ImageView
 import android.widget.TextView
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
@@ -31,6 +36,7 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.ViewRasteri
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -38,9 +44,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
+import org.mockito.MockedConstruction
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
@@ -322,32 +327,38 @@ internal class ViewPixelCaptureTest {
         assertThat(fakePending).isEmpty()
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M respect hidden and stronger child privacy W capture subtree`(fakeHidden: Boolean) {
+    @Test
+    fun `M leave the container to the fallback W capture() { descendant is hidden }`() {
         // Given
-        val stubParent: ViewGroup = mock()
-        val stubResources = resources()
-        whenever(stubParent.resources).thenReturn(stubResources)
         val stubChild = view()
-        whenever(stubParent.childCount).thenReturn(1)
-        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
-        if (fakeHidden) {
-            whenever(stubChild.getTag(R.id.datadog_hidden)).thenReturn(true)
-        } else {
-            whenever(stubChild.getTag(R.id.datadog_image_privacy)).thenReturn(ImagePrivacy.MASK_ALL.name)
-        }
+        whenever(stubChild.getTag(R.id.datadog_hidden)).thenReturn(true)
+        val stubParent = container(stubChild)
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any())).thenReturn(mockBitmap)
 
         // When
-        val result = testedMapper.captureTransformed(
-            stubParent,
-            fakeContext,
-            fakeTransform,
-            true
-        ) as CapturedViewMapperResult.Wireframes
+        val result = testedMapper.capture(stubParent, fakeContext)
 
         // Then
-        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(result).isNull()
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
+    }
+
+    @Test
+    fun `M leave the container to the fallback W capture() { descendant masks all images }`() {
+        // Given
+        val stubChild = view()
+        whenever(stubChild.getTag(R.id.datadog_image_privacy)).thenReturn(ImagePrivacy.MASK_ALL.name)
+        val stubParent = container(stubChild)
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any())).thenReturn(mockBitmap)
+
+        // When
+        val result = testedMapper.capture(stubParent, fakeContext)
+
+        // Then
+        assertThat(result).isNull()
         verifyNoInteractions(mockRasterizer)
         assertThat(fakePending).isEmpty()
     }
@@ -414,52 +425,88 @@ internal class ViewPixelCaptureTest {
     }
 
     @Test
-    fun `M rasterize only the view W captureTransformed() { parent does not clip, large views masked }`() {
+    fun `M leave a placeholder W captureTransformed() { large overlay images cannot be inspected }`() {
         // Given
         val stubView = viewInWindow()
-        val mockBitmap: Bitmap = mock()
-        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
         val fakeSmallTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(50, 175, 90, 90))
-        val fakeLargeContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
 
         // When
         val result = testedMapper.captureTransformed(
             stubView,
-            fakeLargeContext,
+            fakeMaskedContext,
             fakeSmallTransform,
-            false
+            clipToBounds = false
         ) as CapturedViewMapperResult.Wireframes
 
         // Then
-        val fakePixel = result.wireframes.single() as CapturedWireframe.Pixel
-        assertThat(fakePixel.bounds).isEqualTo(CapturedBounds(50, 175, 90, 90))
-        assertThat(fakePending.single().bitmap).isSameAs(mockBitmap)
-        val fakeRaster = argumentCaptor<ViewTransform>()
-        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(true))
-        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(50, 175, 90, 90))
+        assertThat(result.isTerminal).isTrue()
+        val placeholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(CapturedBounds(50, 175, 90, 90))
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test
-    fun `M retain overflow capture placement W capture without parent clipping`() {
+    fun `M raster one view size around the view W captureTransformed() { parent does not clip }`() {
         // Given
         val stubView = viewInWindow()
         val mockBitmap: Bitmap = mock()
         whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+        val fakeInnerTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(400, 300, 100, 50))
 
         // When
         val result = testedMapper.captureTransformed(
             stubView,
             fakeContext,
-            fakeTransform,
+            fakeInnerTransform,
             false
         ) as CapturedViewMapperResult.Wireframes
 
         // Then
-        assertThat(result.wireframes.single().bounds.width).isEqualTo(1000)
+        assertThat(result.wireframes.single().bounds).isEqualTo(CapturedBounds(300, 200, 300, 250))
         val fakeRaster = argumentCaptor<ViewTransform>()
         verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(false))
-        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(0, 0, 1000, 800))
+        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(300, 200, 300, 250))
+        assertThat(fakePending.single().placeholderBounds).isEqualTo(CapturedBounds(400, 300, 100, 50))
+    }
+
+    @Test
+    fun `M raster within the window W captureTransformed() { parent does not clip, view near the edge }`() {
+        // Given
+        val stubView = viewInWindow()
+        val mockBitmap: Bitmap = mock()
+        whenever(mockRasterizer.rasterize(any(), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        testedMapper.captureTransformed(stubView, fakeContext, fakeTransform, false)
+
+        // Then
+        val fakeRaster = argumentCaptor<ViewTransform>()
+        verify(mockRasterizer).rasterize(any(), fakeRaster.capture(), eq(false))
+        assertThat(fakeRaster.firstValue.pixelBounds).isEqualTo(GlobalBounds(0, 0, 450, 475))
         assertThat(fakePending.single().placeholderBounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
+    }
+
+    @Test
+    fun `M emit a placeholder without drawing W captureTransformed() { parent does not clip, view outside window }`() {
+        // Given
+        val stubView = viewInWindow()
+        val fakeOutsideTransform = ViewTransform(fakeTransform.matrix, GlobalBounds(-1000, 100, 100, 50))
+
+        // When
+        val result = testedMapper.captureTransformed(
+            stubView,
+            fakeContext,
+            fakeOutsideTransform,
+            false
+        ) as CapturedViewMapperResult.Wireframes
+
+        // Then
+        val fakePlaceholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(fakePlaceholder.bounds).isEqualTo(CapturedBounds(-1000, 100, 100, 50))
+        verifyNoInteractions(mockRasterizer)
+        assertThat(fakePending).isEmpty()
     }
 
     @Test
@@ -473,13 +520,14 @@ internal class ViewPixelCaptureTest {
         ) as CapturedViewMapperResult.Wireframes
 
         // Then
-        assertThat(result.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(result.isTerminal).isTrue()
+        val placeholder = result.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.bounds).isEqualTo(CapturedBounds(50, 175, 200, 100))
         assertThat(fakePending).isEmpty()
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M draw with copied matrix and local clips W rasterize`(fakeClipToBounds: Boolean) {
+    @Test
+    fun `M draw with copied matrix and local clips W rasterize`(@BoolForgery fakeClipToBounds: Boolean) {
         // Given
         val stubView = view()
         val fakeClip = Rect(10, 5, 90, 45)
@@ -504,6 +552,54 @@ internal class ViewPixelCaptureTest {
                     verifyDrawCalls(mockCanvas, mockMatrix, stubView, fakeClip, fakeClipToBounds)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `M clip to the rounded outline before drawing W rasterize { view clips to its outline }`(
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = true)
+        whenever(stubView.scrollX).thenReturn(7)
+        whenever(stubView.scrollY).thenReturn(9)
+
+        val rectangleArguments = mutableListOf<List<*>>()
+        mockConstruction(RectF::class.java) { _, construction ->
+            rectangleArguments.add(construction.arguments().toList())
+        }.use { rectangles ->
+            // When
+            rasterizeWith(stubView, fakeAtLeastN = true, fakeRadius) { canvas, paths, outlines ->
+                // Then
+                assertThat(rectangleArguments).containsExactly(listOf(Rect(10, 5, 90, 45)))
+                val mockPath = paths.constructed().single()
+                verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+                val mockRectangle = rectangles.constructed().single()
+                verify(mockPath).addRoundRect(mockRectangle, fakeRadius, fakeRadius, Path.Direction.CW)
+                inOrder(canvas, stubView) {
+                    verify(canvas).clipPath(mockPath)
+                    verify(canvas).translate(-7f, -9f)
+                    verify(stubView).draw(canvas)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `M draw without reading the outline W rasterize() { outline clipping is disabled }`(
+        @BoolForgery fakeAtLeastN: Boolean,
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubView = outlinedView(mockProvider, fakeClipsToOutline = false)
+
+        rasterizeWith(stubView, fakeAtLeastN, fakeRadius) { canvas, _, _ ->
+            // Then
+            verifyNoInteractions(mockProvider)
+            verify(canvas, never()).clipPath(any<Path>())
+            verify(stubView).draw(canvas)
         }
     }
 
@@ -728,12 +824,47 @@ internal class ViewPixelCaptureTest {
             verify(canvas).translate(-50f, -175f)
             verify(canvas).concat(matrix)
             if (clipToBounds) verify(canvas).clipRect(0, 0, 100, 50)
-            verify(canvas).translate(-7f, -9f)
             verify(canvas).clipRect(clip)
+            verify(canvas).translate(-7f, -9f)
             verify(view).draw(canvas)
         }
         if (!clipToBounds) verify(canvas, never()).clipRect(0, 0, 100, 50)
         verify(view, never()).alpha
+    }
+
+    private fun outlinedView(provider: ViewOutlineProvider, fakeClipsToOutline: Boolean): View {
+        val stubView = view()
+        whenever(stubView.clipToOutline).thenReturn(fakeClipsToOutline)
+        whenever(stubView.outlineProvider).thenReturn(provider)
+        return stubView
+    }
+
+    private fun rasterizeWith(
+        stubView: View,
+        fakeAtLeastN: Boolean,
+        fakeRadius: Float,
+        verifyDrawing: (Canvas, MockedConstruction<Path>, MockedConstruction<Outline>) -> Unit
+    ) {
+        val stubBuildSdkVersionProvider: BuildSdkVersionProvider = mock()
+        whenever(stubBuildSdkVersionProvider.isAtLeastN).thenReturn(fakeAtLeastN)
+        val testedRasterizer = DefaultViewRasterizer(mock(), stubBuildSdkVersionProvider)
+        mockStatic(Bitmap::class.java).use { fakeBitmaps ->
+            fakeBitmaps.`when`<Bitmap> { Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888) }.thenReturn(mock())
+            mockConstruction(Outline::class.java) { mockOutline, _ ->
+                whenever(mockOutline.getRect(any())).thenAnswer {
+                    it.getArgument<Rect>(0).set(10, 5, 90, 45)
+                    true
+                }
+                whenever(mockOutline.radius).thenReturn(fakeRadius)
+            }.use { fakeOutlines ->
+                mockConstruction(Path::class.java).use { fakePaths ->
+                    mockConstruction(Canvas::class.java).use { fakeCanvases ->
+                        assertThat(testedRasterizer.rasterize(stubView)).isNotNull()
+                        verifyDrawing(fakeCanvases.constructed().single(), fakePaths, fakeOutlines)
+                    }
+                }
+            }
+        }
     }
 
     private fun maskedContext(forge: Forge): CapturedMappingContext = fakeContext.copy(
@@ -748,6 +879,17 @@ internal class ViewPixelCaptureTest {
         whenever(stubView.width).thenReturn(100)
         whenever(stubView.height).thenReturn(50)
         return stubView
+    }
+
+    private fun container(stubChild: View): ViewGroup {
+        val stubParent: ViewGroup = mock()
+        val stubResources = resources()
+        whenever(stubParent.resources).thenReturn(stubResources)
+        whenever(stubParent.width).thenReturn(100)
+        whenever(stubParent.height).thenReturn(50)
+        whenever(stubParent.childCount).thenReturn(1)
+        whenever(stubParent.getChildAt(0)).thenReturn(stubChild)
+        return stubParent
     }
 
     private fun viewInWindow(): View {

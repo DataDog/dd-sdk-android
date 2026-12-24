@@ -20,6 +20,8 @@ import android.widget.ImageView
 import android.widget.ScrollView
 import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.sessionreplay.internal.composition.ViewOutlineClip
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
@@ -139,9 +141,10 @@ internal class CapturedPixelFallbackMapper(
 
     /**
      * Unlike a [ViewGroup], a plain [View] and an [ImageView] without a drawable report
-     * `willNotDraw() == false` even though they draw nothing without a visible background or
-     * foreground, so a transparent touch overlay, a spacer or an empty image slot would otherwise
-     * end as a placeholder hiding the content captured underneath it. A [View] subclass may draw in
+     * `willNotDraw() == false` even though they draw nothing without a visible background, so a
+     * transparent touch overlay, a spacer or an empty image slot would otherwise end as a placeholder
+     * hiding the content captured underneath it. Their foreground is captured on its own layer, not by
+     * this mapper. A [View] subclass may draw in
      * `onDraw()`, so only the exact class qualifies; an [ImageView] paints only its drawable, and
      * is matched by type, like [hasImageContent], since AppCompat inflates it as a subclass.
      */
@@ -149,7 +152,7 @@ internal class CapturedPixelFallbackMapper(
     private fun isEmptyLeaf(view: View): Boolean {
         val isPlainView = view.javaClass == View::class.java
         val isImageWithoutDrawable = view is ImageView && !hasImageContent(view)
-        return (isPlainView || isImageWithoutDrawable) && view.foreground == null && isInvisible(view.background)
+        return (isPlainView || isImageWithoutDrawable) && isInvisible(view.background)
     }
 
     private fun isInvisible(background: Drawable?): Boolean =
@@ -189,12 +192,17 @@ internal fun interface ViewRasterizer {
     @UiThread
     fun rasterize(view: View): Bitmap?
 
+    /**
+     * Draws [view] as it appears under [transform], within its own bounds when [clipToBounds]. An implementation
+     * that cannot draw under a transform returns null, and the view then ends as a placeholder.
+     */
     @UiThread
     fun rasterize(view: View, transform: ViewTransform, clipToBounds: Boolean): Bitmap? = null
 }
 
 internal class DefaultViewRasterizer(
-    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : ViewRasterizer {
     @UiThread
     override fun rasterize(view: View): Bitmap? = draw(view, null, false)
@@ -208,6 +216,10 @@ internal class DefaultViewRasterizer(
     private fun draw(view: View, transform: ViewTransform?, clipToBounds: Boolean): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
+            val outlineProvider = if (view.clipToOutline) view.outlineProvider else null
+            val outlineClip = outlineProvider?.let {
+                ViewOutlineClip.read(view, it, buildSdkVersionProvider)?.toPath() ?: return null
+            }
             val sourceWidth = transform?.pixelBounds?.width?.toInt() ?: view.width
             val sourceHeight = transform?.pixelBounds?.height?.toInt() ?: view.height
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
@@ -220,16 +232,17 @@ internal class DefaultViewRasterizer(
                 canvas.concat(Matrix().apply { setValues(transform.matrix) })
                 if (clipToBounds) canvas.clipRect(0, 0, view.width, view.height)
             }
-            // Match the scroll translation normally applied by the parent before View.draw.
-            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            outlineClip?.let { canvas.clipPath(it) }
             view.clipBounds?.let(canvas::clipRect)
+            // Scroll moves the content inside the view-local clips.
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.draw(canvas)
             bitmap
         } catch (e: Exception) {
             bitmap?.recycle()
             internalLogger.log(
                 InternalLogger.Level.WARN,
-                InternalLogger.Target.TELEMETRY,
+                InternalLogger.Target.MAINTAINER,
                 { "Failed to rasterize view for pixel-fallback capture" },
                 e,
                 onlyOnce = true

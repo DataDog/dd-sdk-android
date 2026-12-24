@@ -23,6 +23,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.R
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
 import com.datadog.android.sessionreplay.internal.composition.mapper.DefaultViewRasterizer
@@ -38,8 +39,8 @@ import java.util.IdentityHashMap
  *
  * A view's raster may contain readable text, so it only survives when [canMaskText]. Otherwise it
  * always ends as a placeholder, and is not drawn at all rather than drawn on the UI thread to be discarded.
- * Text-free rasters, such as decorations, are always drawn. A raster that needs detection at a size that
- * [canDetectSize] refuses is not drawn either, and ends as detection would leave it.
+ * A raster that needs detection at a size that [canDetectSize] refuses ends as detection would leave
+ * it, without drawing.
  */
 @Suppress("ReturnCount") // Privacy and size guards must exit before allocating or reading pixels.
 internal class ViewPixelCapture(
@@ -82,9 +83,9 @@ internal class ViewPixelCapture(
         val bounds = transform?.pixelBounds?.toTransformedReplayBounds(context.screenDensity)
             ?: context.bounds ?: CapturedBounds(0, 0, 0, 0)
         // A view its parent does not clip may draw outside its own bounds. Image privacy judges a view by its own
-        // bounds, so that overflow is rasterized, over the window, only when every image is let through.
+        // bounds, so that overflow is rasterized only when every image is let through.
         val rastersOverflow = !clipToBounds && context.imagePrivacy == ImagePrivacy.MASK_NONE
-        val raster = transform?.let { if (rastersOverflow) windowBounds(view) ?: it.pixelBounds else it.pixelBounds }
+        val raster = transform?.let { if (rastersOverflow) overflowBounds(view, it.pixelBounds) else it.pixelBounds }
         val result = if (transform != null && raster != null && !context.isCompositionHost) {
             val rasterBounds = raster.toTransformedReplayBounds(context.screenDensity)
             captureSubtree(
@@ -107,10 +108,9 @@ internal class ViewPixelCapture(
     /**
      * Foreground chrome has no native children of its own and follows background image privacy, so a
      * [decoration] that is a large image is dropped under `MASK_LARGE_ONLY`.
-     * Rendered on its own, like a background, it cannot contain the view's text, unless the view's own code draws
-     * into the raster ([paintsViewContent]): that code can paint its text, so without [canMaskText] it is dropped.
-     * A drawable can paint text of its own, so with [canMaskText] it goes through text detection, and without one
-     * it is uploaded as an image.
+     * A drawable can paint text, so [TextAndInputPrivacy.MASK_ALL] requires a detector for its raster.
+     * Custom view drawing can also paint images that the drawable checks cannot see. It is captured only
+     * with text detection and [ImagePrivacy.MASK_NONE].
      * A decoration that fails to resolve is omitted: a foreground is painted after all the view's children, so a
      * placeholder over it would hide them.
      */
@@ -125,7 +125,8 @@ internal class ViewPixelCapture(
         if (PixelCaptureEligibility.isBackgroundMasked(context.imagePrivacy, decoration, context.screenDensity)) {
             return null
         }
-        if (paintsViewContent && !canMaskText) return null
+        if (paintsViewContent && (!canMaskText || context.imagePrivacy != ImagePrivacy.MASK_NONE)) return null
+        if (!canMaskText && context.textAndInputPrivacy == TextAndInputPrivacy.MASK_ALL) return null
         val bounds = context.bounds ?: return null
         return captureBitmap(
             view,
@@ -157,8 +158,12 @@ internal class ViewPixelCapture(
         if (label != null) {
             return if (view is ViewGroup && !isMaskedContainerTerminal) null else placeholder(context, bounds, label)
         }
-        // A container's raster also draws its overlay, whose views cannot be read to check their privacy overrides.
-        if (view is ViewGroup && transform != null) return null
+        // View.draw also paints overlays. The public overlay API exposes neither drawable sizes nor child privacy.
+        if (transform != null &&
+            (view is ViewGroup || context.imagePrivacy == ImagePrivacy.MASK_LARGE_ONLY)
+        ) {
+            return null
+        }
         if (containsRestrictedContent(view, context, bounds)) return null
         // Never skips detection: the raster of an arbitrary view may contain readable text, so the
         // snapshot processor has to treat it as sensitive rather than resolve it as is.
@@ -285,6 +290,19 @@ internal class ViewPixelCapture(
             metrics.widthPixels.toLong() * metrics.heightPixels
         )
     }
+}
+
+// One view size on every side, within the window, so that the raster costs in proportion to the view rather
+// than to the window it may overflow into. Overflow beyond that margin is not drawn.
+@UiThread
+private fun overflowBounds(view: View, own: GlobalBounds): GlobalBounds {
+    val window = windowBounds(view) ?: return own
+    val margin = maxOf(own.width, own.height)
+    val left = maxOf(own.x - margin, window.x)
+    val top = maxOf(own.y - margin, window.y)
+    val right = minOf(own.x + own.width + margin, window.x + window.width)
+    val bottom = minOf(own.y + own.height + margin, window.y + window.height)
+    return GlobalBounds(left, top, right - left, bottom - top)
 }
 
 @UiThread

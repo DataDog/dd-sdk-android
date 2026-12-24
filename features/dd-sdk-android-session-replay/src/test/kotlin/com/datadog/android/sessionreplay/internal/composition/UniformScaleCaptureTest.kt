@@ -32,7 +32,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -47,12 +46,28 @@ internal class UniformScaleCaptureTest {
     private val stubRoot: ViewGroup = mock()
     private val stubText: TextView = mock()
 
-    @ParameterizedTest
-    @EnumSource(value = TextAndInputPrivacy::class, names = ["MASK_ALL", "MASK_SENSITIVE_INPUTS"])
-    fun `M preserve scaled semantic text under image masking W traverseWindow`(fakeTextPrivacy: TextAndInputPrivacy) {
+    @Test
+    fun `M keep the text W traverseWindow { text privacy is MASK_SENSITIVE_INPUTS }`() {
         // Given
         defaults()
-        whenever(stubText.getTag(R.id.datadog_text_and_input_privacy)).thenReturn(fakeTextPrivacy.name)
+        whenever(stubText.getTag(R.id.datadog_text_and_input_privacy))
+            .thenReturn(TextAndInputPrivacy.MASK_SENSITIVE_INPUTS.name)
+
+        // When
+        val fakeCopy = capture()
+        val fakeResult = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeGeneration))
+
+        // Then
+        val fakeWireframe = fakeResult.wireframes.single() as CapturedWireframe.Text
+        assertThat(fakeWireframe.text).isEqualTo("Hello")
+        assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M preserve scaled semantic text under image masking W traverseWindow`() {
+        // Given
+        defaults()
 
         // When
         val fakeCopy = capture()
@@ -67,11 +82,7 @@ internal class UniformScaleCaptureTest {
         assertThat(fakeWireframe.bounds).isEqualTo(CapturedBounds(20, 40, 80, 40))
         assertThat(fakeWireframe.textStyle.size).isEqualTo(32L)
         assertThat(fakeWireframe.textPosition?.padding?.left).isEqualTo(8L)
-        if (fakeTextPrivacy == TextAndInputPrivacy.MASK_ALL) {
-            assertThat(fakeWireframe.text).isNotEqualTo("Hello")
-        } else {
-            assertThat(fakeWireframe.text).isEqualTo("Hello")
-        }
+        assertThat(fakeWireframe.text).isNotEqualTo("Hello")
         verifyNoInteractions(mockRasterizer)
     }
 
@@ -103,16 +114,11 @@ internal class UniformScaleCaptureTest {
         verifyNoInteractions(mockRasterizer)
     }
 
-    @ParameterizedTest
-    @CsvSource("false, 4", "true, 20")
-    fun `M transform explicit and padding clips W traverseWindow`(fakePadding: Boolean, fakeLeftClip: Long) {
+    @Test
+    fun `M transform the explicit clip W traverseWindow`() {
         // Given
         defaults()
         whenever(stubRoot.clipBounds).thenReturn(Rect(12, 0, 100, 100))
-        if (fakePadding) {
-            whenever(stubRoot.paddingLeft).thenReturn(20)
-            whenever(stubRoot.clipToPadding).thenReturn(true)
-        }
 
         // When
         val fakeCopy = capture()
@@ -120,7 +126,24 @@ internal class UniformScaleCaptureTest {
 
         // Then
         assertThat(fakeCopy.window.views.first().explicitClip).isEqualTo(CapturedBounds(24, 0, 176, 200))
-        assertThat(fakeResult.wireframes.single().clip).isEqualTo(CapturedClip(left = fakeLeftClip))
+        assertThat(fakeResult.wireframes.single().clip).isEqualTo(CapturedClip(left = 4))
+    }
+
+    @Test
+    fun `M transform the padding clip W traverseWindow`() {
+        // Given
+        defaults()
+        whenever(stubRoot.clipBounds).thenReturn(Rect(12, 0, 100, 100))
+        whenever(stubRoot.paddingLeft).thenReturn(20)
+        whenever(stubRoot.clipToPadding).thenReturn(true)
+
+        // When
+        val fakeCopy = capture()
+        val fakeResult = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeGeneration))
+
+        // Then
+        assertThat(fakeCopy.window.views.first().explicitClip).isEqualTo(CapturedBounds(24, 0, 176, 200))
+        assertThat(fakeResult.wireframes.single().clip).isEqualTo(CapturedClip(left = 20))
     }
 
     @Test
@@ -138,6 +161,24 @@ internal class UniformScaleCaptureTest {
         assertThat(fakeWireframe.bounds).isEqualTo(CapturedBounds(10, 20, 40, 20))
         assertThat(fakeWireframe.textStyle.size).isEqualTo(16L)
         assertThat(fakeWireframe.textPosition?.padding?.left).isEqualTo(4L)
+    }
+
+    @Test
+    fun `M scale the compound drawable placement W traverseWindow`() {
+        // Given
+        defaults()
+        val stubDrawable: Drawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(0, 0, 10, 10))
+        whenever(stubText.compoundDrawables).thenReturn(arrayOf(stubDrawable, null, null, null))
+
+        // When
+        val fakeCopy = capture()
+        val fakeResult = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeGeneration))
+
+        // Then
+        val fakeIcon = fakeResult.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>().single()
+        assertThat(fakeIcon.bounds).isEqualTo(CapturedBounds(28, 50, 20, 20))
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test

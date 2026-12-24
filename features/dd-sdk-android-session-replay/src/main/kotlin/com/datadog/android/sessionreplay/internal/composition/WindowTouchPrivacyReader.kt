@@ -18,6 +18,7 @@ import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
 import com.datadog.android.sessionreplay.internal.recorder.SnapshotProducer.Companion.INVALID_PRIVACY_LEVEL_ERROR
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
+import com.datadog.android.sessionreplay.utils.GlobalBounds
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -121,15 +122,12 @@ internal fun collectTouchOverrideArea(
         val privacyLevel = TouchPrivacy.valueOf(touchPrivacyTag.toString().uppercase(Locale.US))
         val transformed = ViewTransformResolver.hasTransformedAncestor(view)
         val transform = if (transformed) ViewTransformResolver.resolve(view) else null
-        // A bounding box may safely over-mask HIDE, but cannot authorize SHOW outside a rotated view.
-        val canShow = transform?.isAxisAligned == true
-        if (transformed && privacyLevel == TouchPrivacy.SHOW && !canShow) {
-            return
-        }
         val viewArea = if (transformed) {
-            transform?.pixelBounds?.let {
-                Rect(it.x.toInt(), it.y.toInt(), (it.x + it.width).toInt(), (it.y + it.height).toInt())
-            } ?: Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
+            when (privacyLevel) {
+                TouchPrivacy.SHOW -> transform?.showTouchBounds(view.width, view.height)?.toTouchRect() ?: return
+                TouchPrivacy.HIDE -> transform?.pixelBounds?.toTouchRect()
+                    ?: Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
+            }
         } else {
             val locationOnScreen = IntArray(2)
             @Suppress("UnsafeThirdPartyFunctionCall") // Owned two-element coordinate array.
@@ -153,3 +151,5 @@ internal fun collectTouchOverrideArea(
         )
     }
 }
+
+private fun GlobalBounds.toTouchRect() = Rect(x.toInt(), y.toInt(), (x + width).toInt(), (y + height).toInt())

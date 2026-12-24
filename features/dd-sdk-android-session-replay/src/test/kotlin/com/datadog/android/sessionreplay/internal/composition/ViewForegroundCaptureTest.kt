@@ -11,6 +11,9 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.Outline
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -19,19 +22,26 @@ import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
 import com.datadog.android.utils.verifyLog
+import com.google.android.material.internal.ForegroundLinearLayout
+import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
@@ -44,6 +54,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
+@ExtendWith(ForgeExtension::class)
 internal class ViewForegroundCaptureTest {
     private val fakeFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope("scope"))
     private val fakePending = mutableListOf<PendingPixelCapture>()
@@ -53,6 +64,7 @@ internal class ViewForegroundCaptureTest {
         2f,
         bounds = CapturedBounds(10, 20, 50, 40),
         imagePrivacy = ImagePrivacy.MASK_NONE,
+        textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
         pendingPixelCaptureSink = PendingPixelCaptureSink(fakePending::add)
     )
     private val mockInternalLogger: InternalLogger = mock()
@@ -97,12 +109,113 @@ internal class ViewForegroundCaptureTest {
         verifyNoInteractions(mockRasterizer)
     }
 
-    @ParameterizedTest
-    @EnumSource(value = ImagePrivacy::class, names = ["MASK_LARGE_ONLY", "MASK_NONE"])
+    @Test
+    fun `M keep the rounded outline and inset bounds W capture { solid foreground }`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        val stubView = view(stubDrawable)
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubSdkVersion: BuildSdkVersionProvider = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        whenever(mockColorResolver.resolve(stubDrawable)).thenReturn(0x80112233.toInt())
+        val testedCapture = ViewForegroundCapture(
+            mockInternalLogger,
+            mockRasterizer,
+            mockColorResolver,
+            buildSdkVersionProvider = stubSdkVersion
+        )
+        val fakeScaledContext = fakeContext.copy(viewScale = 2f, bounds = CapturedBounds(10, 20, 100, 80))
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.getRect(any())).thenAnswer {
+                val rect = it.getArgument<Rect>(0)
+                rect.left = 10
+                rect.top = 6
+                rect.right = 90
+                rect.bottom = 74
+                true
+            }
+            whenever(outline.radius).thenReturn(12f)
+        }.use {
+            // When
+            val result = testedCapture.capture(stubView, fakeScaledContext)
+
+            // Then
+            val shape = checkNotNull(result).wireframe as CapturedWireframe.Shape
+            assertThat(shape.bounds).isEqualTo(CapturedBounds(20, 26, 80, 68))
+            assertThat(shape.style?.cornerRadius).isEqualTo(12f)
+            assertThat(shape.style?.backgroundColor).isEqualTo("#11223380")
+            verifyNoInteractions(mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M return a placeholder W capture { unreadable foreground outline }`() {
+        // Given
+        val stubView = view()
+        val mockProvider: ViewOutlineProvider = mock()
+        val stubSdkVersion: BuildSdkVersionProvider = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(stubView.clipToOutline).thenReturn(true)
+        whenever(stubView.outlineProvider).thenReturn(mockProvider)
+        val testedCapture = ViewForegroundCapture(
+            mockInternalLogger,
+            mockRasterizer,
+            buildSdkVersionProvider = stubSdkVersion
+        )
+        mockConstruction(Outline::class.java).use {
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            val foreground = checkNotNull(result)
+            assertThat(foreground.wireframe).isEqualTo(
+                CapturedWireframe.PrivacyPlaceholder(
+                    fakeFactory.placeholderWireframe(foreground.identity),
+                    checkNotNull(fakeContext.bounds)
+                )
+            )
+            assertThat(fakePending).isEmpty()
+            verifyNoInteractions(mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M apply the outline before scrolling and painting W rasterize`() {
+        // Given
+        val stubView = view()
+        whenever(stubView.scrollX).thenReturn(8)
+        val stubOutline: ViewOutlineClip = mock()
+        val stubPath: Path = mock()
+        whenever(stubOutline.toPath()).thenReturn(stubPath)
+        val fakeBitmap = bitmap(isPainted = true)
+        val testedRasterizer = DefaultViewForegroundRasterizer(mockInternalLogger)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(fakeBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val result = testedRasterizer.rasterize(stubView, stubOutline)
+
+                // Then
+                assertThat(result).isSameAs(fakeBitmap)
+                val mockCanvas = canvases.constructed().single()
+                inOrder(mockCanvas, stubView) {
+                    verify(mockCanvas).clipPath(stubPath)
+                    verify(mockCanvas).translate(-8f, -0f)
+                    verify(stubView).onDrawForeground(mockCanvas)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `M register complex foreground pixels as skipping text detection W capture {no text detector}`(
-        fakePrivacy: ImagePrivacy
+        forge: Forge
     ) {
         // Given
+        val fakePrivacy = forge.anElementFrom(ImagePrivacy.MASK_LARGE_ONLY, ImagePrivacy.MASK_NONE)
         val stubView = view()
         val mockBitmap: Bitmap = mock()
         whenever(mockRasterizer.rasterize(stubView)).thenReturn(mockBitmap)
@@ -126,12 +239,72 @@ internal class ViewForegroundCaptureTest {
         verifyNoInteractions(mockColorResolver)
     }
 
-    @ParameterizedTest
-    @EnumSource(value = ImagePrivacy::class, names = ["MASK_LARGE_ONLY", "MASK_NONE"])
+    @Test
+    fun `M omit an arbitrary foreground W capture { text is masked and no detector is available }`() {
+        // Given
+        val stubView = view()
+        val fakeMaskedContext = fakeContext.copy(textAndInputPrivacy = TextAndInputPrivacy.MASK_ALL)
+
+        // When
+        val result = testedMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M omit custom foreground drawing W capture { large images are masked }`() {
+        // Given
+        val testedDetectingMapper = ViewForegroundCapture(
+            mock(),
+            mockRasterizer,
+            mockColorResolver,
+            pixelCapture = ViewPixelCapture(mock(), canMaskText = true)
+        )
+        val stubDrawable: ColorDrawable = mock()
+        val stubView = stubbed(mock<ForegroundPaintingView>(), stubDrawable)
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+        whenever(mockColorResolver.resolve(stubDrawable)).thenReturn(0x80112233.toInt())
+
+        // When
+        val result = testedDetectingMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        val shape = checkNotNull(result).wireframe as CapturedWireframe.Shape
+        assertThat(shape.style?.backgroundColor).isEqualTo("#11223380")
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
+    fun `M omit a custom foreground raster W capture { large images are masked }`() {
+        // Given
+        val testedDetectingMapper = ViewForegroundCapture(
+            mock(),
+            mockRasterizer,
+            mockColorResolver,
+            pixelCapture = ViewPixelCapture(mock(), canMaskText = true)
+        )
+        val stubView = stubbed(mock<ForegroundPaintingView>(), mock())
+        val fakeMaskedContext = fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY)
+
+        // When
+        val result = testedDetectingMapper.capture(stubView, fakeMaskedContext)
+
+        // Then
+        assertThat(result).isNull()
+        assertThat(fakePending).isEmpty()
+        verifyNoInteractions(mockRasterizer)
+    }
+
+    @Test
     fun `M register complex foreground pixels for text detection W capture {text detector}`(
-        fakePrivacy: ImagePrivacy
+        forge: Forge
     ) {
         // Given
+        val fakePrivacy = forge.anElementFrom(ImagePrivacy.MASK_LARGE_ONLY, ImagePrivacy.MASK_NONE)
         val testedDetectingMapper = ViewForegroundCapture(
             mock(),
             mockRasterizer,
@@ -361,7 +534,8 @@ internal class ViewForegroundCaptureTest {
     @Test
     fun `M draw only native foreground decorations W rasterize`() {
         // Given
-        val stubView = view()
+        val stubDrawable: Drawable = mock()
+        val stubView = view(stubDrawable)
         whenever(stubView.scrollX).thenReturn(10)
         whenever(stubView.scrollY).thenReturn(20)
         val mockBitmap = bitmap(isPainted = true)
@@ -380,7 +554,114 @@ internal class ViewForegroundCaptureTest {
                     verify(stubView).onDrawForeground(mockCanvas)
                 }
                 verify(stubView, never()).draw(any())
+                verify(stubDrawable, never()).draw(any())
                 verify(mockBitmap, never()).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the foreground once W rasterize {getter forwards to View}`() {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val stubView = stubbed(mock<ForwardingForegroundView>(), stubDrawable)
+        whenever(stubView.onDrawForeground(any())).thenAnswer {
+            stubDrawable.draw(it.getArgument(0))
+            null
+        }
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                verify(stubDrawable).draw(canvases.constructed().single())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept foreground over its own bounds W rasterize {Material foreground}`() {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable)
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                val mockCanvas = canvases.constructed().single()
+                inOrder(stubView, stubDrawable) {
+                    verify(stubView).onDrawForeground(mockCanvas)
+                    verify(stubDrawable).draw(mockCanvas)
+                }
+                verify(stubDrawable, never()).setBounds(any(), any(), any(), any())
+                verify(stubDrawable, never()).setBounds(any<Rect>())
+                verify(stubView, never()).draw(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept ripple on the thumbnail and the full size bitmap W rasterize {Material foreground}`() {
+        // Given
+        val stubRipple = ripple()
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubRipple)
+        val mockBitmap = bitmap(isPainted = true)
+        val mockThumbnail = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(64, 51, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockThumbnail)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                assertThat(canvases.constructed()).hasSize(2)
+                val (mockThumbnailCanvas, mockCanvas) = canvases.constructed()
+                verify(stubRipple).draw(mockThumbnailCanvas)
+                verify(stubRipple).draw(mockCanvas)
+            }
+        }
+    }
+
+    @Test
+    fun `M log the failure and recycle the bitmap W rasterize {kept foreground fails to draw}`() {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val fakeError = IllegalStateException("draw")
+        whenever(stubDrawable.draw(any())).thenThrow(fakeError)
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable)
+        val mockBitmap: Bitmap = mock()
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mockInternalLogger).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                mockInternalLogger.verifyLog(
+                    InternalLogger.Level.WARN,
+                    InternalLogger.Target.MAINTAINER,
+                    "Failed to rasterize view foreground",
+                    throwable = fakeError,
+                    onlyOnce = true
+                )
+                verify(mockBitmap).recycle()
             }
         }
     }
@@ -487,6 +768,85 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
+    fun `M retain custom foreground painting W rasterize {color is transparent}`() {
+        // Given
+        val stubView = stubbed(mock<ForegroundPaintingView>(), color(PixelFormat.TRANSPARENT))
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                verify(stubView).onDrawForeground(canvases.constructed().single())
+            }
+        }
+    }
+
+    @Test
+    fun `M return nothing without drawing W rasterize {state list is in a fully transparent state}`() {
+        // Given
+        val stubList: StateListDrawable = mock()
+        val stubColor = color(PixelFormat.TRANSPARENT)
+        whenever(stubList.current).thenReturn(stubColor)
+        val stubView = view(stubList)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                bitmapFactory.verifyNoInteractions()
+                verify(stubView, never()).onDrawForeground(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the full size bitmap W rasterize {color is translucent}`() {
+        // Given
+        val stubView = view(color(PixelFormat.TRANSLUCENT))
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+            }
+        }
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `M draw the full size bitmap W rasterize {custom drawable claims to be transparent}`() {
+        // Given
+        val stubCustom: Drawable = mock()
+        whenever(stubCustom.current).thenReturn(stubCustom)
+        whenever(stubCustom.opacity).thenReturn(PixelFormat.TRANSPARENT)
+        val stubView = view(stubCustom)
+        val mockBitmap = bitmap(isPainted = true)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+            }
+        }
+    }
+
+    @Test
     fun `M return nothing without a full size bitmap W rasterize {state list ripple paints nothing}`() {
         // Given
         val stubRipple = ripple()
@@ -529,10 +889,9 @@ internal class ViewForegroundCaptureTest {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
+    @Test
     fun `M draw the full size bitmap without a thumbnail W rasterize {ripple has a content layer}`(
-        fakeHasMask: Boolean
+        @BoolForgery fakeHasMask: Boolean
     ) {
         // Given
         val stubView = view(ripple(contentLayers = 1, hasMask = fakeHasMask))
@@ -635,7 +994,7 @@ internal class ViewForegroundCaptureTest {
                 // Then
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to rasterize view foreground",
                     throwable = fakeError,
                     onlyOnce = true
@@ -649,6 +1008,7 @@ internal class ViewForegroundCaptureTest {
     fun `M log the failure once W resolve {drawing fails}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val fakeError = IllegalStateException("draw")
         val mockSample = sampleOf(stubDrawable)
         whenever(mockSample.draw(any())).thenThrow(fakeError)
@@ -661,7 +1021,7 @@ internal class ViewForegroundCaptureTest {
                 // Then
                 mockInternalLogger.verifyLog(
                     InternalLogger.Level.WARN,
-                    InternalLogger.Target.TELEMETRY,
+                    InternalLogger.Target.MAINTAINER,
                     "Failed to resolve foreground color",
                     throwable = fakeError,
                     onlyOnce = true
@@ -671,9 +1031,10 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M sample a copy and leave the live drawable untouched W resolve`() {
+    fun `M sample a copy and leave the live drawable untouched W resolve {drawable has no bounds yet}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val fakeState = intArrayOf(1, 2)
         val mockFilter: ColorFilter = mock()
         whenever(stubDrawable.state).thenReturn(fakeState)
@@ -704,9 +1065,60 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M release the color sample W resolve {drawing fails}`() {
+    fun `M draw the live drawable over its bounds W resolve`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(10, 20, 110, 70))
+        val mockBitmap: Bitmap = mock()
+        whenever(mockBitmap.getPixel(0, 0)).thenReturn(0x8000ff00.toInt())
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { fakeCanvases ->
+                // When
+                val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
+
+                // Then
+                assertThat(fakeResult).isEqualTo(0x8000ff00.toInt())
+                val mockCanvas = fakeCanvases.constructed().single()
+                inOrder(mockCanvas, stubDrawable) {
+                    verify(mockCanvas).scale(0.01f, 0.02f)
+                    verify(mockCanvas).translate(-10f, -20f)
+                    verify(stubDrawable).draw(mockCanvas)
+                }
+                verify(stubDrawable, never()).setBounds(any(), any(), any(), any())
+                verify(stubDrawable, never()).setBounds(any<Rect>())
+                verify(stubDrawable, never()).setState(any())
+                verify(stubDrawable, never()).setColorFilter(any<ColorFilter>())
+                verify(mockBitmap).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M release the color sample W resolve {drawing the live drawable fails}`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect(0, 0, 100, 50))
+        whenever(stubDrawable.draw(any())).thenThrow(IllegalStateException("draw"))
+        val mockBitmap: Bitmap = mock()
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use {
+                // When
+                val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
+
+                // Then
+                assertThat(fakeResult).isNull()
+                verify(mockBitmap).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M release the color sample W resolve {drawing the copy fails}`() {
+        // Given
+        val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
         val mockSample = sampleOf(stubDrawable)
         whenever(mockSample.draw(any())).thenThrow(IllegalStateException("draw"))
         val mockBitmap: Bitmap = mock()
@@ -726,9 +1138,10 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M return null W resolve {drawable has no constant state}`() {
+    fun `M return null W resolve {drawable has no bounds and no constant state}`() {
         // Given
         val stubDrawable: ColorDrawable = mock()
+        whenever(stubDrawable.bounds).thenReturn(Rect())
 
         // When
         val fakeResult = DefaultForegroundColorResolver(mock()).resolve(stubDrawable)
@@ -749,6 +1162,14 @@ internal class ViewForegroundCaptureTest {
             null
         }
         return mockBitmap
+    }
+
+    @Suppress("DEPRECATION")
+    private fun color(opacity: Int): ColorDrawable {
+        val stubColor: ColorDrawable = mock()
+        whenever(stubColor.current).thenReturn(stubColor)
+        whenever(stubColor.opacity).thenReturn(opacity)
+        return stubColor
     }
 
     private fun ripple(contentLayers: Int = 0, hasMask: Boolean = false): RippleDrawable {
@@ -799,4 +1220,8 @@ internal class ViewForegroundCaptureTest {
 /** Paints inside the callback that the foreground raster draws, as a custom text view can. */
 internal class ForegroundPaintingView(context: Context) : View(context) {
     override fun onDrawForeground(canvas: Canvas) = Unit
+}
+
+internal class ForwardingForegroundView(context: Context) : View(context) {
+    override fun getForeground(): Drawable? = super.getForeground()
 }

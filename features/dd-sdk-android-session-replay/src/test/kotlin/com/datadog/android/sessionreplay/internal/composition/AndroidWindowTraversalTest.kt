@@ -54,9 +54,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.EnumSource
-import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -67,6 +64,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.IdentityHashMap
@@ -79,69 +77,51 @@ import java.util.IdentityHashMap
 @ForgeConfiguration(ForgeConfigurator::class)
 internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() {
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M capture a transformed typed view once and decline a container W traverseWindow`(fakeGroup: Boolean) {
+    @Test
+    fun `M capture a transformed typed view once W traverseWindow`() {
         // Given
-        val stubRoot = if (fakeGroup) {
-            mockViewGroup(GlobalBounds(0, 0, 100, 50))
-        } else {
-            mockViewWithDefaults<TextView>(GlobalBounds(0, 0, 100, 50))
-        }
-        val stubMatrix: Matrix = mock()
-        whenever(stubMatrix.getValues(any())).thenAnswer {
-            floatArrayOf(2f, 0f, 0f, 0f, 3f, 0f, 0f, 0f, 1f).copyInto(it.getArgument(0))
-            null
-        }
-        whenever(stubRoot.matrix).thenReturn(stubMatrix)
-        whenever(stubRoot.alpha).thenReturn(0.5f)
-        whenever(stubRoot.foreground).thenReturn(mock<ColorDrawable>())
-        if (stubRoot is ViewGroup) {
-            val stubChild = mockView(GlobalBounds(20, 10, 20, 20))
-            whenever(stubChild.parent).thenReturn(stubRoot)
-            whenever(stubChild.getTag(R.id.datadog_touch_privacy)).thenReturn(TouchPrivacy.HIDE.name)
-            whenever(stubRoot.childCount).thenReturn(1)
-            whenever(stubRoot.getChildAt(0)).thenReturn(stubChild)
-        }
+        val stubRoot = mockViewWithDefaults<TextView>(GlobalBounds(0, 0, 100, 50))
         val mockNormalMapper: CapturedViewMapper<View> = mock()
-        val testedTraversal = traversal(
-            fallback = mockNormalMapper,
-            typedMappers = listOf(CapturedMapperTypeWrapper(View::class.java, mockNormalMapper)),
-            pixelCapture = ViewPixelCapture(
-                mock(),
-                rasterizer = mock<ViewRasterizer>().also {
-                    whenever(it.rasterize(any(), any(), any())).thenReturn(mock())
-                },
-                canMaskText = true
-            ),
-            rootImagePrivacy = ImagePrivacy.MASK_NONE
-        )
 
         // When
-        val fakeCopy = testedTraversal.traverseWindow(
-            stubRoot,
-            identityFactory.window("window"),
-            identityFactory,
-            fakeContext
-        ) as WindowCopyResult.Present
-        val fakeWindow = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+        val (fakeCopy, fakeWindow) = traverseTransformedRoot(stubRoot, mockNormalMapper)
 
         // Then
         assertThat(fakeCopy.window.views).hasSize(1)
         assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
         assertThat(fakeCopy.window.views.single().foreground).isNull()
+        assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
         val fakeWireframe = fakeWindow.wireframes.single()
-        if (fakeGroup) {
-            assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
-            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
-        } else {
-            assertThat(fakeCopy.window.pendingPixelCaptures).hasSize(1)
-            assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.Pixel::class.java)
-        }
+        assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.Pixel::class.java)
         assertThat(fakeWireframe.bounds).isEqualTo(fakeWindow.rootLayer.bounds)
         assertThat(fakeWindow.rootLayer.modifiers).containsExactly(CapturedModifier.Opacity(0.5))
         verify(mockNormalMapper, never()).capture(any(), any())
-        if (fakeGroup) assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(40, 30, 80, 90), TouchPrivacy.HIDE)
+    }
+
+    @Test
+    fun `M decline a transformed container W traverseWindow`() {
+        // Given
+        val stubRoot = mockViewGroup(GlobalBounds(0, 0, 100, 50))
+        val stubChild = mockView(GlobalBounds(20, 10, 20, 20))
+        whenever(stubChild.parent).thenReturn(stubRoot)
+        whenever(stubChild.getTag(R.id.datadog_touch_privacy)).thenReturn(TouchPrivacy.HIDE.name)
+        stubRoot.withChildren(stubChild)
+        val mockNormalMapper: CapturedViewMapper<View> = mock()
+
+        // When
+        val (fakeCopy, fakeWindow) = traverseTransformedRoot(stubRoot, mockNormalMapper)
+
+        // Then
+        assertThat(fakeCopy.window.views).hasSize(1)
+        assertThat(fakeCopy.window.views.single().isGeometryReliable).isFalse()
+        assertThat(fakeCopy.window.views.single().foreground).isNull()
+        assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
+        val fakeWireframe = fakeWindow.wireframes.single()
+        assertThat(fakeWireframe).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
+        assertThat(fakeWireframe.bounds).isEqualTo(fakeWindow.rootLayer.bounds)
+        assertThat(fakeWindow.rootLayer.modifiers).containsExactly(CapturedModifier.Opacity(0.5))
+        verify(mockNormalMapper, never()).capture(any(), any())
+        assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(40, 30, 80, 90), TouchPrivacy.HIDE)
     }
 
     @Test
@@ -181,39 +161,96 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
         assertThat(fakePixel.clip).isEqualTo(CapturedClip(left = 11, top = 7, right = 39, bottom = 37))
     }
 
-    @ParameterizedTest
-    @EnumSource(TouchPrivacy::class)
-    fun `M mask rotated touches conservatively W traverseWindow`(fakePrivacy: TouchPrivacy) {
+    @Test
+    fun `M hide the bounding box W traverseWindow { HIDE override on a rotated view }`() {
         // Given
-        val stubRoot = mockView(GlobalBounds(0, 0, 100, 100))
-        val stubMatrix: Matrix = mock()
-        whenever(stubMatrix.getValues(any())).thenAnswer {
-            floatArrayOf(0.70710677f, -0.70710677f, 0f, 0.70710677f, 0.70710677f, 0f, 0f, 0f, 1f)
-                .copyInto(it.getArgument(0))
-            null
-        }
-        whenever(stubRoot.matrix).thenReturn(stubMatrix)
-        whenever(stubRoot.getTag(R.id.datadog_touch_privacy)).thenReturn(fakePrivacy.name)
+        val stubRoot = touchOverrideRoot(rotation45(), TouchPrivacy.HIDE)
 
         // When
-        val fakeCopy = traversal().traverseWindow(
+        val fakeCopy = traverseRoot(stubRoot)
+
+        // Then
+        assertThat(fakeCopy.touchOverrideAreas).isEqualTo(mapOf(Rect(-71, 0, 71, 142) to TouchPrivacy.HIDE))
+        assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
+
+    @Test
+    fun `M drop the override W traverseWindow { SHOW override on a rotated view }`() {
+        // Given
+        val stubRoot = touchOverrideRoot(rotation45(), TouchPrivacy.SHOW)
+
+        // When
+        val fakeCopy = traverseRoot(stubRoot)
+
+        // Then
+        assertThat(fakeCopy.touchOverrideAreas).isEmpty()
+        assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
+
+    @Test
+    fun `M keep the scaled area W traverseWindow { SHOW override on a scaled view }`() {
+        // Given
+        val stubRoot = touchOverrideRoot(scale2(), TouchPrivacy.SHOW)
+
+        // When
+        val fakeCopy = traverseRoot(stubRoot)
+
+        // Then
+        assertThat(fakeCopy.touchOverrideAreas).isEqualTo(mapOf(Rect(0, 0, 200, 200) to TouchPrivacy.SHOW))
+        assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
+
+    @Test
+    fun `M hide everywhere W traverseWindow { HIDE override on a view whose transform cannot be resolved }`() {
+        // Given
+        val stubRoot = touchOverrideRoot(unresolvablePerspective(), TouchPrivacy.HIDE)
+
+        // When
+        val fakeCopy = traverseRoot(stubRoot)
+
+        // Then
+        val fakeEverywhere = Rect(Int.MIN_VALUE, Int.MIN_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
+        assertThat(fakeCopy.touchOverrideAreas).isEqualTo(mapOf(fakeEverywhere to TouchPrivacy.HIDE))
+        assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
+
+    @Test
+    fun `M drop the override W traverseWindow { SHOW override on a view whose transform cannot be resolved }`() {
+        // Given
+        val stubRoot = touchOverrideRoot(unresolvablePerspective(), TouchPrivacy.SHOW)
+
+        // When
+        val fakeCopy = traverseRoot(stubRoot)
+
+        // Then
+        assertThat(fakeCopy.touchOverrideAreas).isEmpty()
+        assertThat(touchPrivacyReader().read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+    }
+
+    @Test
+    fun `M emit a placeholder at the untransformed bounds W traverseWindow { transform cannot be resolved }`() {
+        // Given
+        val stubRoot = transformedRoot(unresolvablePerspective())
+        val mockRasterizer: ViewRasterizer = mock()
+        val testedTraversal = traversal(
+            pixelCapture = ViewPixelCapture(mock(), rasterizer = mockRasterizer, canMaskText = true),
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        )
+
+        // When
+        val fakeCopy = testedTraversal.traverseWindow(
             stubRoot,
             identityFactory.window("window"),
             identityFactory,
             fakeContext
         ) as WindowCopyResult.Present
+        val fakeWindow = checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
 
         // Then
-        if (fakePrivacy == TouchPrivacy.HIDE) {
-            assertThat(fakeCopy.touchOverrideAreas).containsEntry(Rect(-71, 0, 71, 142), TouchPrivacy.HIDE)
-        } else {
-            assertThat(fakeCopy.touchOverrideAreas).isEmpty()
-        }
-        val testedPrivacyReader = WindowTouchPrivacyReader(
-            timeProvider = CaptureTimeProvider { 0L },
-            isMainThreadWindow = { true }
-        )
-        assertThat(testedPrivacyReader.read(stubRoot)).isEqualTo(fakeCopy.touchOverrideAreas)
+        val fakePlaceholder = fakeWindow.wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(fakePlaceholder.bounds).isEqualTo(CapturedBounds(0, 0, 100, 100))
+        assertThat(fakeCopy.window.pendingPixelCaptures).isEmpty()
+        verifyNoInteractions(mockRasterizer)
     }
 
     @Test
@@ -1066,6 +1103,74 @@ internal class AndroidWindowTraversalTest : AndroidWindowTraversalTestFixture() 
             WindowCopyResult.Present
         return fakeCopy to checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
     }
+
+    private fun traverseTransformedRoot(
+        stubRoot: View,
+        mockNormalMapper: CapturedViewMapper<View>
+    ): Pair<WindowCopyResult.Present, CapturedWindow> {
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            floatArrayOf(2f, 0f, 0f, 0f, 3f, 0f, 0f, 0f, 1f).copyInto(it.getArgument(0))
+            null
+        }
+        whenever(stubRoot.matrix).thenReturn(stubMatrix)
+        whenever(stubRoot.alpha).thenReturn(0.5f)
+        whenever(stubRoot.foreground).thenReturn(mock<ColorDrawable>())
+        val testedTraversal = traversal(
+            fallback = mockNormalMapper,
+            typedMappers = listOf(CapturedMapperTypeWrapper(View::class.java, mockNormalMapper)),
+            pixelCapture = ViewPixelCapture(
+                mock(),
+                rasterizer = mock<ViewRasterizer>().also {
+                    whenever(it.rasterize(any(), any(), any())).thenReturn(mock())
+                },
+                canMaskText = true
+            ),
+            rootImagePrivacy = ImagePrivacy.MASK_NONE
+        )
+        val fakeCopy = testedTraversal.traverseWindow(
+            stubRoot,
+            identityFactory.window("window"),
+            identityFactory,
+            fakeContext
+        ) as WindowCopyResult.Present
+        return fakeCopy to checkNotNull(CapturedNativeSnapshotBuilder().buildWindow(fakeCopy.window, fakeContext))
+    }
+
+    private fun transformedRoot(fakeMatrix: FloatArray): View {
+        val stubRoot = mockView(GlobalBounds(0, 0, 100, 100))
+        val stubMatrix: Matrix = mock()
+        whenever(stubMatrix.getValues(any())).thenAnswer {
+            fakeMatrix.copyInto(it.getArgument(0))
+            null
+        }
+        whenever(stubRoot.matrix).thenReturn(stubMatrix)
+        return stubRoot
+    }
+
+    private fun touchOverrideRoot(fakeMatrix: FloatArray, fakePrivacy: TouchPrivacy): View =
+        transformedRoot(fakeMatrix).also {
+            whenever(it.getTag(R.id.datadog_touch_privacy)).thenReturn(fakePrivacy.name)
+        }
+
+    private fun traverseRoot(stubRoot: View): WindowCopyResult.Present = traversal().traverseWindow(
+        stubRoot,
+        identityFactory.window("window"),
+        identityFactory,
+        fakeContext
+    ) as WindowCopyResult.Present
+
+    private fun touchPrivacyReader() = WindowTouchPrivacyReader(
+        timeProvider = CaptureTimeProvider { 0L },
+        isMainThreadWindow = { true }
+    )
+
+    private fun rotation45() = floatArrayOf(0.70710677f, -0.70710677f, 0f, 0.70710677f, 0.70710677f, 0f, 0f, 0f, 1f)
+
+    private fun scale2() = floatArrayOf(2f, 0f, 0f, 0f, 2f, 0f, 0f, 0f, 1f)
+
+    // A view this wide crosses the camera plane, so its corners cannot be bounded.
+    private fun unresolvablePerspective() = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, -0.02f, 0f, 1f)
 
     private fun webViewTraversal(fallback: CapturedViewMapper<View> = noOpFallback) = traversal(
         fallback = fallback,

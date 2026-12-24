@@ -30,10 +30,11 @@ import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedVie
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
+import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.mock
@@ -42,6 +43,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
+@ExtendWith(ForgeExtension::class)
 internal class CompositionForegroundTest {
     private val fakeFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope("scope"))
     private val fakeWindow = fakeFactory.window("window")
@@ -63,9 +65,10 @@ internal class CompositionForegroundTest {
         )
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `M paint foreground after children with or without background W buildWindow`(fakeBackground: Boolean) {
+    @Test
+    fun `M paint foreground after children with or without background W buildWindow`(
+        @BoolForgery fakeBackground: Boolean
+    ) {
         // Given
         val stubRoot = group()
         val stubChild = view()
