@@ -21,9 +21,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
  * and delivers single process-level [Callback] events when the app enters or leaves the foreground.
  *
- * There is one state tracker per process, shared by all SDK instances, because activities belong to
- * the process and not to an SDK instance. [com.datadog.android.rum.DdRumContentProvider] installs it
- * before `Application.onCreate()`, so it observes every activity from the first one. A [Callback]
+ * The tracker is reused while the [Application] passed to `install()` is unchanged.
+ * [com.datadog.android.rum.DdRumContentProvider] installs it before `Application.onCreate()`,
+ * so it observes every activity from the first one. A [Callback]
  * added later first receives the events that bring it to the current state of the process.
  * Each callback has its own Android lifecycle registration, so delivery keeps its registration order
  * relative to application callbacks and tracking strategies.
@@ -239,15 +239,16 @@ class ProcessLifecycleMonitor internal constructor(
         private var installedMonitor: ProcessLifecycleMonitor? = null
 
         /**
-         * Returns the [ProcessLifecycleMonitor] of the process, and registers it on [application]
-         * if it is not installed yet.
+         * Returns the current tracker while [application] is unchanged. A different Application
+         * installs a new tracker. Existing trackers and their subscriptions stay registered on
+         * their original Applications.
          *
          * @param application the application of the process
          */
         @AnyThread
         fun install(application: Application): ProcessLifecycleMonitor {
             return synchronized(this) {
-                installedMonitor ?: ProcessLifecycleMonitor(
+                installedMonitor?.takeIf { it.application === application } ?: ProcessLifecycleMonitor(
                     application,
                     postOnMainThread = { mainHandler.post(it) },
                     isOnMainThread = { isMainThread() }
