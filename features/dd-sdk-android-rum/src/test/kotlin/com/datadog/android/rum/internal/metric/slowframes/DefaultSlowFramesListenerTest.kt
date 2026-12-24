@@ -8,6 +8,7 @@ package com.datadog.android.rum.internal.metric.slowframes
 import androidx.metrics.performance.FrameData
 import com.datadog.android.rum.configuration.SlowFramesConfiguration
 import com.datadog.android.rum.internal.domain.state.SlowFrameRecord
+import com.datadog.android.rum.internal.domain.state.ViewUIPerformanceReport
 import com.datadog.android.rum.internal.instrumentation.insights.InsightsCollector
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
@@ -30,9 +31,11 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.UUID
 import java.util.stream.Stream
@@ -709,6 +712,33 @@ internal class DefaultSlowFramesListenerTest {
 
         // Then
         verify(mockMetricDispatcher).incrementMissedFrameCount(viewId)
+    }
+
+    @Test
+    fun `M return consistent report W resolveReport { called during onFrame }`(forge: Forge) {
+        // Given
+        val fakeFrame = forge.aFrameData()
+        var report: ViewUIPerformanceReport.Snapshot? = null
+        val reportThread = Thread {
+            report = testedListener.resolveReport(viewId, false, fakeViewDurationNs)
+        }
+        // Called by onFrame when the duration is already updated, but the record is not added yet
+        doAnswer {
+            reportThread.start()
+            while (reportThread.state != Thread.State.BLOCKED && reportThread.isAlive) {
+                Thread.yield()
+            }
+        }.whenever(mockMetricDispatcher).incrementSlowFrameCount(viewId)
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+
+        // When
+        testedListener.onFrame(fakeFrame)
+        reportThread.join()
+
+        // Then
+        val resolvedReport = checkNotNull(report)
+        assertThat(resolvedReport.slowFramesDurationNs).isEqualTo(fakeFrame.frameDurationUiNanos)
+        assertThat(resolvedReport.slowFramesRecords).isEqualTo(listOf(fakeFrame.toSlowFrame()))
     }
 
     private fun FrameData.toSlowFrame(
