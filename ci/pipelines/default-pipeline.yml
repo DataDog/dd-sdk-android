@@ -374,11 +374,27 @@ test-pyramid:api-coverage:
     - |
       emulator -avd "ci-api-$ANDROID_API" -accel on -gpu swiftshader -no-window -no-audio -no-snapshot -no-boot-anim \
         > /dev/null 2>&1 &
+    # Gradle starts tests as soon as ADB lists the emulator, which can be before Android finishes booting.
+    - |
+      timeout 300s adb wait-for-device shell 'while [[ "$(getprop sys.boot_completed)" != "1" ]]; do sleep 2; done' || {
+        echo "The API $ANDROID_API emulator did not finish booting within 300 seconds."
+        exit 1
+      }
+    # Crash and ANR dialogs take window focus from the activity under test. Android ignores this setting before API 26.
+    - adb shell settings put global hide_error_dialogs 1
   after_script:
+    # Show which window held focus, e.g. after Espresso RootViewWithoutFocusException failures.
+    - |
+      if [[ "$CI_JOB_STATUS" == "failed" ]]; then
+        timeout 15s adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+        timeout 30s adb logcat -d > logcat.txt 2>&1 || true
+      fi
     - timeout 15s adb emu kill || true
   artifacts:
     when: always
     expire_in: 1 week
+    paths:
+      - logcat.txt
     reports:
       junit: "**/build/outputs/androidTest-results/connected/**/TEST-*.xml"
 
