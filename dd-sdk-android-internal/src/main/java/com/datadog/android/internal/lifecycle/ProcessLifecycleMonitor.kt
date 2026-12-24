@@ -9,50 +9,102 @@ package com.datadog.android.internal.lifecycle
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import androidx.annotation.VisibleForTesting
+import com.datadog.android.internal.thread.isMainThread
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
  * and delivers single process-level [Callback] events when the app enters or leaves the foreground.
  *
- * @param callback the receiver for process-level lifecycle events.
+ * The tracker is reused while the [Application] passed to `install()` is unchanged.
+ * [com.datadog.android.rum.DdRumContentProvider] installs it before `Application.onCreate()`,
+ * so it observes every activity from the first one. A [Callback]
+ * added later first receives the events that bring it to the current state of the process.
+ * Each callback has its own Android lifecycle registration, so delivery keeps its registration order
+ * relative to application callbacks and tracking strategies.
+ *
+ * When nothing installed the monitor that early (in a secondary process, or when the provider is
+ * removed from the manifest), it cannot know about the activities started before it was installed.
+ * It then ignores the pauses and stops it has no matching resume or start for, and it is exact again
+ * once no activity is started.
  */
-class ProcessLifecycleMonitor(val callback: Callback) :
-    Application.ActivityLifecycleCallbacks {
+class ProcessLifecycleMonitor internal constructor(
+    private val application: Application,
+    private val postOnMainThread: (Runnable) -> Unit,
+    private val isOnMainThread: () -> Boolean
+) : Application.ActivityLifecycleCallbacks {
 
-    /** Number of activities currently in the resumed state. */
-    val activitiesResumedCounter: AtomicInteger = AtomicInteger(0)
+    private val subscriptions = CopyOnWriteArrayList<Subscription>()
 
-    /** Number of activities currently in the started (visible) state. */
-    val activitiesStartedCounter: AtomicInteger = AtomicInteger(0)
+    // Only accessed on the main thread, where activity lifecycle callbacks are delivered.
+    private val startedActivityHashes = mutableSetOf<Int>()
+    private val resumedActivityHashes = mutableSetOf<Int>()
+    private var state = State.STOPPED
 
-    /** Whether the process was last observed in the paused state. */
-    val wasPaused: AtomicBoolean = AtomicBoolean(true)
+    /**
+     * Adds a [Callback]. On the main thread, it first receives the events that bring it to the
+     * current state of the process, then the events of every following transition.
+     *
+     * @param callback the callback to add
+     */
+    @AnyThread
+    fun addCallback(callback: Callback) {
+        val key = Any()
+        val subscription = Subscription(callback, key)
+        subscriptions.add(subscription)
+        application.registerActivityLifecycleCallbacks(subscription)
+        // Removal can race registration. A removed subscription must not remain registered on the app.
+        if (!subscriptions.contains(subscription)) {
+            application.unregisterActivityLifecycleCallbacks(subscription)
+        }
+        val replay = Runnable {
+            // A queued replay must not retain a removed subscription and its callback.
+            subscriptions.firstOrNull { it.key === key }?.let {
+                @Suppress("ThreadSafety") // run on the main thread
+                deliverState(it)
+            }
+        }
+        if (isOnMainThread()) {
+            replay.run()
+        }
+        // A subscription added during dispatch is absent from Android's current callback snapshot.
+        // Reconcile after dispatch as well, in case the tracker had not seen that event at registration.
+        postOnMainThread(replay)
+    }
 
-    /** Whether the process was last observed in the stopped state. */
-    val wasStopped: AtomicBoolean = AtomicBoolean(true)
+    /**
+     * Removes a [Callback] added with [addCallback].
+     *
+     * @param callback the callback to remove
+     */
+    @AnyThread
+    fun removeCallback(callback: Callback) {
+        subscriptions.firstOrNull { it.callback === callback }?.let {
+            subscriptions.remove(it)
+            application.unregisterActivityLifecycleCallbacks(it)
+        }
+    }
 
     /** @inheritDoc */
     @MainThread
     override fun onActivityPaused(activity: Activity) {
-        if (activitiesResumedCounter.decrementAndGet() == 0 &&
-            !wasPaused.getAndSet(true)
-        ) {
-            // trigger on process paused
-            callback.onPaused()
+        resumedActivityHashes.remove(System.identityHashCode(activity))
+        if (resumedActivityHashes.isEmpty() && state == State.RESUMED) {
+            state = State.STARTED
         }
     }
 
     /** @inheritDoc */
     @MainThread
     override fun onActivityStarted(activity: Activity) {
-        if (activitiesStartedCounter.incrementAndGet() == 1 &&
-            wasStopped.getAndSet(false)
-        ) {
-            // trigger on process started
-            callback.onStarted()
+        startedActivityHashes.add(System.identityHashCode(activity))
+        if (state == State.STOPPED) {
+            state = State.STARTED
         }
     }
 
@@ -71,10 +123,9 @@ class ProcessLifecycleMonitor(val callback: Callback) :
     /** @inheritDoc */
     @MainThread
     override fun onActivityStopped(activity: Activity) {
-        if (activitiesStartedCounter.decrementAndGet() == 0 && wasPaused.get()) {
-            // trigger on process stopped
-            callback.onStopped()
-            wasStopped.set(true)
+        startedActivityHashes.remove(System.identityHashCode(activity))
+        if (startedActivityHashes.isEmpty() && state == State.STARTED) {
+            state = State.STOPPED
         }
     }
 
@@ -87,15 +138,43 @@ class ProcessLifecycleMonitor(val callback: Callback) :
     /** @inheritDoc */
     @MainThread
     override fun onActivityResumed(activity: Activity) {
-        if (activitiesResumedCounter.incrementAndGet() == 1 &&
-            wasPaused.getAndSet(false)
-        ) {
-            callback.onResumed()
+        // A resume also establishes visibility when installation missed the start.
+        val activityHash = System.identityHashCode(activity)
+        startedActivityHashes.add(activityHash)
+        resumedActivityHashes.add(activityHash)
+        if (state != State.RESUMED) {
+            state = State.RESUMED
+        }
+    }
+
+    @MainThread
+    private fun deliverState(subscription: Subscription) {
+        val callback = subscription.callback
+        while (subscription.state != state) {
+            when (subscription.state) {
+                State.STOPPED -> {
+                    subscription.state = State.STARTED
+                    callback.onStarted()
+                }
+
+                State.STARTED -> if (state == State.RESUMED) {
+                    subscription.state = State.RESUMED
+                    callback.onResumed()
+                } else {
+                    subscription.state = State.STOPPED
+                    callback.onStopped()
+                }
+
+                State.RESUMED -> {
+                    subscription.state = State.STARTED
+                    callback.onPaused()
+                }
+            }
         }
     }
 
     /**
-     * Receives process-level lifecycle events from [ProcessLifecycleMonitor].
+     * Receives process-level lifecycle events from [ProcessLifecycleMonitor], on the main thread.
      * Each method is called at most once per foreground/background transition,
      * regardless of how many activities are involved.
      */
@@ -112,5 +191,79 @@ class ProcessLifecycleMonitor(val callback: Callback) :
 
         /** Called when the app process is fully paused (last activity paused). */
         fun onPaused()
+    }
+
+    private enum class State {
+        STOPPED,
+        STARTED,
+        RESUMED
+    }
+
+    private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {
+        // The last state delivered to the callback, only accessed on the main thread.
+        var state: State = State.STOPPED
+
+        @MainThread
+        override fun onActivityStarted(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityResumed(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityPaused(activity: Activity) = deliverCurrentState()
+
+        @MainThread
+        override fun onActivityStopped(activity: Activity) = deliverCurrentState()
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+        override fun onActivityDestroyed(activity: Activity) = Unit
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+        @MainThread
+        private fun deliverCurrentState() {
+            if (subscriptions.contains(this)) {
+                deliverState(this)
+            }
+        }
+    }
+
+    /**
+     * Gives access to the [ProcessLifecycleMonitor] of the process.
+     */
+    companion object {
+
+        private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+        private var installedMonitor: ProcessLifecycleMonitor? = null
+
+        /**
+         * Returns the current tracker while [application] is unchanged. A different Application
+         * installs a new tracker. Existing trackers and their subscriptions stay registered on
+         * their original Applications.
+         *
+         * @param application the application of the process
+         */
+        @AnyThread
+        fun install(application: Application): ProcessLifecycleMonitor {
+            return synchronized(this) {
+                installedMonitor?.takeIf { it.application === application } ?: ProcessLifecycleMonitor(
+                    application,
+                    postOnMainThread = { mainHandler.post(it) },
+                    isOnMainThread = { isMainThread() }
+                ).also {
+                    application.registerActivityLifecycleCallbacks(it)
+                    installedMonitor = it
+                }
+            }
+        }
+
+        @VisibleForTesting
+        internal fun clearInstalledMonitor() {
+            synchronized(this) {
+                installedMonitor = null
+            }
+        }
     }
 }

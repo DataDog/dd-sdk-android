@@ -66,12 +66,12 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.reset
-import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -120,6 +120,9 @@ internal class DatadogCoreTest {
     @Mock
     lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
 
+    @Mock
+    lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
+
     @Forgery
     lateinit var fakeConfiguration: Configuration
 
@@ -149,7 +152,8 @@ internal class DatadogCoreTest {
             fakeInstanceName,
             internalLoggerProvider = { mockInternalLogger },
             executorServiceFactory = { _, _, _, _ -> mockPersistenceExecutorService },
-            buildSdkVersionProvider = mockBuildSdkVersionProvider
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
         ).apply {
             initialize(fakeConfiguration)
         }
@@ -1366,32 +1370,25 @@ internal class DatadogCoreTest {
     }
 
     @Test
-    fun `M register process lifecycle monitor W initialize()`() {
+    fun `M add the process lifecycle callback W initialize()`() {
         // Then
-        argumentCaptor<Application.ActivityLifecycleCallbacks> {
-            verify(appContext.mockInstance)
-                .registerActivityLifecycleCallbacks(capture())
-            assertThat(lastValue).isInstanceOf(ProcessLifecycleMonitor::class.java)
-            val callback = (lastValue as ProcessLifecycleMonitor).callback
-            assertThat(callback).isInstanceOf(ProcessLifecycleCallback::class.java)
-            val processLifecycleCallback = callback as ProcessLifecycleCallback
+        argumentCaptor<ProcessLifecycleMonitor.Callback> {
+            verify(mockProcessLifecycleMonitor, atLeastOnce()).addCallback(capture())
+            val processLifecycleCallback = allValues.filterIsInstance<ProcessLifecycleCallback>().single()
             assertThat(processLifecycleCallback.instanceName).isEqualTo(fakeInstanceName)
         }
     }
 
     @Test
-    fun `M unregister process lifecycle monitor W stop()`() {
-        // Given
-        val expectedInvocations = if (fakeConfiguration.crashReportsEnabled) 2 else 1
-
+    fun `M remove the process lifecycle callback W stop()`() {
         // When
         testedCore.stop()
 
         // Then
-        argumentCaptor<Application.ActivityLifecycleCallbacks> {
-            verify(appContext.mockInstance, times(expectedInvocations))
-                .unregisterActivityLifecycleCallbacks(capture())
-            assertThat(lastValue).isInstanceOf(ProcessLifecycleMonitor::class.java)
+        argumentCaptor<ProcessLifecycleMonitor.Callback> {
+            verify(mockProcessLifecycleMonitor, atLeastOnce()).addCallback(capture())
+            val processLifecycleCallback = allValues.filterIsInstance<ProcessLifecycleCallback>().single()
+            verify(mockProcessLifecycleMonitor).removeCallback(processLifecycleCallback)
         }
     }
 

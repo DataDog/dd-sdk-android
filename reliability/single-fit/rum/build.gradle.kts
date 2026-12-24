@@ -5,6 +5,7 @@
  */
 
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
     // Build
@@ -44,11 +45,20 @@ dependencies {
     testImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     testImplementation(project(":reliability:stub-core"))
     testImplementation(libs.bundles.androidXNavigation)
+    testImplementation(libs.androidXWorkManager)
     testImplementation(libs.bundles.jUnit5)
     testImplementation(libs.bundles.testTools)
     testImplementation(libs.okHttp)
     testImplementation(libs.gson)
     unmock(libs.robolectric)
+}
+
+tasks.withType<KotlinJvmCompile>().configureEach {
+    if (name.endsWith("UnitTestKotlin")) {
+        val friendBuildDirs = listOf("dd-sdk-android-core", "dd-sdk-android-internal")
+            .map { rootDir.resolve("$it/build") }
+        friendPaths.from(libraries.filter { file -> friendBuildDirs.any { file.startsWith(it) } })
+    }
 }
 
 unMock {

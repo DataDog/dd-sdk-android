@@ -6,7 +6,6 @@
 
 package com.datadog.android.flags.internal
 
-import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -21,9 +20,12 @@ import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionError
+import com.datadog.android.flags.internal.signing.ResponseSigningContext
+import com.datadog.android.flags.internal.signing.ResponseSigningFactory
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -51,6 +53,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -79,6 +82,18 @@ internal class FlagsFeatureTest {
     @Mock
     lateinit var mockContext: Context
 
+    @Mock
+    lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
+
+    @Mock
+    lateinit var mockProcessLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor
+
+    @Mock
+    lateinit var mockResponseSigningFactory: ResponseSigningFactory
+
+    @Mock
+    lateinit var mockResponseSigningContext: ResponseSigningContext
+
     private lateinit var testedFeature: FlagsFeature
 
     @BeforeEach
@@ -86,6 +101,8 @@ internal class FlagsFeatureTest {
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.timeProvider) doReturn mock()
         whenever(mockSdkCore.createSingleThreadExecutorService(any())) doReturn mockExecutorService
+        whenever(mockProcessLifecycleMonitorProvider.invoke(any())) doReturn mockProcessLifecycleMonitor
+        whenever(mockResponseSigningFactory.context()) doReturn mockResponseSigningContext
 
         // Setup mockContext with default release build (flags = 0)
         val applicationInfo = ApplicationInfo()
@@ -93,7 +110,8 @@ internal class FlagsFeatureTest {
 
         testedFeature = FlagsFeature(
             sdkCore = mockSdkCore,
-            flagsConfiguration = FlagsConfiguration.Builder().build()
+            flagsConfiguration = FlagsConfiguration.Builder().build(),
+            processLifecycleMonitorProvider = mockProcessLifecycleMonitorProvider
         )
     }
 
@@ -345,61 +363,122 @@ internal class FlagsFeatureTest {
     }
 
     @Test
-    fun `M recheck served flags W app returns to the foreground { signing on }`() {
+    fun `M recheck served flags W onStarted() { signing on }`(
+        @Mock mockApplication: Application,
+        @Mock mockClient: DatadogFlagsClient
+    ) {
         // Given
-        testedFeature = FlagsFeature(
-            mockSdkCore,
-            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
-        )
-        val mockApplication = mock<Application>()
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
         whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
-        val mockClient = mock<DatadogFlagsClient>()
         testedFeature.onInitialize(mockApplication)
         testedFeature.getOrRegisterNewClient("client") { mockClient }
-        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
-        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
 
         // When
-        callbacks.firstValue.onActivityStarted(mock<Activity>())
+        callbacks.firstValue.onStarted()
 
         // Then
+        verify(mockProcessLifecycleMonitorProvider).invoke(mockApplication)
         verify(mockClient).checkServedFlags()
     }
 
     @Test
-    fun `M not register lifecycle callbacks W onInitialize() { signing off }`() {
+    fun `M not register lifecycle callbacks W onInitialize() { signing off }`(
+        @Mock mockApplication: Application
+    ) {
         // Given
-        val mockApplication = mock<Application>()
         whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
 
         // When
         testedFeature.onInitialize(mockApplication)
 
         // Then
+        verifyNoInteractions(mockProcessLifecycleMonitorProvider, mockProcessLifecycleMonitor)
         verify(mockApplication, never()).registerActivityLifecycleCallbacks(any())
     }
 
     @Test
-    fun `M stop clients and remove the lifecycle callbacks W onStop()`() {
+    fun `M not register lifecycle callbacks W onInitialize() { context is not an Application }`() {
         // Given
-        testedFeature = FlagsFeature(
-            mockSdkCore,
-            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
-        )
-        val mockApplication = mock<Application>()
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
+
+        // When
+        testedFeature.onInitialize(mockContext)
+
+        // Then
+        verifyNoInteractions(mockProcessLifecycleMonitorProvider, mockProcessLifecycleMonitor)
+    }
+
+    @Test
+    fun `M stop clients and remove the lifecycle callback W onStop()`(
+        @Mock mockApplication: Application,
+        @Mock mockClient: DatadogFlagsClient
+    ) {
+        // Given
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
         whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
-        val mockClient = mock<DatadogFlagsClient>()
         testedFeature.onInitialize(mockApplication)
         testedFeature.getOrRegisterNewClient("client") { mockClient }
-        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
-        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
 
         // When
         testedFeature.onStop()
 
         // Then
         verify(mockClient).stop()
-        verify(mockApplication).unregisterActivityLifecycleCallbacks(callbacks.firstValue)
+        verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+        verify(mockApplication, never()).unregisterActivityLifecycleCallbacks(any())
+    }
+
+    @Test
+    fun `M replace the lifecycle callback W onStop() + onInitialize()`(
+        @Mock mockApplication: Application
+    ) {
+        // Given
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        testedFeature.onInitialize(mockApplication)
+
+        // When
+        testedFeature.onStop()
+        testedFeature.onInitialize(mockApplication)
+
+        // Then
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        verify(mockProcessLifecycleMonitor, times(2)).addCallback(callbacks.capture())
+        assertThat(callbacks.secondValue).isNotSameAs(callbacks.firstValue)
+        verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+        verify(mockProcessLifecycleMonitor, never()).removeCallback(callbacks.secondValue)
+    }
+
+    @Test
+    fun `M preserve the other core lifecycle callback W onStop()`(
+        @Mock mockApplication: Application,
+        @Mock mockOtherSdkCore: FeatureSdkCore,
+        @Mock mockClient: DatadogFlagsClient
+    ) {
+        // Given
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        whenever(mockOtherSdkCore.internalLogger) doReturn mockInternalLogger
+        val timeProvider = mockSdkCore.timeProvider
+        whenever(mockOtherSdkCore.timeProvider) doReturn timeProvider
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
+        val otherFeature = createFeatureWithProcessLifecycleMonitor(mockOtherSdkCore)
+        testedFeature.onInitialize(mockApplication)
+        otherFeature.onInitialize(mockApplication)
+        otherFeature.getOrRegisterNewClient("client") { mockClient }
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        verify(mockProcessLifecycleMonitor, times(2)).addCallback(callbacks.capture())
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+        verify(mockProcessLifecycleMonitor, never()).removeCallback(callbacks.secondValue)
+        verifyNoInteractions(mockClient)
     }
 
     @Test
@@ -807,6 +886,15 @@ internal class FlagsFeatureTest {
     }
 
     // endregion
+
+    private fun createFeatureWithProcessLifecycleMonitor(sdkCore: FeatureSdkCore = mockSdkCore) = FlagsFeature(
+        sdkCore,
+        FlagsConfiguration.Builder()
+            .experimentalResponseSigning(ResponseSigningMode.OBSERVE)
+            .build()
+            .copy(responseSigningFactory = mockResponseSigningFactory),
+        processLifecycleMonitorProvider = mockProcessLifecycleMonitorProvider
+    )
 
     companion object {
         @JvmStatic

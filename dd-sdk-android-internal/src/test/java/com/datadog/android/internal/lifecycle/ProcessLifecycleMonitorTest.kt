@@ -7,6 +7,9 @@
 package com.datadog.android.internal.lifecycle
 
 import android.app.Activity
+import android.app.Application
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -14,25 +17,29 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.inOrder
-import org.mockito.kotlin.never
-import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.verifyNoMoreInteractions
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import java.util.concurrent.CountDownLatch
 
 @Extensions(
     ExtendWith(MockitoExtension::class)
 )
-@MockitoSettings(strictness = Strictness.STRICT_STUBS)
+@MockitoSettings(strictness = Strictness.LENIENT)
 internal class ProcessLifecycleMonitorTest {
 
-    lateinit var testedMonitor: ProcessLifecycleMonitor
+    private lateinit var testedMonitor: ProcessLifecycleMonitor
 
     @Mock
     lateinit var mockCallback: ProcessLifecycleMonitor.Callback
+
+    @Mock
+    lateinit var mockOtherCallback: ProcessLifecycleMonitor.Callback
 
     @Mock
     lateinit var mockActivity1: Activity
@@ -43,15 +50,46 @@ internal class ProcessLifecycleMonitorTest {
     @Mock
     lateinit var mockActivity3: Activity
 
+    @Mock
+    lateinit var mockApplication: Application
+
+    @Mock
+    lateinit var mockOtherApplication: Application
+
+    private val postedRunnables = mutableListOf<Runnable>()
+    private val registeredCallbacks = mutableListOf<Application.ActivityLifecycleCallbacks>()
+
     @BeforeEach
     fun `set up`() {
-        testedMonitor = ProcessLifecycleMonitor(mockCallback)
+        doAnswer {
+            registeredCallbacks += it.getArgument<Application.ActivityLifecycleCallbacks>(0)
+            Unit
+        }.whenever(mockApplication).registerActivityLifecycleCallbacks(any())
+        doAnswer {
+            registeredCallbacks -= it.getArgument<Application.ActivityLifecycleCallbacks>(0)
+            Unit
+        }.whenever(mockApplication).unregisterActivityLifecycleCallbacks(any())
+        testedMonitor = ProcessLifecycleMonitor(
+            mockApplication,
+            postOnMainThread = { postedRunnables += it },
+            isOnMainThread = { true }
+        )
     }
 
+    @AfterEach
+    fun `tear down`() {
+        ProcessLifecycleMonitor.clearInstalledMonitor()
+    }
+
+    // region Process transitions
+
     @Test
-    fun `triggers onStarted when process starts`() {
+    fun `M call onStarted W onActivityStarted()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
         // When
-        testedMonitor.onActivityStarted(mockActivity1)
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
 
         // Then
         verify(mockCallback).onStarted()
@@ -59,184 +97,670 @@ internal class ProcessLifecycleMonitorTest {
     }
 
     @Test
-    fun `triggers onStarted only once when several activities are started`() {
+    fun `M call onStarted once W onActivityStarted() {several activities}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
         // When
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityStarted(mockActivity2)
-        testedMonitor.onActivityStarted(mockActivity3)
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity2) }
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity3) }
 
         // Then
-        verify(mockCallback, times(1)).onStarted()
+        verify(mockCallback).onStarted()
         verifyNoMoreInteractions(mockCallback)
     }
 
     @Test
-    fun `triggers onResume when process resumes`() {
-        // When
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
-
-        // Then
-        val inOrder = inOrder(mockCallback)
-        inOrder.verify(mockCallback).onStarted()
-        inOrder.verify(mockCallback).onResumed()
-        inOrder.verifyNoMoreInteractions()
-    }
-
-    @Test
-    fun `triggers onResume only once when several activities are resumed`() {
-        // When
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
-        testedMonitor.onActivityStarted(mockActivity2)
-        testedMonitor.onActivityResumed(mockActivity2)
-        testedMonitor.onActivityStarted(mockActivity3)
-        testedMonitor.onActivityResumed(mockActivity3)
-
-        // Then
-        val inOrder = inOrder(mockCallback)
-        inOrder.verify(mockCallback).onStarted()
-        inOrder.verify(mockCallback).onResumed()
-        inOrder.verifyNoMoreInteractions()
-    }
-
-    @Test
-    fun `triggers onPaused when process pauses`() {
+    fun `M call onStarted and onResumed W startAndResume()`() {
         // Given
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
+        testedMonitor.addCallback(mockCallback)
 
         // When
-        testedMonitor.onActivityPaused(mockActivity1)
+        startAndResume(mockActivity1)
 
         // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onResumed once W startAndResume() {several activities}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        startAndResume(mockActivity1)
+        startAndResume(mockActivity2)
+        startAndResume(mockActivity3)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused W onActivityPaused()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+
+        // When
+        dispatchLifecycleEvent { it.onActivityPaused(mockActivity1) }
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused and onStopped W pauseAndStop()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused and onStopped once W pauseAndStop() {several activities}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+        startAndResume(mockActivity2)
+        startAndResume(mockActivity3)
+
+        // When
+        pauseAndStop(mockActivity1)
+        pauseAndStop(mockActivity2)
+        pauseAndStop(mockActivity3)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused and onResumed only W navigate()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+
+        // When
+        navigate(from = mockActivity1, to = mockActivity2)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M not call onStopped W onActivityStopped() {activity not paused}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+
+        // When
+        dispatchLifecycleEvent { it.onActivityStopped(mockActivity1) }
+
+        // Then
+        verify(mockCallback).onStarted()
         verify(mockCallback).onResumed()
-        verify(mockCallback).onStarted()
-        verify(mockCallback).onPaused()
         verifyNoMoreInteractions(mockCallback)
     }
 
+    // endregion
+
+    // region Activities started before the monitor
+
     @Test
-    fun `triggers onStopped when process stops`() {
+    fun `M not call any callback W pauseAndStop() {activity not started}`() {
         // Given
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
+        testedMonitor.addCallback(mockCallback)
 
         // When
-        testedMonitor.onActivityPaused(mockActivity1)
-        testedMonitor.onActivityStopped(mockActivity1)
-
-        // Then
-        val inOrder = inOrder(mockCallback)
-        inOrder.verify(mockCallback).onPaused()
-        inOrder.verify(mockCallback).onStopped()
-        inOrder.verifyNoMoreInteractions()
-    }
-
-    @Test
-    fun `triggers onStopped onPaused only once when several activities stop`() {
-        // Given
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
-        testedMonitor.onActivityStarted(mockActivity2)
-        testedMonitor.onActivityResumed(mockActivity2)
-        testedMonitor.onActivityStarted(mockActivity3)
-        testedMonitor.onActivityResumed(mockActivity3)
-        testedMonitor.onActivityPaused(mockActivity1)
-
-        // When
-        testedMonitor.onActivityStopped(mockActivity1)
-        testedMonitor.onActivityPaused(mockActivity2)
-        testedMonitor.onActivityStopped(mockActivity2)
-        testedMonitor.onActivityPaused(mockActivity3)
-        testedMonitor.onActivityStopped(mockActivity3)
-
-        // Then
-        val inOrder = inOrder(mockCallback)
-        inOrder.verify(mockCallback).onPaused()
-        inOrder.verify(mockCallback).onStopped()
-        inOrder.verifyNoMoreInteractions()
-    }
-
-    @Test
-    fun `does not call onStopped onPaused if the activity was not resumed`() {
-        testedMonitor.onActivityPaused(mockActivity1)
-        // When
-        testedMonitor.onActivityStopped(mockActivity1)
+        pauseAndStop(mockActivity1)
 
         // Then
         verifyNoInteractions(mockCallback)
     }
 
     @Test
-    fun `does not call onStopped if onPause was not call upfront`() {
+    fun `M call onStarted and onResumed W navigate() {from an activity started before the monitor}`() {
         // Given
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
+        testedMonitor.addCallback(mockCallback)
 
         // When
-        testedMonitor.onActivityStopped(mockActivity1)
+        navigate(from = mockActivity1, to = mockActivity2)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused and onStopped W pauseAndStop() {after navigate() from an earlier activity}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        navigate(from = mockActivity1, to = mockActivity2)
+
+        // When
+        pauseAndStop(mockActivity2)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onStarted and onResumed W onActivityResumed() {activity started before the monitor}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        dispatchLifecycleEvent { it.onActivityResumed(mockActivity1) }
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onPaused and onStopped W pauseAndStop() {activity started before the monitor}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        dispatchLifecycleEvent { it.onActivityResumed(mockActivity1) }
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep the known activity resumed W pauseAndStop() {unknown activity, late subscriber}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity2)
+        testedMonitor.addCallback(mockOtherCallback)
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockOtherCallback) {
+            verify(mockOtherCallback).onStarted()
+            verify(mockOtherCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep the known activity resumed W pauseAndStop() {unknown activity, restarted subscriber}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity2)
+        testedMonitor.removeCallback(mockCallback)
+        testedMonitor.addCallback(mockOtherCallback)
+
+        // When
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockOtherCallback) {
+            verify(mockOtherCallback).onStarted()
+            verify(mockOtherCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M keep known activity visible W onActivityStopped() {unknown activity, missed start}`() {
+        // Given
+        dispatchLifecycleEvent { it.onActivityResumed(mockActivity2) }
+        dispatchLifecycleEvent { it.onActivityPaused(mockActivity2) }
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        dispatchLifecycleEvent { it.onActivityStopped(mockActivity1) }
 
         // Then
         verify(mockCallback).onStarted()
-        verify(mockCallback).onResumed()
-        verify(mockCallback, never()).onStopped()
         verifyNoMoreInteractions(mockCallback)
     }
 
     @Test
-    fun `when starting activities from 2 different threads will only call onResumed once`() {
+    fun `M report background W pauseAndStop() {known activity after unmatched callbacks}`() {
         // Given
-        val countDownLatch = CountDownLatch(2)
+        startAndResume(mockActivity2)
+        testedMonitor.addCallback(mockCallback)
+        pauseAndStop(mockActivity1)
+        clearInvocations(mockCallback)
 
         // When
-        Thread {
-            testedMonitor.onActivityStarted(mockActivity1)
-            testedMonitor.onActivityResumed(mockActivity1)
-            countDownLatch.countDown()
-        }.start()
-        Thread {
-            testedMonitor.onActivityStarted(mockActivity2)
-            testedMonitor.onActivityResumed(mockActivity2)
-            countDownLatch.countDown()
-        }.start()
+        pauseAndStop(mockActivity2)
 
-        countDownLatch.await()
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    // endregion
+
+    // region addCallback / removeCallback
+
+    @Test
+    fun `M call onStarted and onResumed W addCallback() {activity resumed}`() {
+        // Given
+        startAndResume(mockActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M call onStarted W addCallback() {activity started, not resumed}`() {
+        // Given
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
+
+        // When
+        testedMonitor.addCallback(mockCallback)
 
         // Then
         verify(mockCallback).onStarted()
-        verify(mockCallback).onResumed()
         verifyNoMoreInteractions(mockCallback)
     }
 
     @Test
-    fun `when stopped from 2 different threads will only call onStooped once`() {
+    fun `M not call any callback W addCallback() {activity stopped}`() {
         // Given
-        testedMonitor.onActivityStarted(mockActivity1)
-        testedMonitor.onActivityResumed(mockActivity1)
-        testedMonitor.onActivityStarted(mockActivity2)
-        testedMonitor.onActivityResumed(mockActivity2)
-        val countDownLatch = CountDownLatch(2)
+        startAndResume(mockActivity1)
+        pauseAndStop(mockActivity1)
 
         // When
-        Thread {
-            testedMonitor.onActivityPaused(mockActivity1)
-            testedMonitor.onActivityStopped(mockActivity1)
-            countDownLatch.countDown()
-        }.start()
-        Thread {
-            testedMonitor.onActivityPaused(mockActivity2)
-            testedMonitor.onActivityStopped(mockActivity2)
-            countDownLatch.countDown()
-        }.start()
+        testedMonitor.addCallback(mockCallback)
 
-        countDownLatch.await()
+        // Then
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M call onPaused and onStopped W addCallback() + pauseAndStop() {activity resumed}`() {
+        // Given
+        startAndResume(mockActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockCallback).onPaused()
+            verify(mockCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M deliver the current state on the main thread W addCallback()`() {
+        // Given
+        testedMonitor = ProcessLifecycleMonitor(
+            mockApplication,
+            postOnMainThread = { postedRunnables += it },
+            isOnMainThread = { false }
+        )
+        startAndResume(mockActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        postedRunnables.forEach { it.run() }
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M deliver each event once W addCallback() + onActivityPaused() {before the main thread delivery}`() {
+        // Given
+        testedMonitor = ProcessLifecycleMonitor(
+            mockApplication,
+            postOnMainThread = { postedRunnables += it },
+            isOnMainThread = { false }
+        )
+        startAndResume(mockActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+        dispatchLifecycleEvent { it.onActivityPaused(mockActivity1) }
+        postedRunnables.forEach { it.run() }
 
         // Then
         verify(mockCallback).onStarted()
-        verify(mockCallback).onResumed()
-        verify(mockCallback).onPaused()
-        verify(mockCallback).onStopped()
         verifyNoMoreInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M not call any callback W removeCallback() + onActivityStarted()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        testedMonitor.removeCallback(mockCallback)
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
+
+        // Then
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M ignore previous replay W removeCallback() + addCallback() {same callback}`() {
+        // Given
+        testedMonitor = ProcessLifecycleMonitor(
+            mockApplication,
+            postOnMainThread = { postedRunnables += it },
+            isOnMainThread = { false }
+        )
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
+        testedMonitor.addCallback(mockCallback)
+        val previousReplay = postedRunnables.single()
+
+        // When
+        testedMonitor.removeCallback(mockCallback)
+        testedMonitor.addCallback(mockCallback)
+        previousReplay.run()
+
+        // Then
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M keep calling the other callback W removeCallback() + onActivityStarted() {two callbacks}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        testedMonitor.addCallback(mockOtherCallback)
+
+        // When
+        testedMonitor.removeCallback(mockCallback)
+        dispatchLifecycleEvent { it.onActivityStarted(mockActivity1) }
+
+        // Then
+        verifyNoInteractions(mockCallback)
+        verify(mockOtherCallback).onStarted()
+        verifyNoMoreInteractions(mockOtherCallback)
+    }
+
+    // endregion
+
+    @Test
+    fun `M preserve registration order W startAndResume() + pauseAndStop()`(
+        @Mock mockBeforeSdk: Application.ActivityLifecycleCallbacks,
+        @Mock mockBetweenSubscribers: Application.ActivityLifecycleCallbacks,
+        @Mock mockAfterSdk: Application.ActivityLifecycleCallbacks
+    ) {
+        // Given
+        mockApplication.registerActivityLifecycleCallbacks(mockBeforeSdk)
+        testedMonitor.addCallback(mockCallback)
+        mockApplication.registerActivityLifecycleCallbacks(mockBetweenSubscribers)
+        testedMonitor.addCallback(mockOtherCallback)
+        mockApplication.registerActivityLifecycleCallbacks(mockAfterSdk)
+
+        // When
+        startAndResume(mockActivity1)
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockBeforeSdk, mockCallback, mockBetweenSubscribers, mockOtherCallback, mockAfterSdk) {
+            verify(mockBeforeSdk).onActivityStarted(mockActivity1)
+            verify(mockCallback).onStarted()
+            verify(mockBetweenSubscribers).onActivityStarted(mockActivity1)
+            verify(mockOtherCallback).onStarted()
+            verify(mockAfterSdk).onActivityStarted(mockActivity1)
+            verify(mockBeforeSdk).onActivityResumed(mockActivity1)
+            verify(mockCallback).onResumed()
+            verify(mockBetweenSubscribers).onActivityResumed(mockActivity1)
+            verify(mockOtherCallback).onResumed()
+            verify(mockAfterSdk).onActivityResumed(mockActivity1)
+            verify(mockBeforeSdk).onActivityPaused(mockActivity1)
+            verify(mockCallback).onPaused()
+            verify(mockBetweenSubscribers).onActivityPaused(mockActivity1)
+            verify(mockOtherCallback).onPaused()
+            verify(mockAfterSdk).onActivityPaused(mockActivity1)
+            verify(mockBeforeSdk).onActivityStopped(mockActivity1)
+            verify(mockCallback).onStopped()
+            verify(mockBetweenSubscribers).onActivityStopped(mockActivity1)
+            verify(mockOtherCallback).onStopped()
+            verify(mockAfterSdk).onActivityStopped(mockActivity1)
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M only record state W onActivityStarted() {tracker callback}`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        testedMonitor.onActivityStarted(mockActivity1)
+
+        // Then
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M unregister the subscriber W removeCallback()`() {
+        // Given
+        testedMonitor.addCallback(mockCallback)
+        val registration = registeredCallbacks.single()
+
+        // When
+        testedMonitor.removeCallback(mockCallback)
+
+        // Then
+        verify(mockApplication).unregisterActivityLifecycleCallbacks(registration)
+    }
+
+    @Test
+    fun `M unregister a removed subscriber W addCallback() {removed before registration finishes}`() {
+        // Given
+        doAnswer {
+            testedMonitor.removeCallback(mockCallback)
+            registeredCallbacks += it.getArgument<Application.ActivityLifecycleCallbacks>(0)
+            Unit
+        }.whenever(mockApplication).registerActivityLifecycleCallbacks(any())
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+        startAndResume(mockActivity1)
+        postedRunnables.forEach { it.run() }
+
+        // Then
+        assertThat(registeredCallbacks).isEmpty()
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M catch up again W addCallback() {during dispatch before the tracker}`(
+        @Mock mockEarlierProviderCallback: Application.ActivityLifecycleCallbacks
+    ) {
+        // Given
+        doAnswer { testedMonitor.addCallback(mockCallback) }
+            .whenever(mockEarlierProviderCallback).onActivityStarted(mockActivity1)
+        val snapshot = listOf(mockEarlierProviderCallback, testedMonitor)
+
+        // When
+        snapshot.forEach { it.onActivityStarted(mockActivity1) }
+        postedRunnables.forEach { it.run() }
+
+        // Then
+        verify(mockCallback).onStarted()
+        verifyNoMoreInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M not replay twice W addCallback() {main thread and deferred reconciliation}`() {
+        // Given
+        startAndResume(mockActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+        postedRunnables.forEach { it.run() }
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
+    fun `M catch up after restart W removeCallback() + addCallback()`() {
+        // Given
+        startAndResume(mockActivity1)
+        testedMonitor.addCallback(mockCallback)
+
+        // When
+        testedMonitor.removeCallback(mockCallback)
+        testedMonitor.addCallback(mockOtherCallback)
+        pauseAndStop(mockActivity1)
+
+        // Then
+        inOrder(mockCallback, mockOtherCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verify(mockOtherCallback).onStarted()
+            verify(mockOtherCallback).onResumed()
+            verify(mockOtherCallback).onPaused()
+            verify(mockOtherCallback).onStopped()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    // region install
+
+    @Test
+    fun `M register the monitor on the application W install()`() {
+        // When
+        val monitor = ProcessLifecycleMonitor.install(mockApplication)
+
+        // Then
+        verify(mockApplication).registerActivityLifecycleCallbacks(monitor)
+    }
+
+    @Test
+    fun `M return the installed monitor W install() twice {same application}`() {
+        // Given
+        val monitor = ProcessLifecycleMonitor.install(mockApplication)
+
+        // When
+        val result = ProcessLifecycleMonitor.install(mockApplication)
+
+        // Then
+        assertThat(result).isSameAs(monitor)
+        verify(mockApplication).registerActivityLifecycleCallbacks(monitor)
+        verifyNoMoreInteractions(mockApplication)
+    }
+
+    @Test
+    fun `M register a new monitor W install() {different application}`() {
+        // Given
+        val previousMonitor = ProcessLifecycleMonitor.install(mockApplication)
+
+        // When
+        val monitor = ProcessLifecycleMonitor.install(mockOtherApplication)
+
+        // Then
+        assertThat(monitor).isNotSameAs(previousMonitor)
+        verify(mockApplication).registerActivityLifecycleCallbacks(previousMonitor)
+        verify(mockOtherApplication).registerActivityLifecycleCallbacks(monitor)
+        verifyNoMoreInteractions(mockApplication, mockOtherApplication)
+    }
+
+    // endregion
+
+    private fun dispatchLifecycleEvent(action: (Application.ActivityLifecycleCallbacks) -> Unit) {
+        val snapshot = listOf(testedMonitor) + registeredCallbacks.toList()
+        snapshot.forEach { action(it) }
+    }
+
+    private fun startAndResume(activity: Activity) {
+        dispatchLifecycleEvent { it.onActivityStarted(activity) }
+        dispatchLifecycleEvent { it.onActivityResumed(activity) }
+    }
+
+    private fun pauseAndStop(activity: Activity) {
+        dispatchLifecycleEvent { it.onActivityPaused(activity) }
+        dispatchLifecycleEvent { it.onActivityStopped(activity) }
+    }
+
+    private fun navigate(from: Activity, to: Activity) {
+        dispatchLifecycleEvent { it.onActivityPaused(from) }
+        startAndResume(to)
+        dispatchLifecycleEvent { it.onActivityStopped(from) }
     }
 }

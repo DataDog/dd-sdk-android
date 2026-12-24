@@ -76,6 +76,7 @@ import java.util.concurrent.TimeUnit
  * @param executorServiceFactory Custom factory for executors, used only in unit-tests
  * @param buildSdkVersionProvider Build.VERSION.SDK_INT provider used for the test
  * @param remoteConfigServiceFactory Factory for creating the remote config service, defaults to the real implementation
+ * @param processLifecycleMonitorProvider Provider of the [ProcessLifecycleMonitor] of the process, replaced in unit-tests
  */
 @Suppress("TooManyFunctions")
 internal class DatadogCore(
@@ -86,14 +87,17 @@ internal class DatadogCore(
     // only for unit tests
     private val executorServiceFactory: FlushableExecutorService.Factory? = null,
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
-    private val remoteConfigServiceFactory: RemoteConfigService.Factory = DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY
+    private val remoteConfigServiceFactory: RemoteConfigService.Factory = DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY,
+    private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
+        ProcessLifecycleMonitor.install(it)
+    }
 ) : InternalSdkCore {
 
     internal lateinit var coreFeature: CoreFeature
 
     internal var remoteConfigService: RemoteConfigService? = null
 
-    internal var rcLifecycleMonitor: ProcessLifecycleMonitor? = null
+    internal var rcLifecycleCallback: RemoteConfigLifecycleCallback? = null
 
     private lateinit var shutdownHook: Thread
 
@@ -107,6 +111,8 @@ internal class DatadogCore(
         get() = coreFeature.initialized.get()
 
     private var processLifecycleMonitor: ProcessLifecycleMonitor? = null
+
+    private var processLifecycleCallback: ProcessLifecycleCallback? = null
 
     @Suppress("UnsafeThirdPartyFunctionCall") // the argument is always empty
     internal val featureContextUpdateReceivers: MutableSet<FeatureContextUpdateReceiver> =
@@ -149,7 +155,8 @@ internal class DatadogCore(
             coreFeature,
             contextProvider,
             feature,
-            internalLogger
+            internalLogger,
+            processLifecycleMonitor
         )
         features[feature.name] = sdkFeature
         sdkFeature.initialize(appContext, instanceId)
@@ -504,6 +511,8 @@ internal class DatadogCore(
 
         applyAdditionalConfiguration(mutableConfig.additionalConfig)
 
+        processLifecycleMonitor = (appContext as? Application)?.let { processLifecycleMonitorProvider(it) }
+
         setupRemoteConfiguration(mutableConfig)
 
         mutableConfig = mutableConfig.copy(
@@ -515,7 +524,7 @@ internal class DatadogCore(
             initializeCrashReportFeature()
         }
 
-        setupLifecycleMonitorCallback(appContext)
+        setupLifecycleMonitorCallback()
 
         setupShutdownHook()
         sendCoreConfigurationTelemetryEvent(mutableConfig)
@@ -561,11 +570,10 @@ internal class DatadogCore(
         remoteConfigService?.syncWithRemote()
 
         val service = remoteConfigService ?: return
-        if (appContext is Application && coreFeature.isMainProcess) {
-            rcLifecycleMonitor = ProcessLifecycleMonitor(
-                RemoteConfigLifecycleCallback(service)
-            ).apply {
-                appContext.registerActivityLifecycleCallbacks(this)
+        val monitor = processLifecycleMonitor
+        if (monitor != null && coreFeature.isMainProcess) {
+            rcLifecycleCallback = RemoteConfigLifecycleCallback(service).also {
+                monitor.addCallback(it)
             }
         }
     }
@@ -631,17 +639,14 @@ internal class DatadogCore(
         }
     }
 
-    private fun setupLifecycleMonitorCallback(appContext: Context) {
-        if (appContext is Application) {
-            processLifecycleMonitor = ProcessLifecycleMonitor(
-                ProcessLifecycleCallback(
-                    appContext,
-                    name,
-                    internalLogger
-                )
-            ).apply {
-                appContext.registerActivityLifecycleCallbacks(this)
-            }
+    private fun setupLifecycleMonitorCallback() {
+        val monitor = processLifecycleMonitor ?: return
+        processLifecycleCallback = ProcessLifecycleCallback(
+            appContext,
+            name,
+            internalLogger
+        ).also {
+            monitor.addCallback(it)
         }
     }
 
@@ -746,17 +751,11 @@ internal class DatadogCore(
             features.remove(it)?.stop()
         }
 
-        val lifecycleMonitor = processLifecycleMonitor
-        if (appContext is Application && lifecycleMonitor != null) {
-            appContext.unregisterActivityLifecycleCallbacks(lifecycleMonitor)
-        }
-        processLifecycleMonitor = null
+        processLifecycleCallback?.let { processLifecycleMonitor?.removeCallback(it) }
+        processLifecycleCallback = null
 
-        val rcMonitor = rcLifecycleMonitor
-        if (appContext is Application && rcMonitor != null) {
-            appContext.unregisterActivityLifecycleCallbacks(rcMonitor)
-        }
-        rcLifecycleMonitor = null
+        rcLifecycleCallback?.let { processLifecycleMonitor?.removeCallback(it) }
+        rcLifecycleCallback = null
         remoteConfigService?.stop()
         remoteConfigService = null
 

@@ -199,12 +199,8 @@ public final class com/datadog/android/internal/heatmaps/NoOpHeatmapIdentifierRe
 }
 
 public final class com/datadog/android/internal/lifecycle/ProcessLifecycleMonitor : android/app/Application$ActivityLifecycleCallbacks {
-	public fun <init> (Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Callback;)V
-	public final fun getActivitiesResumedCounter ()Ljava/util/concurrent/atomic/AtomicInteger;
-	public final fun getActivitiesStartedCounter ()Ljava/util/concurrent/atomic/AtomicInteger;
-	public final fun getCallback ()Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Callback;
-	public final fun getWasPaused ()Ljava/util/concurrent/atomic/AtomicBoolean;
-	public final fun getWasStopped ()Ljava/util/concurrent/atomic/AtomicBoolean;
+	public static final field Companion Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Companion;
+	public final fun addCallback (Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Callback;)V
 	public fun onActivityCreated (Landroid/app/Activity;Landroid/os/Bundle;)V
 	public fun onActivityDestroyed (Landroid/app/Activity;)V
 	public fun onActivityPaused (Landroid/app/Activity;)V
@@ -212,6 +208,7 @@ public final class com/datadog/android/internal/lifecycle/ProcessLifecycleMonito
 	public fun onActivitySaveInstanceState (Landroid/app/Activity;Landroid/os/Bundle;)V
 	public fun onActivityStarted (Landroid/app/Activity;)V
 	public fun onActivityStopped (Landroid/app/Activity;)V
+	public final fun removeCallback (Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Callback;)V
 }
 
 public abstract interface class com/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Callback {
@@ -219,6 +216,10 @@ public abstract interface class com/datadog/android/internal/lifecycle/ProcessLi
 	public abstract fun onResumed ()V
 	public abstract fun onStarted ()V
 	public abstract fun onStopped ()V
+}
+
+public final class com/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Companion {
+	public final fun install (Landroid/app/Application;)Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor;
 }
 
 public final class com/datadog/android/internal/network/GraphQLHeaders : java/lang/Enum {

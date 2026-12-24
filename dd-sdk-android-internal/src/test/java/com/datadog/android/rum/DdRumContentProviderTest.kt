@@ -7,10 +7,12 @@
 package com.datadog.android.rum
 
 import android.app.ActivityManager
+import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.net.Uri
 import com.datadog.android.internal.forge.Configurator
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -22,10 +24,15 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.spy
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.net.URI
 
@@ -39,6 +46,9 @@ class DdRumContentProviderTest {
 
     lateinit var testedProvider: ContentProvider
 
+    @Mock
+    lateinit var mockApplication: Application
+
     @BeforeEach
     fun `set up`() {
         testedProvider = DdRumContentProvider()
@@ -47,6 +57,7 @@ class DdRumContentProviderTest {
     @AfterEach
     fun `tear down`() {
         DdRumContentProvider.processImportance = 0
+        ProcessLifecycleMonitor.clearInstalledMonitor()
     }
 
     // region onCreate
@@ -115,6 +126,20 @@ class DdRumContentProviderTest {
             assertThat(response1).isTrue
             assertThat(response2).isTrue
         }
+    }
+
+    @Test
+    fun `M install the process lifecycle monitor W onCreate()`() {
+        // Given
+        val provider = spy(DdRumContentProvider())
+        doReturn(mockApplication).whenever(provider).context
+        whenever(mockApplication.applicationContext) doReturn mockApplication
+
+        // When
+        provider.onCreate()
+
+        // Then
+        verify(mockApplication).registerActivityLifecycleCallbacks(ProcessLifecycleMonitor.install(mockApplication))
     }
 
     // endregion
