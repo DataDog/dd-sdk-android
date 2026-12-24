@@ -13,32 +13,15 @@ import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
-import com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport
 import com.datadog.android.sessionreplay.textdetection.internal.DbRegionFinder.FindResult
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Finds text on-device with LiteRT and returns bounding boxes. [executor] must run tasks serially.
- * [finderFactory] loads the model on the first detection. Loading failure disables detection for this instance.
- *
- * [canDetect] lets callers skip drawing captures over [maxPixels]; [maxInFlight] bounds queued bitmaps.
- * Requests rejected by these limits or by a stopped executor report [TextDetectionOutcome.Unavailable]
- * on the caller's thread. The detector checks [timeoutMs] between tiles across all backgrounds and readings.
- * It also checks whether the capture still needs a result before loading the model and between tiles.
- * The finder skips backgrounds where a full tile only needs one.
- *
- * Inversion helps the model find small light text.
- * If both readings miss tiny text, [TextDetectionOutcome.Unverifiable] lets the pipeline remember the placeholder.
- * Faint pixels outside detected masks fail closed. A uniform remainder can skip inversion on the default background.
- *
- * Each core binds the [TextDetectionExtensionSupport] detector to its own logger so failures are logged once per core.
- *
- * After [idleReleaseMs] of inactivity, the finder can close and reload on demand. The detector keeps one
- * idle check queued and lets it run, since cancelling executor tasks is reported as an error.
- * Checks reschedule while a request holds a slot or a newer detection has ended. [release]
- * stops admission before executor shutdown and queues the final model cleanup.
+ * Runs lazy-loaded LiteRT inference on the serial [executor].
+ * Idle checks run rather than being cancelled: the SDK reports cancelled tasks as errors.
+ * [release] closes admission before executor shutdown.
  */
 @Suppress("TooManyFunctions") // Small steps of one detector: its lifecycle, its idle release and its failures.
 internal class DbTextDetector(
@@ -199,7 +182,6 @@ internal class DbTextDetector(
         null
     }
 
-    // Each completed detection restarts the idle period.
     private fun armIdleRelease() {
         detectionsEnded++
         if (!idleCheckQueued && finder != null) queueIdleCheck()
@@ -222,8 +204,7 @@ internal class DbTextDetector(
         }
     }
 
-    // A rejected request can hold a slot briefly and release it without completing a detection on the executor.
-    // Keep checking while a slot is held, and restart the idle period if another detection has finished.
+    // Rejection can release a slot without running detect(), so the idle check must rearm itself.
     private fun releaseIfIdle(endedWhenQueued: Long) {
         idleCheckQueued = false
         if (finder == null) return

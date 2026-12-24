@@ -33,14 +33,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 import java.util.IdentityHashMap
 
-/**
- * Shared privacy, allocation limits and resource registration for native pixel captures.
- *
- * A view's raster may contain readable text, so it only survives when [canMaskText]. Otherwise it
- * always ends as a placeholder, and is not drawn at all rather than drawn on the UI thread to be discarded.
- * Text-free rasters, such as decorations, are always drawn. A raster that needs detection at a size that
- * [canDetectSize] refuses is not drawn either, and ends as detection would leave it.
- */
+/** Applies privacy and raster limits before drawing native pixel captures. */
 @Suppress("ReturnCount") // Privacy and size guards must exit before allocating or reading pixels.
 internal class ViewPixelCapture(
     private val internalLogger: InternalLogger,
@@ -189,7 +182,6 @@ internal class ViewPixelCapture(
         if (!isCapturable(pixels, view)) return null
         if (!skipsTextDetection && !canMaskText) return placeholderWireframe(context, bounds)
         if (!skipsTextDetection && !canDetectRaster(pixels)) {
-            // What a failed detection would leave of the capture.
             return when (failure) {
                 PixelFailure.PLACEHOLDER -> placeholderWireframe(context, bounds)
                 PixelFailure.OMIT -> null

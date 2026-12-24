@@ -33,68 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Resolves each [PendingPixelCapture] whose wireframe survived construction: text-region
- * masking (fails closed to a placeholder when text presence can't be verified), then hash/encode/
- * dedup/register via the existing [ResourceResolver] pipeline. Only ever replaces the exact
- * wireframes/child-references its own pending captures produced - everything else in the snapshot
- * passes through untouched.
- *
- * The [TextDetector] is optional third-party code, so neither its failures nor the data it reports can
- * leave a capture unresolved or upload unmasked pixels: a detector that throws before reporting a
- * result, or does not complete within [DETECTION_BUDGET_PERCENT] of the time left when processing
- * starts, resolves that capture to a placeholder, and the rest of the snapshot still completes. Only
- * the first result a detector reports counts, even if it throws afterwards. A cooperative detector can
- * stop when the capture has expired and its result cannot be cached. A call that blocks
- * holds the thread processing the snapshot: the timeout still ends it and the captures waiting behind
- * it, but the captures that skip detection start when it returns, and the snapshot is dropped at the
- * generation deadline if that is later.
- *
- * A result that its capture can no longer use never reaches the snapshot: once the generation has
- * expired or been accepted, [CaptureGenerationContext] invalidates every [CaptureWorkToken] this
- * processor created, and a capture that was given its placeholder keeps it. Such a result is still
- * masked and encoded, only to be remembered.
- *
- * Each resource that was encoded after masking is remembered by the [signatureGenerator] signature of
- * the pixels it came from, so that a later capture of the same pixels takes it without detecting
- * again. The signature must cover every pixel, as a hit stands in for the capture: it never encodes
- * the pixels it replaces, so a change that the signature missed shows the earlier masked pixels
- * instead of exposing text. When a result is remembered too late for its own capture, a recapture is
- * requested through [recaptureTrigger] so that the next capture uses it, and the results remembered
- * before that capture starts share it. These recaptures cannot keep the processor capturing: a result
- * is remembered only for pixels that an earlier capture had, and the next capture of them takes it
- * without detecting.
- *
- * A partial snapshot that settles more captures than the last one requests a recapture, so captures
- * turned away for want of a detector slot get another turn after detections free capacity.
- * Resolved resources and remembered unverifiable decisions both settle a capture.
- * A detection that reports no result after the detector returned may also have freed a slot of the detector:
- * its recognition ended, unless the detector timed out while it still runs. So while the last snapshot
- * had captures still needing detection it asks for a recapture too: the captures turned away for want of a
- * slot get another turn, and are turned away again if that slot is still held. Such a recapture is
- * requested once, and further ones wait for a snapshot in which every capture settled or more captures
- * settled than in the snapshot before, or changed pixels produce a newly remembered result. A detector
- * that keeps failing therefore cannot keep the processor
- * capturing, while content that needs several rounds of detection gets them. A recapture asked for in the
- * meantime goes out then.
- *
- * Captures of the same pixels share a detection. While one runs, another capture of those pixels
- * waits for its result instead of starting a new one, even if the detection began for an earlier
- * snapshot, and takes the resource that it resolved to. A capture that gives up waiting keeps its
- * placeholder, and the detection goes on to be remembered.
- *
- * A capture whose time ran out before its turn comes keeps its placeholder, and still detects when
- * its turn comes, only to remember the result: otherwise the captures behind a slow one would never
- * be detected, and a screen that does not change would keep its placeholders. These detections are
- * bounded as the others are, by what the detector admits at once.
- *
- * Pixels that no earlier capture had are not detected yet: the capture keeps its placeholder, and
- * [detectionAdmission] admits the pixels to detection when a later capture has them again. Content that
- * changes with every capture therefore never reaches the detector, and content that stays is detected
- * on its second capture, which [detectionAdmission] makes happen once the screen is quiet.
- *
- * A capture that the detector cannot take at its size keeps its placeholder without being signed or
- * detected. So do the pixels that the detector once reported as unverifiable, as detecting them again
- * would give the same answer; they are remembered as the masked resources are.
+ * Masks and resolves pixel captures, falling back when text presence cannot be verified.
+ * Late results may warm the cache without changing an already-completed capture.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
@@ -108,15 +48,13 @@ internal class PixelFallbackSnapshotProcessor(
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
 
-    // The resource that each distinct set of pixels resolved to once its text was masked.
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val resolvedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
 
-    // The pixels that the detector reported as unverifiable, which keep their placeholder without detecting again.
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
 
-    // Retries wait for progress; record a request made while another is outstanding in the same transition.
+    // Preserve retry requests that arrive while another retry is pending.
     private val retryRecaptureLock = Any()
     private var retryRecaptureRequested = false
     private var retryRecaptureMissed = false
@@ -124,7 +62,7 @@ internal class PixelFallbackSnapshotProcessor(
     private val lastSettledCount = AtomicInteger(0)
     private val unsettledCapturesRemain = AtomicBoolean(false)
 
-    // A recapture for remembered results that no snapshot has started for yet, which later results share.
+    // Late results share a recapture until the next snapshot starts.
     private val rememberedRecapturePending = AtomicBoolean(false)
 
     override fun process(
@@ -309,17 +247,6 @@ internal class PixelFallbackSnapshotProcessor(
         )
     }
 
-    /**
-     * Resolves one [PendingPixelCapture] to exactly one [PixelOutcome], whichever of the detector's
-     * callback, a failure or the detection timeout comes first. Those race from different threads, so
-     * [stage] is the only state and each of its changes is a single compare-and-set: whoever makes the
-     * change owns the outcome.
-     *
-     * A capture of pixels that a running detection already covers does not start another one: it waits
-     * for that detection to end and takes the resource that it resolved to, or falls back on a
-     * placeholder if there is none. The capture that started a detection ends it on every path, so that
-     * no waiting capture depends on a result that cannot come.
-     */
     @Suppress("TooManyFunctions") // The steps of one capture's resolution, which share its state.
     private inner class CaptureResolution(
         private val capture: PendingPixelCapture,
@@ -333,16 +260,12 @@ internal class PixelFallbackSnapshotProcessor(
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
         private val detectionReported = AtomicBoolean(false)
 
-        // Reaches the whole snapshot, so it is dropped once delivered: a detection that goes on after this capture
-        // has its outcome, only to remember the result, then keeps no more than this capture reachable. Only the
-        // thread that moves the stage to DONE touches it.
+        // Only the thread entering DONE accesses this receiver, which otherwise retains the whole snapshot.
         private var onOutcome: ((PixelOutcome) -> Unit)? = onOutcome
 
-        // The detection that this capture started, which only it may end.
         @Volatile
         private var started: InFlightDetections.Detection? = null
 
-        // The detection that this capture waits for.
         @Volatile
         private var waitingFor: InFlightDetections.Detection? = null
 
@@ -362,7 +285,6 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        // Also ends a capture that has not started, which still detects when its turn comes, only to remember.
         fun failClosedIfUndetected() {
             if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
                 waitingFor?.unfollow(this)
@@ -380,9 +302,7 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        // The signature is taken before the detector or the masking touch the pixels. A capture that already has its
-        // placeholder, from the timeout or an expired generation, goes on: its result is only remembered. A capture that
-        // the detector cannot take is not signed, as nothing would be remembered for it.
+        // Expired captures can still warm the cache; sign the pixels before masking mutates them.
         private fun detect(detector: TextDetector) {
             advance(Stage.PENDING, Stage.DETECTING)
             val bitmap = capture.bitmap
@@ -403,10 +323,8 @@ internal class PixelFallbackSnapshotProcessor(
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
 
-                // Detecting these pixels again would give the same answer.
                 isUnverifiable -> failClosed(isSettled = true)
 
-                // Detected when a later capture has the same pixels.
                 signature != null && !detectionAdmission.admits(signature) -> failClosed()
 
                 signature == null || startsDetection(signature) -> callDetector(detector, signature)
@@ -432,7 +350,6 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        // False when a running detection covers the pixels, which this capture then waits for.
         private fun startsDetection(signature: Long): Boolean =
             when (val joined = inFlightDetections.join(signature, this)) {
                 is InFlightDetections.Joined.Leads -> {
@@ -442,7 +359,6 @@ internal class PixelFallbackSnapshotProcessor(
 
                 is InFlightDetections.Joined.Follows -> {
                     waitingFor = joined.detection
-                    // A capture that already has its placeholder has no use for the result: the detection remembers it.
                     if (stage.get() == Stage.DONE) joined.detection.unfollow(this)
                     false
                 }
@@ -450,8 +366,6 @@ internal class PixelFallbackSnapshotProcessor(
 
         private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
-        // A result that comes after the detector returned ended its recognition, which freed its slot, or reports
-        // a timeout, after which the recognition can still hold it.
         private fun onDetection(detection: TextDetectionOutcome, signature: Long?, ranToTheEnd: Boolean) {
             if (!detectionReported.compareAndSet(false, true)) {
                 internalLogger.log(
@@ -473,8 +387,7 @@ internal class PixelFallbackSnapshotProcessor(
                 failClosed()
                 remember(detection, signature)
             }
-            // The captures that the detector turned away for want of a slot get another turn. A recognition that
-            // ends with a result asks for the recapture itself, once it is remembered.
+            // Async failures may free a slot; successful results request recapture after encoding.
             if (ranToTheEnd && detection !is TextDetectionOutcome.Detected && unsettledCapturesRemain.get()) {
                 requestRetryRecapture()
             }
@@ -494,7 +407,6 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        // This capture has its placeholder already, so only the next capture of the same pixels gains.
         private fun remember(detection: TextDetectionOutcome, signature: Long?) {
             if (signature != null && detection is TextDetectionOutcome.Detected &&
                 maskRegions(capture.bitmap, detection.regions)
@@ -505,7 +417,6 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        // The pixels are remembered by their signature, which is null for a capture that was not detected.
         private fun encode(signature: Long?, forThisCapture: Boolean) {
             resourceResolver.resolveResourceIdFromBitmap(
                 capture.bitmap,
@@ -532,7 +443,6 @@ internal class PixelFallbackSnapshotProcessor(
             )
         }
 
-        // Nothing was resolved for the pixels, so the captures that wait for the detection fall back as well.
         private fun failDetection(isSettled: Boolean = false) {
             failClosed(isSettled)
             started?.end(resourceId = null)
@@ -615,8 +525,7 @@ internal class PixelFallbackSnapshotProcessor(
     // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
     private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
 
-    // No pixels or captures are retained. Only a fully recorded snapshot can reset another screen's retry gate;
-    // a timeout can finish while captures still wait for their turn to be signed.
+    // A timeout can finish before signing; incomplete content must not reopen the retry gate.
     private class SnapshotContent(private val captureCount: Int) {
         val hasNewResult = AtomicBoolean(false)
         private var combined = captureCount.toLong()
@@ -664,7 +573,6 @@ internal class PixelFallbackSnapshotProcessor(
         internal const val IGNORED_DETECTION_MESSAGE =
             "Text detection completed more than once; the extra result is ignored"
 
-        // A signature and a short value each: room in each cache for every distinct pixel capture on screen at once.
         private const val MAX_REMEMBERED_CONTENT_SIZE = 200
     }
 }

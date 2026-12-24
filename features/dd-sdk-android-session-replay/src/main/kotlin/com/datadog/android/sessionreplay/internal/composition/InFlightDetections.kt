@@ -9,15 +9,8 @@ package com.datadog.android.sessionreplay.internal.composition
 import java.util.concurrent.TimeUnit
 
 /**
- * The text detections that are running now, by the signature of the pixels they were started for.
- * A capture of pixels that a running detection already covers waits for its result instead of
- * starting another, so identical captures share one recognition and do not fill the detector's
- * limited slots.
- *
- * At most [MAX_RUNNING_DETECTIONS] detections are listed. While full, new detections still run but
- * are not shared. One cleanup task forgets lost entries after [maxAgeNs], even without another capture.
- * Forgetting only stops new captures from joining: a late result still reaches existing followers
- * and can be remembered by the capture that started it.
+ * Shares detections by pixel signature. Capacity and expiry limit the index, not the work:
+ * overflow detections run unshared, and expired entries can still deliver late results.
  */
 internal class InFlightDetections(
     private val timeProvider: CaptureTimeProvider,
@@ -31,22 +24,17 @@ internal class InFlightDetections(
 
     internal val size: Int get() = synchronized(lock) { running.size }
 
-    /** A capture that waits for the result of a detection that another capture started. */
     fun interface Follower {
-        /** The detection ended, with the resource that its pixels resolved to, or null if there is none. */
         fun onEnded(resourceId: String?)
     }
 
-    /** What [join] decided for a capture. */
     sealed interface Joined {
-        /** No detection covers the pixels: the capture starts one, and must [Detection.end] it. */
+        /** The caller owns [Detection.end]. */
         class Leads(val detection: Detection) : Joined
 
-        /** A detection covers the pixels: the capture is notified when it ends, unless it unfollows. */
         class Follows(val detection: Detection) : Joined
     }
 
-    /** Makes [follower] wait for the running detection of [signature], or starts that detection. */
     fun join(signature: Long, follower: Follower): Joined {
         var shouldScheduleCleanup = false
         val joined = synchronized(lock) {
@@ -90,13 +78,12 @@ internal class InFlightDetections(
         }
     }
 
-    /** One running detection, and the captures that wait for its result. */
     inner class Detection internal constructor(private val signature: Long, private val startedAtNs: Long) {
 
         private val followers = mutableListOf<Follower>()
         private var ended = false
 
-        /** Called by [join] with the registry lock held. False if the detection ended already. */
+        /** Caller holds the registry lock. */
         internal fun follow(follower: Follower): Boolean {
             if (!ended) {
                 @Suppress("UnsafeThirdPartyFunctionCall") // The list accepts any follower.
@@ -105,7 +92,6 @@ internal class InFlightDetections(
             return !ended
         }
 
-        /** The capture no longer waits, and its result is not needed any more. */
         fun unfollow(follower: Follower) {
             synchronized(lock) {
                 @Suppress("UnsafeThirdPartyFunctionCall") // The list accepts any follower.
@@ -113,7 +99,7 @@ internal class InFlightDetections(
             }
         }
 
-        /** Ends the detection, and tells the captures that wait. Only the first call does anything. */
+        /** Notifies followers once; the leader completes itself. */
         fun end(resourceId: String?) {
             val waiting = synchronized(lock) {
                 if (ended) return

@@ -22,31 +22,14 @@ import androidx.annotation.UiThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.composition.ViewPixelCapture
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
-import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
 
 /**
- * Rasterizing fallback for any [View]/[ViewGroup] [fallbackMapper] alone can't faithfully
- * represent: redraws the view into a bitmap via [View.draw] instead of describing it structurally.
- * Wraps [fallbackMapper] (the plain background-color-only fallback) as the escape hatch for every
- * case this mapper declines to handle itself - image privacy never disqualifies a region from
- * [fallbackMapper]'s own background-color capture, only from pixel capture.
+ * Raster fallback with structural [fallbackMapper] output when capture is refused.
+ * Image privacy is checked before drawing; text masking is a separate processing stage.
  *
- * Image privacy is checked before any drawing happens, using the exact semantics
- * [DefaultImageWireframeHelper] already applies to ordinary images: `MASK_ALL` always
- * placeholders, `MASK_LARGE_ONLY` placeholders only regions at or above
- * [IMAGE_DIMEN_CONSIDERED_PII_IN_DP] in either dimension. Text-region masking of whatever *is*
- * captured is a separate, later concern (`PixelFallbackSnapshotProcessor`) - it applies regardless
- * of the image privacy level that let capture proceed at all.
- *
- * A pixel capture is terminal, so containers stay on [fallbackMapper] unless [capturesContainers]
- * is set: a container's capture would stand in for children that are captured on their own. It
- * would also lose children drawn outside the container's bounds and composition hosts nested
- * inside it, which are decomposed rather than drawn.
- *
- * Without [canMaskText], that is with no text detector, a capture is a placeholder from the start,
- * so the view is never drawn, and so is one at a size that [canDetectSize] refuses.
+ * Containers are opt-in: one raster replaces their subtree and can lose overflow or nested Compose content.
  */
 internal class CapturedPixelFallbackMapper(
     private val fallbackMapper: CapturedViewMapper<View>,
