@@ -1108,22 +1108,64 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
-    fun `M leave the timeout to expire W process { detection completes before process returns }`(
-        @StringForgery fakeScope: String
+    fun `M remove the timeout W process { detection completes before process returns }`(
+        @StringForgery fakeScope: String,
+        @LongForgery(min = 2147483648L, max = Long.MAX_VALUE - 2) fakeOwnerId: Long,
+        @Mock mockIdentityFactory: CompositionIdentityFactory,
+        @Mock mockBitmap: Bitmap,
+        @Mock mockWorkToken: CaptureWorkToken
     ) {
         // Given
-        val fixture = Fixture(fakeScope)
-        val processed = process(
-            fixture,
+        val fakeOwner = CapturedIdentity(
+            scope = RumViewIdentityScope(fakeScope),
+            kind = CapturedIdentityKind.VIEW,
+            wireframeKind = null,
+            namespace = emptyList(),
+            localId = fakeScope,
+            wireId = fakeOwnerId
+        )
+        val fakePixel = fakeOwner.copy(
+            kind = CapturedIdentityKind.WIREFRAME,
+            wireframeKind = CapturedWireframeKind.IMAGE,
+            wireId = fakeOwnerId + 1
+        )
+        val fakeBounds = CapturedBounds(0, 0, 100, 100)
+        val fakeSnapshot = CapturedFullSnapshot(
+            timestamp = 0L,
+            scope = fakeOwner.scope,
+            root = null,
+            layers = emptyList(),
+            wireframes = listOf(CapturedWireframe.Pixel(fakePixel, fakeBounds, resource = PixelResource.Unresolved)),
+            viewportSize = CapturedViewportSize(100, 100)
+        )
+        whenever(mockIdentityFactory.placeholderWireframe(fakeOwner)) doReturn fakePixel.copy(
+            wireframeKind = CapturedWireframeKind.PLACEHOLDER,
+            wireId = fakeOwnerId + 2
+        )
+        val fakeResults = mutableListOf<SnapshotProcessingResult>()
+        val testedProcessor = createProcessor(
             textDetector { _, onComplete -> onComplete(TextDetectionOutcome.Unavailable) }
+        )
+        whenever(mockWorkToken.isValid()) doReturn true
+        val stubGeneration = mock<CaptureGenerationContext> {
+            on { id } doReturn 1L
+            on { isActive() } doReturn true
+            on { remainingBudgetNs() } doReturn FAKE_DEADLINE_NS
+            on { createWorkToken() } doReturn mockWorkToken
+        }
+        val fakeRequest = SnapshotProcessingRequest(
+            stubGeneration,
+            fakeSnapshot,
+            listOf(PendingPixelCapture(fakePixel, fakeOwner, mockBitmap)),
+            mockIdentityFactory
         )
 
         // When
-        fakeScheduler.scheduled.single().second()
+        testedProcessor.process(fakeRequest, SnapshotProcessingCallback { fakeResults += it })
 
         // Then
-        assertThat(fakeScheduler.cancelCount).isEqualTo(0)
-        assertThat(processed.results).hasSize(1)
+        assertThat(fakeScheduler.cancelCount).isEqualTo(1)
+        assertThat(fakeResults).hasSize(1)
     }
 
     @Test

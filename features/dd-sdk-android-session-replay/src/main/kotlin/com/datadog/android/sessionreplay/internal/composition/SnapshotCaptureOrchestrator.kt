@@ -101,12 +101,21 @@ internal class SnapshotCaptureOrchestrator(
     private fun beginCapture(scheduleId: Long) {
         val active = createActiveGeneration(scheduleId) ?: return scheduleCaptureIfRequested()
 
-        // Expiry timers fire once even after completion; stale generations are ignored by expire().
-        expiryScheduler.schedule(active.generation.remainingBudgetNs()) {
+        val expiry = expiryScheduler.schedule(active.generation.remainingBudgetNs()) {
             expire(active.generation)
         }
-        val isStillActive = synchronized(lock) { activeGeneration?.generation?.id == active.generation.id }
-        if (!isStillActive) return
+        val isStillActive = synchronized(lock) {
+            if (activeGeneration === active) {
+                active.expiry = expiry
+                true
+            } else {
+                false
+            }
+        }
+        if (!isStillActive) {
+            expiry.cancel()
+            return
+        }
 
         val captureResult = active.generation.runMainThreadCaptureUnit(admissionAlreadyGranted = true) {
             // Same metric and benchmark span as the legacy recorder, so the two pipelines compare directly.
@@ -212,6 +221,7 @@ internal class SnapshotCaptureOrchestrator(
             }
 
             activeGeneration = null
+            active.expiry.cancel()
             active.generation.release(active.processing)
             if (result is SnapshotProcessingResult.Completed) {
                 CompletedSnapshotCapture(active.generation, result.snapshot)
@@ -270,9 +280,11 @@ internal class SnapshotCaptureOrchestrator(
 
     private class ActiveGeneration(
         val generation: CaptureGenerationContext,
-        var processing: CancellableCaptureWork = CancellableCaptureWork.NONE
+        var processing: CancellableCaptureWork = CancellableCaptureWork.NONE,
+        var expiry: CancellableCaptureWork = CancellableCaptureWork.NONE
     ) {
         fun cancel() {
+            expiry.cancel()
             generation.expire()
         }
     }

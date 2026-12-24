@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.metrics.PerformanceMetric
 import com.datadog.android.core.metrics.TelemetryMetricType
+import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.recorder.RecordingTimeBank
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
@@ -294,10 +295,7 @@ internal class SnapshotCaptureOrchestratorTest {
         assertThat(fakeFixture.consumedCaptures).hasSize(1)
         assertThat(fakeFixture.consumedCaptures.single().generation).isEqualTo(processing.request.generation)
         assertThat(fakeFixture.consumedCaptures.single().snapshot).isSameAs(fakeFixture.fakeSnapshot)
-        // The expiry timer is deliberately never cancelled - see the fire-and-forget comment in
-        // SnapshotCaptureOrchestrator.beginCapture() - so it is still sitting there, unresolved,
-        // even after the generation it was guarding against has already completed successfully.
-        assertThat(fakeFixture.expiryTask().cancelled).isFalse()
+        assertThat(fakeFixture.expiryTask().cancelled).isTrue()
     }
 
     @Test
@@ -546,9 +544,7 @@ internal class SnapshotCaptureOrchestratorTest {
 
         // Then
         assertThat(fakeProcessing.cancelled).isTrue()
-        // The expiry timer is deliberately never cancelled - see the fire-and-forget comment in
-        // SnapshotCaptureOrchestrator.beginCapture().
-        assertThat(fakeFixture.expiryTask().cancelled).isFalse()
+        assertThat(fakeFixture.expiryTask().cancelled).isTrue()
     }
 
     @Test
@@ -596,9 +592,7 @@ internal class SnapshotCaptureOrchestratorTest {
         assertThat(fakeFixture.producerCaptures).isEqualTo(1)
         assertThat(fakeFixture.fakeProcessor.pending).isEmpty()
         assertThat(fakeFixture.consumedCaptures).isEmpty()
-        // The expiry timer is deliberately never cancelled - see the fire-and-forget comment in
-        // SnapshotCaptureOrchestrator.beginCapture().
-        assertThat(fakeFixture.expiryTask().cancelled).isFalse()
+        assertThat(fakeFixture.expiryTask().cancelled).isTrue()
     }
 
     @Test
@@ -942,7 +936,14 @@ internal class SnapshotCaptureOrchestratorTest {
 
     private class Fixture(
         forge: Forge,
-        snapshotToProduce: CapturedFullSnapshot? = forge.aCompositionTestTree().snapshot,
+        snapshotToProduce: CapturedFullSnapshot? = CapturedFullSnapshot(
+            timestamp = forge.aLong(min = 0L),
+            scope = RumViewIdentityScope(forge.anAlphabeticalString()),
+            root = null,
+            layers = emptyList(),
+            wireframes = emptyList(),
+            viewportSize = CapturedViewportSize(0L, 0L)
+        ),
         timeBudget: CaptureTimeBudget = CaptureTimeBudget.UNLIMITED,
         mainThreadExecutor: FakeMainThreadExecutor = FakeMainThreadExecutor(),
         producerExecutionNs: Long = 0L,

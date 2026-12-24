@@ -24,6 +24,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.ScheduledExecutorService
@@ -99,20 +100,25 @@ internal class AndroidCaptureExecutionTest {
     }
 
     @Test
-    fun `M cancel scheduled future without interruption W cancel()`(@LongForgery(min = 0L) fakeDelayNs: Long) {
+    fun `M clear the action without cancelling its future W cancel()`(@LongForgery(min = 0L) fakeDelayNs: Long) {
         // Given
         val mockExecutor: ScheduledExecutorService = mock()
         val mockFuture: ScheduledFuture<Any> = mock()
         whenever(mockExecutor.schedule(any<Runnable>(), eq(fakeDelayNs), eq(TimeUnit.NANOSECONDS)))
             .thenReturn(mockFuture)
         val testedScheduler = ExecutorCaptureTaskScheduler(mockExecutor, mock<InternalLogger>())
-        val fakeWork = testedScheduler.schedule(fakeDelayNs) {}
+        val fakeRunnable = argumentCaptor<Runnable>()
+        var fakeExecutions = 0
+        val fakeWork = testedScheduler.schedule(fakeDelayNs) { fakeExecutions++ }
+        verify(mockExecutor).schedule(fakeRunnable.capture(), eq(fakeDelayNs), eq(TimeUnit.NANOSECONDS))
 
         // When
         fakeWork.cancel()
+        fakeRunnable.firstValue.run()
 
         // Then
-        verify(mockFuture).cancel(false)
+        verifyNoInteractions(mockFuture)
+        assertThat(fakeExecutions).isZero()
     }
 
     @Test

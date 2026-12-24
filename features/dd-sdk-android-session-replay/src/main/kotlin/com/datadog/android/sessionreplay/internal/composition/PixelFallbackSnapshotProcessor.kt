@@ -118,8 +118,14 @@ internal class PixelFallbackSnapshotProcessor(
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val content = SnapshotContent(pending.size)
         val remaining = AtomicInteger(pending.size)
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts nullable work.
+        val timeout = AtomicReference<CancellableCaptureWork?>(null)
         val onCaptureDone: () -> Unit = {
-            if (remaining.decrementAndGet() == 0) finish(generation, snapshot, outcomes, content, callback)
+            if (remaining.decrementAndGet() == 0) {
+                cancelTimeout(timeout, generation)
+                finish(generation, snapshot, outcomes, content, callback)
+            }
         }
 
         val resolutions = pending.mapNotNull { capture ->
@@ -137,23 +143,29 @@ internal class PixelFallbackSnapshotProcessor(
         // Armed before any detector is called, so a call that blocks cannot stop the captures waiting for
         // detection from timing out.
         if (textDetector != null && remaining.get() > 0 && pending.any { !it.isResolvedWithoutDetection }) {
-            scheduleDetectionTimeout(generation, resolutions)
+            scheduleDetectionTimeout(generation, resolutions, timeout, remaining)
         }
         resolutions.forEach { it.start() }
 
         return CancellableCaptureWork.NONE
     }
 
-    // Left to run out once the captures are done: cancelling a task on the SDK's scheduled executor is
-    // reported as an uncaught exception to the user and to telemetry. A late run finds nothing waiting.
     private fun scheduleDetectionTimeout(
         generation: CaptureGenerationContext,
-        resolutions: List<CaptureResolution>
+        resolutions: List<CaptureResolution>,
+        timeout: AtomicReference<CancellableCaptureWork?>,
+        remaining: AtomicInteger
     ) {
         // Divided first: a generation without a practical deadline would overflow the product.
         val delayNs = generation.remainingBudgetNs() / PERCENT * DETECTION_BUDGET_PERCENT
-        detectionTimeoutScheduler.schedule(delayNs) {
+        val work = detectionTimeoutScheduler.schedule(delayNs) {
             resolutions.forEach { it.failClosedIfUndetected() }
+        }
+        @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this work.
+        timeout.set(work)
+        generation.track(work)
+        if (remaining.get() == 0) {
+            cancelTimeout(timeout, generation)
         }
     }
 
@@ -679,4 +691,15 @@ private fun CapturedWireframe.clipOver(other: CapturedBounds): CapturedClip? {
     val right = bounds.x + bounds.width - (clip?.right ?: 0)
     val bottom = bounds.y + bounds.height - (clip?.bottom ?: 0)
     return ClipBounds(CapturedBounds(left, top, right - left, bottom - top)).clip(other)
+}
+
+private fun cancelTimeout(
+    timeout: AtomicReference<CancellableCaptureWork?>,
+    generation: CaptureGenerationContext
+) {
+    @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts null.
+    timeout.getAndSet(null)?.let {
+        generation.release(it)
+        it.cancel()
+    }
 }
