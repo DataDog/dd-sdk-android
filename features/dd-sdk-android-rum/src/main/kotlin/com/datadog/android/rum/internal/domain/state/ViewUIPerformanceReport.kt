@@ -6,7 +6,6 @@
 package com.datadog.android.rum.internal.domain.state
 
 import com.datadog.android.internal.collections.EvictingQueue
-import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.Long
 import kotlin.math.max
 
@@ -30,10 +29,7 @@ internal class ViewUIPerformanceReport private constructor(
         minimumViewLifetimeThresholdNs: Long
     ) : this(
         viewStartedTimeStamp = viewStartedTimeStamp,
-        slowFramesRecords = EvictingQueue(
-            maxSize = maxSize,
-            delegate = ConcurrentLinkedDeque()
-        ),
+        slowFramesRecords = EvictingQueue(maxSize),
         minViewLifetimeThresholdNs = minimumViewLifetimeThresholdNs
     )
 
@@ -43,9 +39,9 @@ internal class ViewUIPerformanceReport private constructor(
         // lastOrNull here is a function of EvictingQueue, because generally for the queue it is O(N)
         get() = slowFramesRecords.lastOrNull()
 
+    // Not thread-safe: the caller must hold the lock on this report
     fun snapshot(): Snapshot = Snapshot(
         viewStartedTimeStamp = viewStartedTimeStamp,
-        // iterator over ConcurrentLinkedDeque is weekly consistent, but we are ok with that
         slowFramesRecords = slowFramesRecords.toList(),
         totalFramesDurationNs = totalFramesDurationNs,
         slowFramesDurationNs = slowFramesDurationNs,

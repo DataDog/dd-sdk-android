@@ -35,6 +35,8 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.quality.Strictness
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 
 @Extensions(
@@ -709,6 +711,49 @@ internal class DefaultSlowFramesListenerTest {
 
         // Then
         verify(mockMetricDispatcher).incrementMissedFrameCount(viewId)
+    }
+
+    @Test
+    fun `M return consistent reports W resolveReport { frames reported concurrently }`(forge: Forge) {
+        // Given
+        val fakeFrameCount = 1_000
+        // 1ns long frames with non-continuous gaps: records count is equal to the slow frames duration
+        val fakeFrames = List(fakeFrameCount) {
+            forge.aFrameData(
+                frameStartNanos = viewCreatedTimestampNs + it * NANOSECONDS_IN_MILLISECOND,
+                frameDurationUiNanos = 1L
+            )
+        }
+        testedListener = stubSlowFramesListener(
+            configuration = SlowFramesConfiguration(
+                maxSlowFramesAmount = fakeFrameCount,
+                maxSlowFrameThresholdNs = Long.MAX_VALUE,
+                continuousSlowFrameThresholdNs = 0L,
+                minViewLifetimeThresholdNs = 0L
+            )
+        )
+        testedListener.onViewCreated(viewId, viewCreatedTimestampNs)
+        val firstFrameLatch = CountDownLatch(1)
+        val frameThread = Thread {
+            fakeFrames.forEach {
+                testedListener.onFrame(it)
+                firstFrameLatch.countDown()
+            }
+        }
+
+        // When
+        frameThread.start()
+        firstFrameLatch.await(10, TimeUnit.SECONDS)
+        val reports = List(fakeFrameCount) {
+            testedListener.resolveReport(viewId, false, fakeViewDurationNs)
+        }
+        frameThread.join()
+        val finalReport = testedListener.resolveReport(viewId, true, fakeViewDurationNs)
+
+        // Then
+        assertThat(reports.map { it?.slowFramesRecords?.size?.toLong() })
+            .isEqualTo(reports.map { it?.slowFramesDurationNs })
+        assertThat(finalReport?.slowFramesRecords).isEqualTo(fakeFrames.map { it.toSlowFrame() })
     }
 
     private fun FrameData.toSlowFrame(
