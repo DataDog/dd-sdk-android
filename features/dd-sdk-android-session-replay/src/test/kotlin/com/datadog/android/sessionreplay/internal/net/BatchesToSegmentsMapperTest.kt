@@ -13,6 +13,7 @@ import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.utils.verifyLog
+import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
@@ -88,9 +89,9 @@ internal class BatchesToSegmentsMapperTest {
 
         // Then
         assertThat(mappedSegments.size).isEqualTo(fakeEnrichedRecords.size)
-        mappedSegments.forEachIndexed { index, pair ->
-            assertThat(pair.first).isEqualTo(fakeExpectedPairs[index].first)
-            assertThat(pair.second.toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
+        mappedSegments.forEachIndexed { index, mappedSegment ->
+            assertThat(mappedSegment.segment).isEqualTo(fakeExpectedPairs[index].first)
+            assertThat(mappedSegment.toJson().toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
         }
     }
 
@@ -122,9 +123,9 @@ internal class BatchesToSegmentsMapperTest {
         val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
 
         // Then
-        mappedSegments.forEachIndexed { index, pair ->
-            assertThat(pair.first).isEqualTo(fakeExpectedPairs[index].first)
-            assertThat(pair.second.toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
+        mappedSegments.forEachIndexed { index, mappedSegment ->
+            assertThat(mappedSegment.segment).isEqualTo(fakeExpectedPairs[index].first)
+            assertThat(mappedSegment.toJson().toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
         }
     }
 
@@ -156,12 +157,12 @@ internal class BatchesToSegmentsMapperTest {
         val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
 
         // Then
-        mappedSegments.forEachIndexed { index, pair ->
-            val serializedRecordStartTimestamp = pair.second.getAsJsonPrimitive("start")
+        mappedSegments.forEachIndexed { index, mappedSegment ->
+            val serializedRecordStartTimestamp = mappedSegment.toJson().getAsJsonPrimitive("start")
                 ?.asLong
-            assertThat(pair.first.start).isEqualTo(serializedRecordStartTimestamp)
-            assertThat(pair.first).isEqualTo(fakeExpectedPairs[index].first)
-            assertThat(pair.second.toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
+            assertThat(mappedSegment.segment.start).isEqualTo(serializedRecordStartTimestamp)
+            assertThat(mappedSegment.segment).isEqualTo(fakeExpectedPairs[index].first)
+            assertThat(mappedSegment.toJson().toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
         }
     }
 
@@ -193,12 +194,12 @@ internal class BatchesToSegmentsMapperTest {
         val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
 
         // Then
-        mappedSegments.forEachIndexed { index, pair ->
-            val serializedRecordEndTimestamp = pair.second.getAsJsonPrimitive("end")
+        mappedSegments.forEachIndexed { index, mappedSegment ->
+            val serializedRecordEndTimestamp = mappedSegment.toJson().getAsJsonPrimitive("end")
                 ?.asLong
-            assertThat(pair.first.end).isEqualTo(serializedRecordEndTimestamp)
-            assertThat(pair.first).isEqualTo(fakeExpectedPairs[index].first)
-            assertThat(pair.second.toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
+            assertThat(mappedSegment.segment.end).isEqualTo(serializedRecordEndTimestamp)
+            assertThat(mappedSegment.segment).isEqualTo(fakeExpectedPairs[index].first)
+            assertThat(mappedSegment.toJson().toString()).isEqualTo(fakeExpectedPairs[index].second.toString())
         }
     }
 
@@ -311,8 +312,8 @@ internal class BatchesToSegmentsMapperTest {
         val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
         val expectedRecordsSize = fakeRecords.size - removedRecords
         assertThat(mappedSegments.size).isEqualTo(1)
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson()
             .getAsJsonArray(BatchesToSegmentsMapper.RECORDS_KEY)
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
     }
@@ -398,8 +399,8 @@ internal class BatchesToSegmentsMapperTest {
         val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
         assertThat(mappedSegments.size).isEqualTo(1)
         val expectedRecordsSize = fakeRecords.size - removedRecords
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second.getAsJsonArray(
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson().getAsJsonArray(
             BatchesToSegmentsMapper.RECORDS_KEY
         )
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
@@ -489,8 +490,8 @@ internal class BatchesToSegmentsMapperTest {
         // Then
         val expectedRecordsSize = fakeRecords.size - removedRecords
         assertThat(mappedSegments.size).isEqualTo(1)
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson()
             .getAsJsonArray(BatchesToSegmentsMapper.RECORDS_KEY)
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
     }
@@ -579,8 +580,8 @@ internal class BatchesToSegmentsMapperTest {
         // Then
         val expectedRecordsSize = fakeRecords.size - removedRecords
         assertThat(mappedSegments.size).isEqualTo(1)
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson()
             .getAsJsonArray(BatchesToSegmentsMapper.RECORDS_KEY)
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
     }
@@ -635,8 +636,8 @@ internal class BatchesToSegmentsMapperTest {
         // Then
         val expectedRecordsSize = fakeRecords.size - removedRecords
         assertThat(mappedSegments.size).isEqualTo(1)
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson()
             .getAsJsonArray(BatchesToSegmentsMapper.RECORDS_KEY)
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
     }
@@ -684,10 +685,61 @@ internal class BatchesToSegmentsMapperTest {
 
         // Then
         val expectedRecordsSize = fakeRecords.size - removedRecords
-        assertThat(mappedSegments[0].first.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
-        val recordsAsJsonArray = mappedSegments[0].second
+        assertThat(mappedSegments[0].segment.recordsCount.toInt()).isEqualTo(expectedRecordsSize)
+        val recordsAsJsonArray = mappedSegments[0].toJson()
             .getAsJsonArray(BatchesToSegmentsMapper.RECORDS_KEY)
         assertThat(recordsAsJsonArray?.size()).isEqualTo(expectedRecordsSize)
+    }
+
+    @Test
+    fun `M order the records by timestamp W map { events of the same view overlap }`(
+        @Forgery fakeRumContext: SessionReplayRumContext,
+        forge: Forge
+    ) {
+        // Given
+        val fakeRecords = forge.aList(size = forge.anInt(min = 10, max = 20)) {
+            getForgery<MobileSegment.MobileRecord>()
+        }
+        val fakeBatchData = fakeRecords.chunked(forge.anInt(min = 1, max = 5)).map {
+            EnrichedRecord(
+                applicationId = fakeRumContext.applicationId,
+                sessionId = fakeRumContext.sessionId,
+                viewId = fakeRumContext.viewId,
+                records = it
+            ).toJson().toByteArray()
+        }
+
+        // When
+        val mappedSegments = testedMapper.map(datadogContext, fakeBatchData)
+
+        // Then
+        assertThat(mappedSegments.single().records.map { it.toJsonString() })
+            .isEqualTo(fakeRecords.sortedBy { it.timestamp() }.map { it.toJson().toString() })
+    }
+
+    @Test
+    fun `M drop only the malformed event W map { truncated event }`(
+        @Forgery fakeEnrichedRecord: EnrichedRecord,
+        @Forgery fakeRecord: MobileSegment.MobileRecord
+    ) {
+        // Given
+        val fakeEvent = fakeEnrichedRecord.copy(records = listOf(fakeRecord)).toJson()
+
+        // When
+        val mappedSegments = testedMapper.map(
+            datadogContext,
+            listOf(fakeEvent.dropLast(1).toByteArray(), fakeEvent.toByteArray())
+        )
+
+        // Then
+        assertThat(mappedSegments.single().records.map { it.toJsonString() })
+            .isEqualTo(listOf(fakeRecord.toJson().toString()))
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.TELEMETRY,
+            BatchesToSegmentsMapper.UNABLE_TO_DESERIALIZE_ENRICHED_RECORD_ERROR_MESSAGE,
+            throwableClass = JsonParseException::class.java
+        )
     }
 
     // region Internal
