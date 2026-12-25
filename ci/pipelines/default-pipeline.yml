@@ -95,10 +95,12 @@ stages:
     GRADLE_OPTS: "-DsdkCommitSha1=$CI_COMMIT_SHA"
 
 .base-gradle-cache-job:
-  variables:
-    CACHE_FALLBACK_KEY: "develop"
   cache:
     key: $CI_COMMIT_REF_SLUG
+    # Unlike the global CACHE_FALLBACK_KEY, per-cache fallback keys get the same protected suffix and
+    # clear-cache index as `key`, so new branches fall back to the cache that develop keeps refreshing.
+    fallback_keys:
+      - develop
     paths:
       - cache/caches/
       - cache/wrapper/
