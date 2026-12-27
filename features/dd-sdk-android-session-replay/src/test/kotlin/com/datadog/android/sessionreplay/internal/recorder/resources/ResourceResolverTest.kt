@@ -138,6 +138,12 @@ internal class ResourceResolverTest {
     lateinit var mockPendingImageRequests: PendingImageRequests
 
     @Mock
+    lateinit var mockImageRequest: PendingImageRequests.Request
+
+    @Mock
+    lateinit var mockResourceItemCreationHandler: ResourceItemCreationHandler
+
+    @Mock
     lateinit var mockCopiedBitmap: Bitmap
 
     @Mock
@@ -338,6 +344,7 @@ internal class ResourceResolverTest {
         // Then
         verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
     }
+
 
     @Test
     fun `M use original drawable for cache write W resolveResourceIdFromDrawable() { cache miss }`(
@@ -2032,6 +2039,90 @@ internal class ResourceResolverTest {
 
     // endregion
 
+    @Test
+    fun `M reencode cached resource W resolveResourceIdFromBitmap { resource window expired }`() {
+        // Given
+        useExpiredResourceWindow()
+        whenever(mockBitmapCachesManager.getFromResourceCache(any())).thenReturn(fakeResourceId)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockBitmap).copy(Bitmap.Config.ARGB_8888, false)
+        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockImageRequest).onSuccess(fakeResourceId)
+        verifyNoInteractions(mockSerializerCallback)
+    }
+
+    @Test
+    fun `M reencode cached resource W resolveResourceIdFromDrawable { resource window expired }`() {
+        // Given
+        useExpiredResourceWindow()
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey)).thenReturn(fakeResourceId)
+
+        // When
+        testedResourceResolver.resolveResourceIdFromDrawable(
+            mockResources,
+            mockDisplayMetrics,
+            mockDrawable,
+            mockDrawableCopier,
+            fakeBitmapWidth,
+            fakeBitmapHeight,
+            null,
+            mockSerializerCallback
+        )
+
+        // Then
+        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockImageRequest).onSuccess(fakeResourceId)
+        verifyNoInteractions(mockSerializerCallback)
+    }
+
+    @Test
+    fun `M reencode cached resource W resolveResourceIdFromPath { resource window expired }`(@Mock mockPath: Path) {
+        // Given
+        useExpiredResourceWindow()
+        whenever(mockBitmapCachesManager.getFromResourceCache(fakeResourceKey)).thenReturn(fakeResourceId)
+        whenever(mockPathUtils.convertPathToBitmap(any(), any(), any(), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        testedResourceResolver.resolveResourceIdFromPath(
+            path = mockPath,
+            strokeColor = 0,
+            strokeWidth = 1,
+            desiredWidth = fakeBitmapWidth,
+            desiredHeight = fakeBitmapHeight,
+            customResourceIdCacheKey = fakeResourceKey,
+            resourceResolverCallback = mockSerializerCallback
+        )
+
+        // Then
+        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockImageRequest).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M reencode cached resource W resolveResourceIdFromBitmap { alpha8 resource window expired }`(
+        @Mock mockCacheKey: Alpha8CacheKey
+    ) {
+        // Given
+        useExpiredResourceWindow()
+        whenever(mockBitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
+        useAlpha8Copy(mockBitmap)
+        whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Copy)).thenReturn(mockCacheKey)
+        whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(fakeResourceId)
+        whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Copy)).thenReturn(mockCopiedBitmap)
+
+        // When
+        resolveBitmap(mockSerializerCallback)
+
+        // Then
+        verify(mockAlpha8BitmapConverter).convertAlpha8BitmapToArgb8888(mockAlpha8Copy)
+        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockImageRequest).onSuccess(fakeResourceId)
+    }
+
     // region Alpha8 bitmap tests
 
     @Test
@@ -2119,7 +2210,9 @@ internal class ResourceResolverTest {
 
     private fun createResourceResolver(
         pendingImageRequests: PendingImageRequests = PendingImageRequests(mockLogger, maxHeapBytes = Long.MAX_VALUE),
-        drawableReferenceFactory: (Drawable) -> WeakReference<Drawable> = { WeakReference(it) }
+        drawableReferenceFactory: (Drawable) -> WeakReference<Drawable> = { WeakReference(it) },
+        resourceItemCreationHandler: ResourceItemCreationHandler = ResourceItemCreationHandler(mockRecordedDataQueueHandler),
+        resourceIdIsCurrent: (String) -> Boolean = { true }
     ): ResourceResolver = ResourceResolver(
         applicationContext = mockApplicationContext,
         logger = mockLogger,
@@ -2136,7 +2229,9 @@ internal class ResourceResolverTest {
         drawableReferenceFactory = drawableReferenceFactory,
         buildSdkVersionProvider = mockBuildSdkVersionProvider,
         reservationEstimator = mockReservationEstimator,
-        bitmapCopier = mockBitmapCopier
+        bitmapCopier = mockBitmapCopier,
+        resourceItemCreationHandler = resourceItemCreationHandler,
+        resourceIdIsCurrent = resourceIdIsCurrent
     )
 
     private fun resolveBitmap(callback: ResourceResolverCallback) {
@@ -2255,4 +2350,13 @@ internal class ResourceResolverTest {
             bitmapCreationCallback = any()
         )
     }
+    private fun useExpiredResourceWindow() {
+        whenever(mockPendingImageRequests.start(any(), any(), any(), any(), any())).thenReturn(mockImageRequest)
+        testedResourceResolver = createResourceResolver(
+            pendingImageRequests = mockPendingImageRequests,
+            resourceItemCreationHandler = mockResourceItemCreationHandler,
+            resourceIdIsCurrent = { false }
+        )
+    }
+
 }

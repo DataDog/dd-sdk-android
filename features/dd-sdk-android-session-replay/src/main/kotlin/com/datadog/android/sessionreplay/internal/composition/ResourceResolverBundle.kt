@@ -94,8 +94,10 @@ internal fun buildResourceResolver(
             registerResource = { identifier, data ->
                 @Suppress("ThreadSafety") // Invoked by the serial image worker.
                 recordedDataQueueHandler.addResourceItemFromImageWorker(identifier, data)
-            }
-        )
+            },
+            resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
+        ),
+        resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
     )
 
     return ResourceResolverBundle(resourceResolver, recordedDataQueueHandler)

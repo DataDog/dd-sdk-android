@@ -197,8 +197,10 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
                 registerResource = { identifier, data ->
                     @Suppress("ThreadSafety") // Invoked by the serial image worker.
                     imageResourceQueue.addResourceItemFromImageWorker(identifier, data)
-                }
-            )
+                },
+                resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
+            ),
+            resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
         )
 
         this.adaptiveCaptureSchedulingEnabled = adaptiveCaptureSchedulingEnabled

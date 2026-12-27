@@ -41,6 +41,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -79,7 +80,7 @@ internal class ResourceDataStoreManagerTest {
     @StringForgery
     lateinit var fakeHash: String
 
-    @LongForgery(min = DATASTORE_EXPIRATION_MS + 1, max = Long.MAX_VALUE - 1)
+    @LongForgery(min = DATASTORE_EXPIRATION_MS + 1, max = Long.MAX_VALUE - DATASTORE_EXPIRATION_MS - 1)
     var fakeCurrentTimestampMs: Long = 0L
 
     @BeforeEach
@@ -299,7 +300,7 @@ internal class ResourceDataStoreManagerTest {
     }
 
     @Test
-    fun `M refresh stored date W markResourceAsSentIfNew { valid entry was loaded }`(
+    fun `M preserve window start W markResourceAsSentIfNew { valid entry was loaded }`(
         forge: Forge
     ) {
         // Given
@@ -332,7 +333,141 @@ internal class ResourceDataStoreManagerTest {
 
         assertThat(
             resourceHashesEntryCaptor.firstValue.lastUpdateDateNs.toLong()
-        ).isEqualTo(fakeCurrentTimestampMs)
+        ).isEqualTo(fakeCurrentTimestampMs - 1)
+    }
+
+    @Test
+    fun `M expire active history W markResourceAsSentIfNew + isPreviouslySentResource { fixed window }`() {
+        // Given
+        setFetchDataSuccess(null)
+        testedDataStoreManager = createManager()
+        testedDataStoreManager.markResourceAsSentIfNew(fakeHash)
+        whenever(mockTimeProvider.getDeviceTimestampMillis())
+            .thenReturn(fakeCurrentTimestampMs + DATASTORE_EXPIRATION_MS - 1)
+        testedDataStoreManager.markResourceAsSentIfNew("recent-$fakeHash")
+        assertThat(testedDataStoreManager.isPreviouslySentResource(fakeHash)).isTrue()
+
+        // When
+        whenever(mockTimeProvider.getDeviceTimestampMillis())
+            .thenReturn(fakeCurrentTimestampMs + DATASTORE_EXPIRATION_MS)
+        val expired = testedDataStoreManager.isPreviouslySentResource(fakeHash)
+        val wasNew = testedDataStoreManager.markResourceAsSentIfNew(fakeHash)
+
+        // Then
+        assertThat(expired).isFalse()
+        assertThat(wasNew).isTrue()
+        assertThat(testedDataStoreManager.isPreviouslySentResource(fakeHash)).isTrue()
+        assertThat(testedDataStoreManager.isPreviouslySentResource("recent-$fakeHash")).isFalse()
+        val entryCaptor = argumentCaptor<ResourceHashesEntry>()
+        verify(mockDataStoreHandler, times(3)).setValue(
+            key = eq(DATASTORE_HASHES_ENTRY_NAME),
+            data = entryCaptor.capture(),
+            version = eq(DATASTORE_VERSION),
+            callback = anyOrNull(),
+            serializer = eq(mockResourceHashesEntrySerializer)
+        )
+        assertThat(entryCaptor.allValues.map { it.lastUpdateDateNs.toLong() }).containsExactly(
+            fakeCurrentTimestampMs,
+            fakeCurrentTimestampMs,
+            fakeCurrentTimestampMs + DATASTORE_EXPIRATION_MS
+        )
+        assertThat(entryCaptor.lastValue.resourceHashes).containsExactly(fakeHash)
+    }
+
+    @Test
+    fun `M discard future history W isPreviouslySentResource + markResourceAsSentIfNew { clock moves back }`() {
+        // Given
+        setFetchDataSuccess(null)
+        testedDataStoreManager = createManager()
+        testedDataStoreManager.markResourceAsSentIfNew(fakeHash)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeCurrentTimestampMs - 1)
+
+        // When
+        val expired = testedDataStoreManager.isPreviouslySentResource(fakeHash)
+        val wasNew = testedDataStoreManager.markResourceAsSentIfNew(fakeHash)
+
+        // Then
+        assertThat(expired).isFalse()
+        assertThat(wasNew).isTrue()
+        assertThat(testedDataStoreManager.markResourceAsSentIfNew(fakeHash)).isFalse()
+    }
+
+    @Test
+    fun `M migrate write refreshed history W init { version one }`(forge: Forge) {
+        // Given
+        setFetchDataSuccess(
+            generateDataStoreContent(
+                forge,
+                isExpired = false,
+                currentTime = fakeCurrentTimestampMs,
+                version = 1,
+                resourceHashes = listOf(fakeHash)
+            )
+        )
+
+        // When
+        testedDataStoreManager = createManager()
+
+        // Then
+        assertThat(testedDataStoreManager.isPreviouslySentResource(fakeHash)).isFalse()
+        assertThat(testedDataStoreManager.isReady()).isTrue()
+        verify(mockDataStoreHandler).removeValue(eq(DATASTORE_HASHES_ENTRY_NAME), any())
+    }
+
+    @Test
+    fun `M bound persisted membership by window W markResourceAsSentIfNew { continuous recording }`() {
+        // Given
+        val fakeStartEpochMs = fakeCurrentTimestampMs / 2
+        whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeStartEpochMs)
+        setFetchDataSuccess(null)
+        testedDataStoreManager = createManager()
+        val fakeDayMs = DATASTORE_EXPIRATION_MS / 30
+        val fakeCounts = mutableListOf<Int>()
+        whenever(mockDataStoreHandler.setValue<ResourceHashesEntry>(any(), any(), any(), anyOrNull(), any()))
+            .thenAnswer { fakeCounts += it.getArgument<ResourceHashesEntry>(1).resourceHashes.size }
+
+        // When
+        repeat(90) { day ->
+            whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeStartEpochMs + day * fakeDayMs)
+            repeat(10) { testedDataStoreManager.markResourceAsSentIfNew("$fakeHash-$day-$it") }
+        }
+
+        // Then
+        assertThat(fakeCounts).hasSize(900)
+        assertThat(fakeCounts.maxOrNull()).isEqualTo(300)
+        assertThat(fakeCounts.last()).isEqualTo(300)
+    }
+
+    @Test
+    fun `M discard stale pending history W onSuccess { fetch delayed beyond the window }`() {
+        // Given
+        testedDataStoreManager = createManager()
+        val fetchCallback = argumentCaptor<DataStoreReadCallback<ResourceHashesEntry>>().also {
+            verify(mockDataStoreHandler).value(
+                key = eq(DATASTORE_HASHES_ENTRY_NAME),
+                version = anyOrNull(),
+                callback = it.capture(),
+                deserializer = eq(mockResourceHashesEntryDeserializer)
+            )
+        }.firstValue
+        testedDataStoreManager.markResourceAsSentIfNew(fakeHash)
+        whenever(mockTimeProvider.getDeviceTimestampMillis())
+            .thenReturn(fakeCurrentTimestampMs + DATASTORE_EXPIRATION_MS)
+
+        // When
+        fetchCallback.onSuccess(null)
+
+        // Then
+        val entryCaptor = argumentCaptor<ResourceHashesEntry>()
+        verify(mockDataStoreHandler).setValue(
+            key = eq(DATASTORE_HASHES_ENTRY_NAME),
+            data = entryCaptor.capture(),
+            version = eq(DATASTORE_VERSION),
+            callback = anyOrNull(),
+            serializer = eq(mockResourceHashesEntrySerializer)
+        )
+        assertThat(entryCaptor.firstValue.resourceHashes).isEmpty()
+        assertThat(testedDataStoreManager.isPreviouslySentResource(fakeHash)).isFalse()
     }
 
     // region init
@@ -547,6 +682,12 @@ internal class ResourceDataStoreManagerTest {
     }
 
     // endregion
+
+    private fun createManager(): ResourceDataStoreManager = ResourceDataStoreManager(
+        featureSdkCore = mockFeatureSdkCore,
+        resourceHashesSerializer = mockResourceHashesEntrySerializer,
+        resourceHashesDeserializer = mockResourceHashesEntryDeserializer
+    )
 
     private fun generateDataStoreContent(
         forge: Forge,

@@ -19,7 +19,8 @@ internal class ResourceItemCreationHandler(
     private val eagerDrain: Boolean = false,
     private val registerResource: (String, ByteArray) -> Unit = { identifier, resourceData ->
         recordedDataQueueHandler.addResourceItem(identifier, resourceData)
-    }
+    },
+    private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) {
     // This only avoids repeat queueing. ResourceDataStoreManager independently deduplicates uploads,
     // including IDs evicted from this recent history.
@@ -30,7 +31,7 @@ internal class ResourceItemCreationHandler(
 
     @Synchronized
     internal fun queueItem(resourceId: String, resourceData: ByteArray) {
-        if (resourceIdsSeen.add(resourceId)) {
+        if (resourceIdsSeen.add(resourceId) || !resourceIdIsCurrent(resourceId)) {
             if (resourceIdsSeen.size > MAX_RECENT_RESOURCES) {
                 val oldest = resourceIdsSeen.iterator()
                 @Suppress("UnsafeThirdPartyFunctionCall") // The locked set has more than the positive capacity.

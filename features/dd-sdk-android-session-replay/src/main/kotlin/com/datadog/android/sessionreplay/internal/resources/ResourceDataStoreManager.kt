@@ -28,7 +28,9 @@ internal class ResourceDataStoreManager(
     @Suppress("UnsafeThirdPartyFunctionCall") // map is initialized empty
     private val knownResources = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val knownResourcesLock = Any()
-    private val storedLastUpdateTimestampMs = AtomicLong(featureSdkCore.timeProvider.getDeviceTimestampMillis())
+
+    // Resource retention requires periodic reupload; writes must not extend this fixed window.
+    private val storedWindowStartEpochMs = AtomicLong(featureSdkCore.timeProvider.getDeviceTimestampMillis())
     private val isInitialized = AtomicBoolean(false) // has init finished executing its async actions
     private var hasUnpersistedResourceHashes = false
 
@@ -43,8 +45,6 @@ internal class ResourceDataStoreManager(
                 }
 
                 val lastUpdateTimestampMs = storedData.lastUpdateDateNs.toLong()
-                val storedHashes = storedData.resourceHashes
-
                 if (storedEntry.versionCode != DATASTORE_VERSION ||
                     didDataStoreExpire(lastUpdateTimestampMs)
                 ) {
@@ -60,9 +60,7 @@ internal class ResourceDataStoreManager(
                         }
                     )
                 } else {
-                    storedLastUpdateTimestampMs.set(lastUpdateTimestampMs)
-                    knownResources.addAll(storedHashes)
-                    finishedInitializingManager()
+                    finishedInitializingManager(storedData)
                 }
             },
             onFetchFailure = {
@@ -72,10 +70,11 @@ internal class ResourceDataStoreManager(
     }
 
     internal fun isPreviouslySentResource(resourceHash: String): Boolean =
-        knownResources.contains(resourceHash)
+        !didDataStoreExpire(storedWindowStartEpochMs.get()) && knownResources.contains(resourceHash)
 
     internal fun markResourceAsSentIfNew(resourceHash: String): Boolean {
         return synchronized(knownResourcesLock) {
+            resetExpiredWindow()
             if (!knownResources.add(resourceHash)) {
                 false
             } else {
@@ -94,8 +93,14 @@ internal class ResourceDataStoreManager(
 
     // region internal
 
-    private fun finishedInitializingManager() {
+    private fun finishedInitializingManager(storedData: ResourceHashesEntry? = null) {
         synchronized(knownResourcesLock) {
+            resetExpiredWindow()
+            val storedWindowStart = storedData?.lastUpdateDateNs?.toLong()
+            if (storedWindowStart != null && !didDataStoreExpire(storedWindowStart)) {
+                knownResources.addAll(storedData.resourceHashes)
+                storedWindowStartEpochMs.set(storedWindowStart)
+            }
             isInitialized.set(true)
             if (hasUnpersistedResourceHashes) {
                 hasUnpersistedResourceHashes = false
@@ -104,15 +109,20 @@ internal class ResourceDataStoreManager(
         }
     }
 
-    private fun writeResourcesToStore() {
-        // Refresh on every write, otherwise the persisted timestamp only reflects when the store
-        // was last loaded, not when it was last used, causing premature expiration on next init.
-        storedLastUpdateTimestampMs.set(featureSdkCore.timeProvider.getDeviceTimestampMillis())
+    private fun resetExpiredWindow() {
+        val currentEpochMs = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+        if (didDataStoreExpire(storedWindowStartEpochMs.get(), currentEpochMs)) {
+            // Reads can happen during capture; reclaim expired membership only while registering or loading hashes.
+            knownResources.clear()
+            storedWindowStartEpochMs.set(currentEpochMs)
+        }
+    }
 
+    private fun writeResourcesToStore() {
         val data = ResourceHashesEntry(
             // This generated model property keeps its legacy name for persisted-data compatibility.
-            // The datastore version identifies version 0 values as nanoseconds and version 1 as milliseconds.
-            lastUpdateDateNs = storedLastUpdateTimestampMs.get(),
+            // Version 0 used uptime ns, version 1 used last-write epoch ms, and version 2 fixes the window start.
+            lastUpdateDateNs = storedWindowStartEpochMs.get(),
             resourceHashes = knownResources.toList()
         )
 
@@ -155,18 +165,17 @@ internal class ResourceDataStoreManager(
             callback = callback
         )
 
-    private fun didDataStoreExpire(lastUpdateTimestampMs: Long): Boolean {
-        val currentTimestampMs = featureSdkCore.timeProvider.getDeviceTimestampMillis()
-
-        return lastUpdateTimestampMs !in 1..currentTimestampMs ||
-            currentTimestampMs - lastUpdateTimestampMs > DATASTORE_EXPIRATION_MS
-    }
+    private fun didDataStoreExpire(
+        windowStartEpochMs: Long,
+        currentEpochMs: Long = featureSdkCore.timeProvider.getDeviceTimestampMillis()
+    ): Boolean = windowStartEpochMs !in 1..currentEpochMs ||
+        currentEpochMs - windowStartEpochMs >= DATASTORE_EXPIRATION_MS
 
     // endregion
 
     internal companion object {
         internal const val DATASTORE_EXPIRATION_MS = DateUtils.DAY_IN_MILLIS * 30
         internal const val DATASTORE_HASHES_ENTRY_NAME = "resource-hash-store"
-        internal const val DATASTORE_VERSION = 1
+        internal const val DATASTORE_VERSION = 2
     }
 }

@@ -191,4 +191,25 @@ internal class ResourceItemCreationHandlerTest {
         assertThat(fakeRegistrations).containsExactly(fakeResourceId to fakeBytes)
         verifyNoInteractions(mockDataQueueHandler)
     }
+
+    @Test
+    fun `M register again W queueItem() { seen resource expired }`() {
+        // Given
+        val fakeBytes = fakeResourceId.toByteArray()
+        var fakeIsCurrent = true
+        testedHandler = ResourceItemCreationHandler(
+            mockDataQueueHandler,
+            resourceIdIsCurrent = { fakeIsCurrent }
+        )
+        testedHandler.queueItem(fakeResourceId, fakeBytes)
+        testedHandler.queueItem(fakeResourceId, fakeBytes)
+        fakeIsCurrent = false
+
+        // When
+        testedHandler.queueItem(fakeResourceId, fakeBytes)
+
+        // Then
+        verify(mockDataQueueHandler, times(2)).addResourceItem(fakeResourceId, fakeBytes)
+        assertThat(testedHandler.resourceIdsSeen).containsExactly(fakeResourceId)
+    }
 }

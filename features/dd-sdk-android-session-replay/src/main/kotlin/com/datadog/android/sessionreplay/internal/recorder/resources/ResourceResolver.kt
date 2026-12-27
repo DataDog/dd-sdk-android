@@ -59,7 +59,8 @@ internal class ResourceResolver(
     private val reservationEstimator: ImageReservationEstimator =
         ImageReservationEstimator(buildSdkVersionProvider, pendingImageRequests.maxPendingBytes),
     private val bitmapCopier: BitmapCopier =
-        BitmapCopier(logger, drawableUtils, BitmapWrapper(logger), reservationEstimator, buildSdkVersionProvider)
+        BitmapCopier(logger, drawableUtils, BitmapWrapper(logger), reservationEstimator, buildSdkVersionProvider),
+    private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) {
 
     internal fun registerCallbacks() {
@@ -71,6 +72,9 @@ internal class ResourceResolver(
         applicationContext.unregisterComponentCallbacks(alpha8ResourceCache)
         bitmapCachesManager.unregisterCallbacks(applicationContext)
     }
+
+    /** Whether this ID was registered in the current resource-hash retention window. */
+    internal fun isResourceIdCurrent(resourceId: String): Boolean = resourceIdIsCurrent(resourceId)
 
     // region internal
 
@@ -86,7 +90,7 @@ internal class ResourceResolver(
         }
         // An unchanged bitmap is recognized before any copy, so it costs no pixels or compression.
         val resourceKey = generateBitmapKey(bitmap)
-        val resourceId = bitmapCachesManager.getFromResourceCache(resourceKey)
+        val resourceId = getCurrentResourceFromCache(resourceKey)
         if (resourceId != null) {
             resourceResolverCallback.onSuccess(resourceId)
             return
@@ -110,7 +114,7 @@ internal class ResourceResolver(
             ),
             bitmaps = emptySet(),
             callback = resourceResolverCallback,
-            findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
+            findPublishedResource = { getCurrentResourceFromCache(resourceKey) }
         ) ?: return
         var captured: CapturedBitmap? = null
         try {
@@ -143,13 +147,13 @@ internal class ResourceResolver(
             emptySet(),
             resourceResolverCallback
         ) {
-            customResourceIdCacheKey?.let { bitmapCachesManager.getFromResourceCache(it) }
+            customResourceIdCacheKey?.let { getCurrentResourceFromCache(it) }
         } ?: return
         // The UI may mutate its path on the next draw; the worker must read a detached copy.
         val pathCopy = Path(path)
         executeImageTask(request) {
             if (customResourceIdCacheKey != null) {
-                val resourceId = bitmapCachesManager.getFromResourceCache(customResourceIdCacheKey)
+                val resourceId = getCurrentResourceFromCache(customResourceIdCacheKey)
                 if (resourceId != null) {
                     request.onSuccess(resourceId)
                     return@executeImageTask
@@ -173,7 +177,7 @@ internal class ResourceResolver(
             // reused only for the same pixels, whatever the path geometry, color, stroke or size.
             val key = customResourceIdCacheKey ?: generatePixelsKey(bitmap)
             if (customResourceIdCacheKey == null && key != null) {
-                val resourceId = bitmapCachesManager.getFromResourceCache(key)
+                val resourceId = getCurrentResourceFromCache(key)
                 if (resourceId != null) {
                     bitmapCachesManager.putInBitmapPool(bitmap)
                     request.onSuccess(resourceId)
@@ -213,7 +217,7 @@ internal class ResourceResolver(
     ) {
         val resourceKey =
             customResourceIdCacheKey ?: bitmapCachesManager.generateResourceKeyFromDrawable(originalDrawable)
-        val resourceId = bitmapCachesManager.getFromResourceCache(resourceKey)
+        val resourceId = getCurrentResourceFromCache(resourceKey)
 
         if (resourceId != null) {
             // if we got here it means we saw the bitmap before,
@@ -243,7 +247,7 @@ internal class ResourceResolver(
             reservedBytes = 0L,
             bitmaps = if (isAttached) emptySet() else heldBitmapsOf(originalDrawable),
             callback = resourceResolverCallback,
-            findPublishedResource = { bitmapCachesManager.getFromResourceCache(resourceKey) }
+            findPublishedResource = { getCurrentResourceFromCache(resourceKey) }
         ) ?: return
         val drawableReference = if (isAttached) {
             drawableReferenceFactory(originalDrawable)
@@ -484,7 +488,7 @@ internal class ResourceResolver(
 
         if (cacheKey != null) {
             val cachedResourceId = alpha8ResourceCache.get(cacheKey)
-            if (cachedResourceId != null) {
+            if (cachedResourceId != null && isResourceIdCurrent(cachedResourceId)) {
                 resourceResolverCallback.onSuccess(cachedResourceId)
                 return
             }
@@ -612,6 +616,9 @@ internal class ResourceResolver(
         }
         return true
     }
+
+    private fun getCurrentResourceFromCache(key: String): String? =
+        bitmapCachesManager.getFromResourceCache(key)?.takeIf { isResourceIdCurrent(it) }
 
     private fun generateKey(drawable: Drawable?): String? {
         return if (drawable != null) {
