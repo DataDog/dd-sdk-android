@@ -27,6 +27,7 @@ internal class Debouncer(
 ) {
     private var captureIntervalStartNs: Long? = null
     private var pendingCapture: Runnable? = null
+    private var legacyCaptureCallback: Runnable? = null
     private var forceCapture = false
     private val captureCallback = Runnable {
         @Suppress("ThreadSafety") // Posted only to the main handler.
@@ -36,7 +37,7 @@ internal class Debouncer(
     /** Keep the latest update without postponing a capture already scheduled. */
     @MainThread
     internal fun debounce(capture: Runnable, force: Boolean = false) {
-        if (!adaptiveCaptureSchedulingEnabled) {
+        if (!adaptiveCaptureSchedulingEnabled && pendingCapture == null) {
             debounceLegacy(capture)
             return
         }
@@ -52,10 +53,28 @@ internal class Debouncer(
         }
     }
 
+    /** Image retries remain pending across budget denials, with the existing per-mode time bank. */
+    @MainThread
+    internal fun retryCapture(capture: Runnable) {
+        val wasPending = pendingCapture != null
+        pendingCapture = capture
+        if (!wasPending) {
+            forceCapture = false
+            removeLegacyCaptureCallback()
+            postCapture(0L)
+        }
+    }
+
+    /** Worker completion only posts a UI capture request; all debounce state stays on the main thread. */
+    internal fun dispatchCaptureRequest(request: Runnable) {
+        handler.removeCallbacks(request)
+        handler.postDelayed(request, DEBOUNCE_TIME_IN_MS)
+    }
+
     @MainThread
     internal fun cancel() {
-        if (!adaptiveCaptureSchedulingEnabled) return
         handler.removeCallbacksAndMessages(null)
+        legacyCaptureCallback = null
         pendingCapture = null
         forceCapture = false
     }
@@ -82,11 +101,16 @@ internal class Debouncer(
     private fun debounceLegacy(capture: Runnable) {
         val now = sdkCore.timeProvider.getDeviceElapsedTimeNanos()
         if (captureIntervalStartNs == null) captureIntervalStartNs = now
-        handler.removeCallbacksAndMessages(null)
+        removeLegacyCaptureCallback()
         if (now - (captureIntervalStartNs ?: now) >= maxRecordDelayInNs) {
             executeLegacyCapture(capture)
         } else {
-            handler.postDelayed({ executeLegacyCapture(capture) }, DEBOUNCE_TIME_IN_MS)
+            val callback = Runnable {
+                legacyCaptureCallback = null
+                executeLegacyCapture(capture)
+            }
+            legacyCaptureCallback = callback
+            handler.postDelayed(callback, DEBOUNCE_TIME_IN_MS)
         }
     }
 
@@ -104,6 +128,12 @@ internal class Debouncer(
     private fun postCapture(delayNs: Long) {
         val delayMs = TimeUnit.NANOSECONDS.toMillis(delayNs) + if (delayNs % NANOS_PER_MILLISECOND == 0L) 0 else 1
         handler.postDelayed(captureCallback, delayMs)
+    }
+
+    private fun removeLegacyCaptureCallback() {
+        // A draw can replace a capture, but must keep worker wakeups that have not registered their retry yet.
+        legacyCaptureCallback?.let { handler.removeCallbacks(it) }
+        legacyCaptureCallback = null
     }
 
     companion object {

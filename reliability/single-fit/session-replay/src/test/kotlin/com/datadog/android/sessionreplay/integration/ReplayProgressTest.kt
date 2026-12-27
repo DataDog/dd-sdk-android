@@ -72,11 +72,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.IdentityHashMap
-import java.util.PriorityQueue
-import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 
 @Extensions(ExtendWith(ForgeExtension::class), ExtendWith(MockitoExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -335,8 +331,8 @@ internal class ReplayProgressTest {
     @Test
     fun `M wake a blocked owner and become idle W requestCapture { shared image executor }`() {
         // Given
-        val fakeLoop = EventLoop()
-        val fakeWorker = ImageWorker(fakeLoop, 0)
+        val fakeLoop = ReplayTestScheduler()
+        val fakeWorker = ReplayImageWorker(fakeLoop, 0)
         val testedExecutor = ImageWorkExecutor(fakeWorker)
         val first = Scenario(
             64,
@@ -368,8 +364,8 @@ internal class ReplayProgressTest {
     @Test
     fun `M remove a stopped owner wakeup W requestCapture { all shared slots occupied }`() {
         // Given
-        val fakeLoop = EventLoop()
-        val fakeWorker = ImageWorker(fakeLoop, 180 * MS)
+        val fakeLoop = ReplayTestScheduler()
+        val fakeWorker = ReplayImageWorker(fakeLoop, 180 * MS)
         val testedExecutor = ImageWorkExecutor(fakeWorker)
         val first = Scenario(
             64,
@@ -411,8 +407,8 @@ internal class ReplayProgressTest {
         private val pixelKind: PixelCaptureKind = PixelCaptureKind.MIXED,
         private var failedEncodings: Int = 0,
         private val freshRasters: Boolean = false,
-        private val loop: EventLoop = EventLoop(),
-        private val worker: ImageWorker = ImageWorker(loop, workerStallNs),
+        private val loop: ReplayTestScheduler = ReplayTestScheduler(),
+        private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs),
         imageExecutor: ExecutorService = worker
     ) {
         private val compression: ImageCompression = mock()
@@ -693,74 +689,6 @@ internal class ReplayProgressTest {
             on { config } doReturn Bitmap.Config.ARGB_8888
             on { hasAlpha() } doReturn true
         }.also { contentIds[it] = id }
-    }
-
-    private class EventLoop : CaptureTaskScheduler, CaptureTimeProvider {
-        private data class Task(
-            val dueNs: Long,
-            val sequence: Long,
-            val action: () -> Unit,
-            var cancelled: Boolean = false
-        )
-        private val tasks = PriorityQueue(compareBy<Task> { it.dueNs }.thenBy { it.sequence })
-        private var sequence = 0L
-        var executed = 0
-            private set
-        var nowNs = 0L
-            private set
-        val pending: Int get() = tasks.size
-
-        override fun elapsedRealtimeNanos(): Long = nowNs
-
-        override fun schedule(delayNs: Long, task: () -> Unit): CancellableCaptureWork {
-            val item = Task(nowNs + delayNs, sequence++, task)
-            tasks += item
-            return CancellableCaptureWork { item.cancelled = true }
-        }
-
-        fun drain() {
-            var steps = 0
-            while (tasks.isNotEmpty()) {
-                check(++steps < 20_000) { "SDK did not quiesce; pending=${tasks.size}" }
-                val next = tasks.remove()
-                nowNs = next.dueNs
-                if (!next.cancelled) { executed++; next.action() }
-            }
-        }
-    }
-
-    private class ImageWorker(
-        private val loop: EventLoop,
-        private val initialStallNs: Long
-    ) : AbstractExecutorService() {
-        private var nextAvailableNs: Long? = null
-        private var stopped = false
-        var pending = 0
-            private set
-        var peakPending = 0
-            private set
-        var submitted = 0
-            private set
-        var rejectNext = false
-
-        override fun execute(command: Runnable) {
-            if (rejectNext) {
-                rejectNext = false
-                throw RejectedExecutionException("Test executor rejected submission")
-            }
-            pending++
-            submitted++
-            peakPending = maxOf(peakPending, pending)
-            val endNs = maxOf(loop.nowNs, nextAvailableNs ?: (loop.nowNs + initialStallNs)) + MS
-            nextAvailableNs = endNs
-            loop.schedule(endNs - loop.nowNs) { pending--; command.run() }
-        }
-
-        override fun shutdown() { stopped = true }
-        override fun shutdownNow(): List<Runnable> { shutdown(); return emptyList() }
-        override fun isShutdown(): Boolean = stopped
-        override fun isTerminated(): Boolean = stopped && pending == 0
-        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = isTerminated
     }
 
     private companion object {

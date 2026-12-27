@@ -215,6 +215,15 @@ internal class PendingImageRequests(
             synchronized(lock) { leaveJoinable() }
         }
 
+        /** A new useful consumer must start its own request once this one is selected for cancellation. */
+        internal fun stopJoiningIfObsolete(): Boolean = synchronized(lock) {
+            if (isCompleted) return@synchronized true
+            @Suppress("UnsafeThirdPartyFunctionCall") // Private list under its lock; consumer queries are SDK-owned.
+            val obsolete = callbacks.all { it is ImageWorkConsumer && !it.isImageWorkUseful() }
+            if (obsolete) leaveJoinable()
+            obsolete
+        }
+
         override fun onSuccess(resourceId: String) {
             complete { callback -> callback.onSuccess(resourceId) }
         }

@@ -47,23 +47,39 @@ internal class WindowsOnDrawListener(
 
     internal val weakReferencedDecorViews: List<WeakReference<View>> = zOrderedDecorViews.map { WeakReference(it) }
 
+    @Volatile private var imageScope: Any = Any()
+
+    @Volatile private var stopped = false
+    private val imageRetryRequest = Runnable {
+        // dispatchCaptureRequest posts this request onto the main-thread handler.
+        @Suppress("ThreadSafety")
+        if (!stopped && isCaptureAllowed()) debouncer.retryCapture(snapshotRunnable)
+    }
+
     @MainThread
     override fun onDraw() {
+        imageScope = Any()
         if (isCaptureAllowed()) {
             debouncer.debounce(snapshotRunnable)
         }
     }
 
     @MainThread
-    override fun captureNow(): Boolean = takeSnapshot()
+    override fun captureNow(): Boolean {
+        imageScope = Any()
+        return takeSnapshot()
+    }
 
     @MainThread
     override fun scheduleCapture() {
+        imageScope = Any()
         if (isCaptureAllowed()) debouncer.debounce(snapshotRunnable, force = true)
     }
 
     @MainThread
     override fun cancelPendingCapture() {
+        stopped = true
+        snapshotProducer.stopImageSnapshots()
         debouncer.cancel()
     }
 
@@ -83,7 +99,7 @@ internal class WindowsOnDrawListener(
     @UiThread
     @Suppress("ReturnCount")
     private fun takeSnapshot(): Boolean {
-        if (!isCaptureAllowed()) {
+        if (stopped || !isCaptureAllowed()) {
             debouncer.cancel()
             return false
         }
@@ -108,7 +124,15 @@ internal class WindowsOnDrawListener(
             withinSRBenchmarkSpan(BENCHMARK_SPAN_SNAPSHOT_PRODUCER, isContainer = true) {
                 val recordedDataQueueRefs = RecordedDataQueueRefs(recordedDataQueueHandler)
                 recordedDataQueueRefs.recordedDataQueueItem = item
-                snapshotProducer.beginSnapshot()
+                val scope = imageScope
+                snapshotProducer.beginSnapshot(
+                    scope,
+                    item.creationTimestampInNs + RecordedDataQueueHandler.MAX_DELAY_NS,
+                    { sdkCore.timeProvider.getDeviceElapsedTimeNanos() },
+                    {
+                        if (!stopped && imageScope === scope) debouncer.dispatchCaptureRequest(imageRetryRequest)
+                    }
+                )
                 val snapshotNodes = rootViews.mapNotNull {
                     snapshotProducer.produce(
                         rootView = it,

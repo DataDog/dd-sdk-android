@@ -18,6 +18,7 @@ import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueRefs
 import com.datadog.android.sessionreplay.internal.recorder.callback.DefaultInteropViewCallback
 import com.datadog.android.sessionreplay.internal.recorder.mapper.EmbeddedContentViewMapper
+import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
@@ -41,7 +42,17 @@ internal class SnapshotProducer(
     }
 
     @UiThread
+    fun beginSnapshot(scope: Any, deadlineNs: Long, nowNs: () -> Long, recapture: () -> Unit) {
+        (imageWireframeHelper as? DefaultImageWireframeHelper)?.beginImageSnapshot(scope, deadlineNs, nowNs, recapture)
+        beginSnapshot()
+    }
+
+    @UiThread
+    fun stopImageSnapshots() { (imageWireframeHelper as? DefaultImageWireframeHelper)?.stopImageSnapshots() }
+
+    @UiThread
     fun finishSnapshot(): Node? {
+        (imageWireframeHelper as? DefaultImageWireframeHelper)?.finishImageSnapshot()
         return embeddedContentViewMapper?.finishSnapshot()
     }
 

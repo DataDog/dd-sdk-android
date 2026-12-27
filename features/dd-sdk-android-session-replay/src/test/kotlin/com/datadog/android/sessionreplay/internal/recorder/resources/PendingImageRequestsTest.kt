@@ -961,6 +961,51 @@ internal class PendingImageRequestsTest {
         }
     }
 
+    @Test
+    fun `M keep work useful for an unfiltered join W stopJoiningIfObsolete()`(
+        @Mock mockConsumer: ConsumerCallback
+    ) {
+        // Given
+        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockConsumer)
+
+        // When
+        testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockCallback)
+        val joined = request.stopJoiningIfObsolete()
+        request.onFailure()
+
+        // Then
+        assertThat(joined).isFalse()
+        assertThat(request.stopJoiningIfObsolete()).isTrue()
+        verify(mockConsumer).onFailure()
+        verify(mockCallback).onFailure()
+    }
+
+    @Test
+    fun `M close joining before cancellation W stopJoiningIfObsolete and start`(
+        @Mock mockConsumer: ConsumerCallback
+    ) {
+        // Given
+        val key = bitmapKey(fakeKey)
+        val obsolete = startRequest(key, 16L, mockConsumer)
+
+        // When
+        val cancelled = obsolete.stopJoiningIfObsolete()
+        val fresh = testedRequests.start(key, 16L, mockCallback)
+        obsolete.onFailure()
+        val joined = testedRequests.start(key, 16L, mockOtherCallback)
+        fresh?.onSuccess(fakeResourceId)
+
+        // Then
+        assertThat(cancelled).isTrue()
+        assertThat(fresh).isNotNull().isNotSameAs(obsolete)
+        assertThat(joined).isNull()
+        verify(mockConsumer).onFailure()
+        verify(mockCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    internal interface ConsumerCallback : ResourceResolverCallback, ImageWorkConsumer
+
     private fun drawableKey(
         drawable: Drawable = mockDrawable,
         isHolding: Boolean = true

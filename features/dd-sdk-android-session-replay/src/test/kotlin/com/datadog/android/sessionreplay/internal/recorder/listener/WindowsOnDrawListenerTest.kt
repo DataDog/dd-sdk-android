@@ -281,7 +281,7 @@ internal class WindowsOnDrawListenerTest {
 
         // Then: only one failed attempt, with no polling or traversal while context is invalid.
         verify(mockMiscUtils, times(2)).resolveSystemInformation(mockContext)
-        verify(mockSnapshotProducer).beginSnapshot()
+        verify(mockSnapshotProducer).beginSnapshot(any(), any(), any(), any())
         assertThat(fakePendingCapture).isNull()
         assertThat(fakeQueueHandler.recordedDataQueue).hasSize(1)
 
@@ -289,7 +289,7 @@ internal class WindowsOnDrawListenerTest {
         fakeContext[FeatureContextKeys.RUM_CONTEXT] = fakeActiveRumContext
         fakeRumContextProvider.onContextUpdate(Feature.RUM_FEATURE_NAME, fakeContext)
         advanceTo(1_000L)
-        verify(mockSnapshotProducer, times(2)).beginSnapshot()
+        verify(mockSnapshotProducer, times(2)).beginSnapshot(any(), any(), any(), any())
         assertThat(fakeQueueHandler.recordedDataQueue).hasSize(2)
         assertThat(fakePendingCapture).isNull()
     }
@@ -438,7 +438,7 @@ internal class WindowsOnDrawListenerTest {
         testedListener.onDraw()
 
         // Then
-        verify(mockSnapshotProducer).beginSnapshot()
+        verify(mockSnapshotProducer).beginSnapshot(any(), any(), any(), any())
         verify(mockSnapshotProducer).finishSnapshot()
         assertThat(fakeSnapshotQueueItem.nodes)
             .containsExactlyElementsOf(listOf(hiddenEmbeddedNode) + fakeWindowsSnapshots)

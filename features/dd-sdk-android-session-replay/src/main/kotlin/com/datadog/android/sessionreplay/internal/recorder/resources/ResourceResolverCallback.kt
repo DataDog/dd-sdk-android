@@ -17,6 +17,11 @@ internal interface DeferredResourceResolverCallback : ResourceResolverCallback {
     fun onDeferred()
 }
 
+/** A queued legacy job can outlive both its snapshot and the quiet pass that could reuse its result. */
+internal interface ImageWorkConsumer {
+    fun isImageWorkUseful(): Boolean
+}
+
 internal fun ResourceResolverCallback.defer() {
     if (this is DeferredResourceResolverCallback) onDeferred() else onFailure()
 }

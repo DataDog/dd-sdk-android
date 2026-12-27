@@ -19,6 +19,7 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -38,8 +39,8 @@ internal class DebouncerTest {
 
     private lateinit var testedDebouncer: Debouncer
     private var fakeClockMs = 0L
-    private var fakeScheduledTimeMs = 0L
-    private var fakeScheduledCapture: Runnable? = null
+    private val fakeScheduledCallbacks = mutableListOf<Pair<Long, Runnable>>()
+    private val fakeScheduledCapture: Runnable? get() = fakeScheduledCallbacks.minByOrNull { it.first }?.second
     private val fakeCaptureTimes = mutableListOf<Long>()
     private val fakeCapture = Runnable { fakeCaptureTimes.add(fakeClockMs) }
 
@@ -49,15 +50,18 @@ internal class DebouncerTest {
         whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenAnswer { fakeClockMs * 1_000_000L }
         whenever(mockTimeBank.updateAndCheck(any())).thenReturn(true)
         whenever(mockHandler.postDelayed(any(), any())).thenAnswer {
-            assertThat(fakeScheduledCapture).isNull()
-            fakeScheduledCapture = it.getArgument(0)
-            fakeScheduledTimeMs = fakeClockMs + it.getArgument<Long>(1)
+            fakeScheduledCallbacks.add((fakeClockMs + it.getArgument<Long>(1)) to it.getArgument<Runnable>(0))
             true
         }
-        org.mockito.kotlin.doAnswer {
-            fakeScheduledCapture = null
+        doAnswer {
+            fakeScheduledCallbacks.clear()
             null
         }.whenever(mockHandler).removeCallbacksAndMessages(null)
+        doAnswer {
+            val callback = it.getArgument<Runnable>(0)
+            fakeScheduledCallbacks.removeAll { pending -> pending.second === callback }
+            null
+        }.whenever(mockHandler).removeCallbacks(any())
         testedDebouncer = newDebouncer()
     }
 
@@ -292,7 +296,7 @@ internal class DebouncerTest {
     }
 
     @Test
-    fun `M leave legacy pending work unchanged W cancel {opt-in omitted}`() {
+    fun `M cancel legacy pending work W cancel {opt-in omitted}`() {
         // Given
         testedDebouncer = Debouncer(
             mockHandler,
@@ -307,7 +311,87 @@ internal class DebouncerTest {
         advanceTo(64L)
 
         // Then
-        assertThat(fakeCaptureTimes).containsExactly(64L)
+        assertThat(fakeCaptureTimes).isEmpty()
+    }
+
+    @Test
+    fun `M retain an image retry across budget denial W retryCapture { legacy scheduling }`() {
+        // Given
+        testedDebouncer = Debouncer(
+            mockHandler,
+            sdkCore = mockSdkCore,
+            dynamicOptimizationEnabled = true,
+            timeBank = mockTimeBank
+        )
+        whenever(mockTimeBank.updateAndCheck(any())).thenReturn(false, true)
+        whenever(mockTimeBank.timeUntilAvailableInNs()).thenReturn(128_000_000L)
+
+        // When
+        testedDebouncer.retryCapture(fakeCapture)
+        advanceTo(127L)
+
+        // Then
+        assertThat(fakeCaptureTimes).isEmpty()
+        advanceTo(128L)
+        assertThat(fakeCaptureTimes).containsExactly(128L)
+        assertThat(fakeScheduledCapture).isNull()
+    }
+
+    @Test
+    fun `M cancel a worker request before UI dispatch W dispatchCaptureRequest and cancel`() {
+        // Given
+        testedDebouncer.dispatchCaptureRequest(fakeCapture)
+
+        // When
+        testedDebouncer.cancel()
+        advanceTo(64L)
+
+        // Then
+        assertThat(fakeCaptureTimes).isEmpty()
+        assertThat(fakeScheduledCapture).isNull()
+    }
+
+    @Test
+    fun `M retain a worker retry W dispatchCaptureRequest and debounce { later draw is budget denied }`() {
+        // Given
+        testedDebouncer = Debouncer(
+            mockHandler,
+            sdkCore = mockSdkCore,
+            dynamicOptimizationEnabled = true,
+            timeBank = mockTimeBank
+        )
+        whenever(mockTimeBank.updateAndCheck(any())).thenReturn(false, true)
+        whenever(mockTimeBank.timeUntilAvailableInNs()).thenReturn(128_000_000L)
+        testedDebouncer.dispatchCaptureRequest(Runnable { testedDebouncer.retryCapture(fakeCapture) })
+        advanceTo(32L)
+
+        // When
+        testedDebouncer.debounce(fakeCapture)
+        advanceTo(191L)
+
+        // Then
+        assertThat(fakeCaptureTimes).isEmpty()
+        advanceTo(192L)
+        assertThat(fakeCaptureTimes).containsExactly(192L)
+        assertThat(fakeScheduledCallbacks).isEmpty()
+        verify(mockTimeBank, times(2)).updateAndCheck(any())
+    }
+
+    @Test
+    fun `M coalesce worker requests W dispatchCaptureRequest { an earlier request is still posted }`() {
+        // Given
+        testedDebouncer.dispatchCaptureRequest(fakeCapture)
+        advanceTo(32L)
+
+        // When
+        testedDebouncer.dispatchCaptureRequest(fakeCapture)
+        advanceTo(95L)
+
+        // Then
+        assertThat(fakeCaptureTimes).isEmpty()
+        advanceTo(96L)
+        assertThat(fakeCaptureTimes).containsExactly(96L)
+        assertThat(fakeScheduledCallbacks).isEmpty()
     }
 
     private fun newDebouncer(dynamicOptimizationEnabled: Boolean = true) = Debouncer(
@@ -319,12 +403,13 @@ internal class DebouncerTest {
     )
 
     private fun advanceTo(targetMs: Long) {
-        while (fakeScheduledCapture != null && fakeScheduledTimeMs <= targetMs) {
-            fakeClockMs = fakeScheduledTimeMs
-            val fakeCallback = fakeScheduledCapture!!
-            fakeScheduledCapture = null
-            fakeCallback.run()
+        while (fakeScheduledCallbacks.isNotEmpty()) {
+            val next = checkNotNull(fakeScheduledCallbacks.minByOrNull { it.first })
+            if (next.first > targetMs) break
+            fakeScheduledCallbacks.remove(next)
+            fakeClockMs = maxOf(fakeClockMs, next.first)
+            next.second.run()
         }
-        fakeClockMs = targetMs
+        fakeClockMs = maxOf(fakeClockMs, targetMs)
     }
 }

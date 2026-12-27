@@ -672,7 +672,7 @@ internal class ResourceResolver(
     }
 
     private fun executeImageTask(
-        request: ResourceResolverCallback,
+        request: PendingImageRequests.Request,
         reservation: ImageWorkExecutor.Reservation? = null,
         onCancelled: () -> Unit = {},
         action: () -> Unit
@@ -680,7 +680,11 @@ internal class ResourceResolver(
         val admitted = reservation ?: reserveImageWork(request) ?: return
         try {
             admitted.execute(
-                action = {
+                action = task@{
+                    if (request.stopJoiningIfObsolete()) {
+                        try { onCancelled() } finally { request.onFailure() }
+                        return@task
+                    }
                     var isHandedOff = false
                     try {
                         action()

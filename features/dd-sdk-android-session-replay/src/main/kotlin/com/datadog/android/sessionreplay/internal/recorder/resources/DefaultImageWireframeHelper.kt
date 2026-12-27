@@ -34,6 +34,7 @@ import kotlin.math.roundToLong
 // This should not have a callback but it should just create a placeholder for resourceResolver
 // The resourceResolver dependency should be removed from here
 // TODO RUM-3795 Remove the resourceResolver dependency from here
+@Suppress("TooManyFunctions") // Bitmap, path and drawable factories share privacy and retry state.
 internal class DefaultImageWireframeHelper(
     private val logger: InternalLogger,
     private val resourceResolver: ResourceResolver,
@@ -41,6 +42,19 @@ internal class DefaultImageWireframeHelper(
     private val viewUtilsInternal: ViewUtilsInternal,
     private val imageTypeResolver: ImageTypeResolver
 ) : ImageWireframeHelper {
+    private var imageProgress: LegacyImageProgress? = null
+
+    internal fun beginImageSnapshot(scope: Any, deadlineNs: Long, nowNs: () -> Long, recapture: () -> Unit) {
+        val progress = imageProgress ?: LegacyImageProgress(resourceResolver).also { imageProgress = it }
+        progress.begin(scope, deadlineNs, nowNs, recapture)
+    }
+
+    internal fun finishImageSnapshot() { imageProgress?.finish() }
+
+    internal fun stopImageSnapshots() {
+        imageProgress?.stop()
+        imageProgress = null
+    }
 
     @Suppress("ReturnCount")
     @UiThread
@@ -114,16 +128,19 @@ internal class DefaultImageWireframeHelper(
             desiredWidth = targetWidth,
             desiredHeight = targetHeight,
             customResourceIdCacheKey = customResourceIdCacheKey,
-            resourceResolverCallback = object : ResourceResolverCallback {
-                override fun onSuccess(resourceId: String) {
-                    populateResourceIdInWireframe(resourceId, imageWireframe)
-                    asyncJobStatusCallback.jobFinished()
-                }
+            resourceResolverCallback = imageCallback(
+                id,
+                object : ResourceResolverCallback {
+                    override fun onSuccess(resourceId: String) {
+                        populateResourceIdInWireframe(resourceId, imageWireframe)
+                        asyncJobStatusCallback.jobFinished()
+                    }
 
-                override fun onFailure() {
-                    asyncJobStatusCallback.jobFinished()
+                    override fun onFailure() {
+                        asyncJobStatusCallback.jobFinished()
+                    }
                 }
-            }
+            ) ?: return imageWireframe
         )
 
         return imageWireframe
@@ -176,21 +193,24 @@ internal class DefaultImageWireframeHelper(
 
         resourceResolver.resolveResourceIdFromBitmap(
             bitmap = bitmap,
-            resourceResolverCallback = object : ResourceResolverCallback {
-                override fun onSuccess(resourceId: String) {
-                    populateResourceIdInWireframe(resourceId, imageWireframe)
-                    asyncJobStatusCallback.jobFinished()
-                }
+            resourceResolverCallback = imageCallback(
+                id,
+                object : ResourceResolverCallback {
+                    override fun onSuccess(resourceId: String) {
+                        populateResourceIdInWireframe(resourceId, imageWireframe)
+                        asyncJobStatusCallback.jobFinished()
+                    }
 
-                override fun onFailure() {
-                    asyncJobStatusCallback.jobFinished()
+                    override fun onFailure() {
+                        asyncJobStatusCallback.jobFinished()
+                    }
                 }
-            }
+            ) ?: return imageWireframe
         )
         return imageWireframe
     }
 
-    @Suppress("ReturnCount", "LongMethod")
+    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
     @UiThread
     override fun createImageWireframeByDrawable(
         view: View,
@@ -301,16 +321,19 @@ internal class DefaultImageWireframeHelper(
                 drawableProperties.drawable,
                 drawableProperties.drawableHeight
             ),
-            resourceResolverCallback = object : ResourceResolverCallback {
-                override fun onSuccess(resourceId: String) {
-                    populateResourceIdInWireframe(resourceId, imageWireframe)
-                    asyncJobStatusCallback.jobFinished()
-                }
+            resourceResolverCallback = imageCallback(
+                id,
+                object : ResourceResolverCallback {
+                    override fun onSuccess(resourceId: String) {
+                        populateResourceIdInWireframe(resourceId, imageWireframe)
+                        asyncJobStatusCallback.jobFinished()
+                    }
 
-                override fun onFailure() {
-                    asyncJobStatusCallback.jobFinished()
+                    override fun onFailure() {
+                        asyncJobStatusCallback.jobFinished()
+                    }
                 }
-            }
+            ) ?: return imageWireframe
         )
 
         return imageWireframe
@@ -403,6 +426,11 @@ internal class DefaultImageWireframeHelper(
                 topOffset = underlineBounds.top - backgroundBounds.top
             ).takeIf { it.isValid() }
         }
+    }
+
+    private fun imageCallback(id: Long, receiver: ResourceResolverCallback): ResourceResolverCallback? {
+        val progress = imageProgress ?: return receiver
+        return progress.callback(id, receiver)
     }
 
     private fun resolveDrawableProperties(view: View, drawable: Drawable, width: Int, height: Int): DrawableProperties {

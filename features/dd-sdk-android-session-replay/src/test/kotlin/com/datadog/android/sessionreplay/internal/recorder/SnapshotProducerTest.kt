@@ -17,6 +17,7 @@ import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueRefs
 import com.datadog.android.sessionreplay.internal.recorder.SnapshotProducer.Companion.INVALID_PRIVACY_LEVEL_ERROR
 import com.datadog.android.sessionreplay.internal.recorder.mapper.EmbeddedContentViewMapper
+import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.MappingContext
 import com.datadog.android.sessionreplay.recorder.SystemInformation
@@ -121,6 +122,33 @@ internal class SnapshotProducerTest {
         verify(mockEmbeddedContentViewMapper).beginSnapshot()
         verify(mockEmbeddedContentViewMapper).finishSnapshot()
         assertThat(result).isSameAs(hiddenNode)
+    }
+
+    @Test
+    fun `M delegate image lifecycle W beginSnapshot and finishSnapshot and stopImageSnapshots`(
+        @Mock mockImageWork: DefaultImageWireframeHelper
+    ) {
+        // Given
+        val fakeScope = Any()
+        val fakeNow = { 0L }
+        val fakeRecapture = {}
+        testedSnapshotProducer = SnapshotProducer(
+            mockImageWork,
+            mockTreeViewTraversal,
+            mockOptionSelectorDetector,
+            mockTouchPrivacyManager,
+            mockInternalLogger
+        )
+
+        // When
+        testedSnapshotProducer.beginSnapshot(fakeScope, 100L, fakeNow, fakeRecapture)
+        testedSnapshotProducer.finishSnapshot()
+        testedSnapshotProducer.stopImageSnapshots()
+
+        // Then
+        verify(mockImageWork).beginImageSnapshot(fakeScope, 100L, fakeNow, fakeRecapture)
+        verify(mockImageWork).finishImageSnapshot()
+        verify(mockImageWork).stopImageSnapshots()
     }
 
     @Test

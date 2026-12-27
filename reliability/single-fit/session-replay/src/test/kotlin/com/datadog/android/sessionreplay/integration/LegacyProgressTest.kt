@@ -1,0 +1,677 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.integration
+
+import android.content.Context
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.util.DisplayMetrics
+import android.view.View
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.MapperTypeWrapper
+import com.datadog.android.sessionreplay.R
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.TouchPrivacy
+import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
+import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
+import com.datadog.android.sessionreplay.internal.async.SnapshotRecordedDataQueueItem
+import com.datadog.android.sessionreplay.internal.processor.RecordedDataProcessor
+import com.datadog.android.sessionreplay.internal.processor.RumContextDataHandler
+import com.datadog.android.sessionreplay.internal.recorder.Debouncer
+import com.datadog.android.sessionreplay.internal.recorder.SnapshotProducer
+import com.datadog.android.sessionreplay.internal.recorder.TreeViewTraversal
+import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
+import com.datadog.android.sessionreplay.internal.recorder.listener.WindowsOnDrawListener
+import com.datadog.android.sessionreplay.internal.recorder.mapper.HiddenViewMapper
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapPool
+import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageCompression
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageTypeResolver
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
+import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.PendingImageRequests
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceDrawableKeyGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceItemCreationHandler
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourcesLRUCache
+import com.datadog.android.sessionreplay.internal.utils.DrawableUtils
+import com.datadog.android.sessionreplay.internal.utils.MiscUtils
+import com.datadog.android.sessionreplay.internal.utils.PathUtils
+import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
+import com.datadog.android.sessionreplay.model.MobileSegment
+import com.datadog.android.sessionreplay.recorder.MappingContext
+import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
+import com.datadog.android.sessionreplay.recorder.SystemInformation
+import com.datadog.android.sessionreplay.recorder.mapper.WireframeMapper
+import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
+import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
+import com.datadog.android.sessionreplay.utils.AsyncJobStatusCallback
+import com.datadog.android.sessionreplay.utils.GlobalBounds
+import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
+import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
+import java.util.IdentityHashMap
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
+
+@Extensions(ExtendWith(MockitoExtension::class), ExtendWith(ForgeExtension::class))
+@MockitoSettings(strictness = Strictness.LENIENT)
+internal class LegacyProgressTest {
+    @Mock
+    lateinit var mockLogger: InternalLogger
+
+    @Mock
+    lateinit var mockContext: Context
+
+    @StringForgery(regex = UUID_PATTERN)
+    lateinit var fakeApplicationId: String
+
+    @StringForgery(regex = UUID_PATTERN)
+    lateinit var fakeSessionId: String
+
+    @StringForgery(regex = UUID_PATTERN)
+    lateinit var fakeViewId: String
+
+    @Test
+    fun `M resolve stable overload and become idle W onDraw { bitmap drawable and unkeyed path }`() {
+        // Given
+        val tested = Scenario(1025)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M reach the valid tail W onDraw { failed fixed-order prefix }`() {
+        // Given
+        val tested = Scenario(65, failures = 64)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle(failedCount = 64)
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M finish a finite failed pass W onDraw { all batches fail }`() {
+        // Given
+        val tested = Scenario(201, failures = Int.MAX_VALUE)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle(failedCount = 201)
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M recover an expired snapshot W onDraw { results complete after the queue deadline }`() {
+        // Given
+        val tested = Scenario(65, workerStallNs = 1100 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M recover after a fresh draw W onDraw { prior encoding failed }`() {
+        // Given
+        val tested = Scenario(65, failures = 64)
+        tested.startAndDrain()
+        tested.assertResolvedAndIdle(failedCount = 64)
+
+        // When
+        tested.drawAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M stop without a capture restart W cancelPendingCapture { encodings complete late }`() {
+        // Given
+        val tested = Scenario(65, workerStallNs = 1100 * MS)
+        tested.loop.schedule(100 * MS) { tested.stop() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertStoppedAndIdle()
+        tested.assertNoEncodings()
+    }
+
+    @Test
+    fun `M share capacity and become idle W onDraw { another owner fills every slot }`() {
+        // Given
+        val fakeLoop = ReplayTestScheduler()
+        val fakeWorker = ReplayImageWorker(fakeLoop, 0)
+        val shared = ImageWorkExecutor(fakeWorker)
+        val first = Scenario(64, loop = fakeLoop, worker = fakeWorker, executor = shared)
+        val second = Scenario(65, loop = fakeLoop, worker = fakeWorker, executor = shared)
+
+        // When
+        first.start()
+        second.start()
+        fakeLoop.drain()
+
+        // Then
+        first.assertResolvedAndIdle()
+        second.assertResolvedAndIdle()
+        assertThat(fakeWorker.peakPending).isEqualTo(64)
+        assertThat(fakeWorker.submitted).isEqualTo(129)
+    }
+
+    @Test
+    fun `M invalidate remembered IDs W captureNow { explicit request after quiet completion }`() {
+        // Given
+        val tested = Scenario(65)
+        tested.startAndDrain()
+        tested.assertResolvedAndIdle()
+
+        // When
+        tested.captureAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M apply privacy before reusing IDs W onDraw { privacy changes during the quiet pass }`() {
+        // Given
+        val tested = Scenario(65)
+        tested.loop.schedule(100 * MS) { tested.mask() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertMaskedAndIdle()
+    }
+
+    @Test
+    fun `M keep progress finite across redraw cycles W onDraw { job capacity plus one }`() {
+        // Given
+        val tested = Scenario(65)
+        tested.startAndDrain()
+
+        // When
+        repeat(3) { tested.drawAndDrain(); tested.assertResolvedAndIdle() }
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M keep slow completions reusable W onDraw { partial capacity returns between retries }`() {
+        // Given
+        val tested = Scenario(65, workerStepNs = 20 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M cancel obsolete work and resolve fresh content W onDraw { expired pass replaced }`() {
+        // Given
+        val tested = Scenario(65, workerStepNs = 20 * MS)
+        tested.loop.schedule(1100 * MS) { tested.freshDraw() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertObsoleteWorkCancelled()
+    }
+
+    @ParameterizedTest
+    @CsvSource("false,100", "true,50")
+    fun `M retain image retries across budget denial W onDraw { original and adaptive quotas }`(
+        fakeAdaptive: Boolean,
+        fakeBudgetMs: Long
+    ) {
+        // Given
+        val tested = Scenario(
+            65,
+            adaptive = fakeAdaptive,
+            dynamicOptimization = true,
+            captureCostNs = 2 * fakeBudgetMs * MS
+        )
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce()
+        tested.assertBudgetRecovery()
+    }
+
+    @Test
+    fun `M stop a dispatched image retry W cancelPendingCapture { request awaits UI cadence }`() {
+        // Given
+        val tested = Scenario(65)
+        tested.loop.schedule(100 * MS) { tested.stop() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertStoppedAndIdle()
+    }
+
+    @Test
+    fun `M resume with fresh resources W onDraw { old owner stopped while worker is stalled }`() {
+        // Given
+        val tested = Scenario(65, workerStallNs = 1100 * MS)
+        tested.loop.schedule(100 * MS) { tested.stop() }
+        tested.loop.schedule(200 * MS) { tested.resumeFresh() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertOnlyFreshEncodings()
+    }
+
+    @ParameterizedTest
+    @CsvSource("false,100", "true,50")
+    fun `M keep image progress W onDraw { external draw replaces retry before budget denial }`(
+        fakeAdaptive: Boolean,
+        fakeBudgetMs: Long
+    ) {
+        // Given
+        val tested = Scenario(
+            65,
+            adaptive = fakeAdaptive,
+            dynamicOptimization = true,
+            captureCostNs = 2 * fakeBudgetMs * MS
+        )
+        tested.loop.schedule((100 + 2 * fakeBudgetMs) * MS) { tested.start() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M refresh expired prefix W onDraw { retention ends between image batches }`() {
+        // Given
+        val tested = Scenario(65)
+        tested.loop.schedule(128 * MS + MS / 2) { tested.expireResources() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
+    }
+
+    private inner class Scenario(
+        private val count: Int,
+        private var failures: Int = 0,
+        private val adaptive: Boolean = false,
+        private val captureCostNs: Long = 0,
+        private val dynamicOptimization: Boolean = false,
+        workerStallNs: Long = 0,
+        workerStepNs: Long = MS,
+        val loop: ReplayTestScheduler = ReplayTestScheduler(),
+        private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs, workerStepNs),
+        executor: ImageWorkExecutor = ImageWorkExecutor(worker)
+    ) {
+        private val contentIds = IdentityHashMap<Bitmap, Int>()
+        private val paths = IdentityHashMap<Path, Int>()
+        private val applicationDrawables = mutableMapOf<Int, BitmapDrawable>()
+        private val attempts = mutableMapOf<Int, Int>()
+        private val recycled = mutableSetOf<Int>()
+        private val registered = mutableMapOf<Int, String>()
+        private val handler: Handler = mock()
+        private val handlerCallbacks = IdentityHashMap<Runnable, MutableList<() -> Unit>>()
+        private val root: View = mock()
+        private val clock: TimeProvider = mock()
+        private val sdk: FeatureSdkCore = mock()
+        private val processor: RecordedDataProcessor = mock()
+        private val compression: ImageCompression = mock()
+        private val pathRasterizer: PathUtils = mock()
+        private val viewIds: ViewIdentifierResolver = mock()
+        private var listener: WindowsOnDrawListener
+        private val listenerFactory: () -> WindowsOnDrawListener
+        private val queue: RecordedDataQueueHandler
+        private var latest: SnapshotRecordedDataQueueItem? = null
+        private var captures = 0
+        private val captureStarts = mutableListOf<Long>()
+        private var contentOffset = 0
+        private var masked = false
+
+        init {
+            whenever(clock.getDeviceElapsedTimeNanos()) doAnswer { loop.nowNs }
+            whenever(clock.getDeviceTimestampMillis()) doAnswer { loop.nowNs / MS }
+            whenever(sdk.timeProvider) doReturn clock
+            whenever(sdk.internalLogger) doReturn mockLogger
+            whenever(handler.post(any())) doAnswer {
+                postHandlerCallback(it.getArgument(0), 0)
+            }
+            whenever(handler.postDelayed(any(), any())) doAnswer {
+                postHandlerCallback(it.getArgument(0), it.getArgument<Long>(1) * MS)
+            }
+            whenever(handler.removeCallbacksAndMessages(null)) doAnswer
+                { loop.cancel(handler); handlerCallbacks.clear() }
+            whenever(handler.removeCallbacks(any())) doAnswer {
+                handlerCallbacks.remove(it.getArgument<Runnable>(0))?.forEach { cancel -> cancel() }
+            }
+            val resources = mock<Resources> { on { displayMetrics } doReturn DisplayMetrics().apply { density = 1f } }
+            whenever(root.context) doReturn mockContext
+            whenever(root.resources) doReturn resources
+            whenever(root.width) doReturn 2
+            whenever(root.height) doReturn 2
+            whenever(root.isShown) doReturn true
+            whenever(root.getTag(R.id.datadog_image_privacy)) doAnswer {
+                if (masked) ImagePrivacy.MASK_ALL.name else null
+            }
+            whenever(viewIds.resolveChildUniqueIdentifier(any(), any())) doAnswer {
+                it.getArgument<String>(1).removePrefix("image").toLong()
+            }
+            whenever(pathRasterizer.convertPathToBitmap(any(), any(), any(), any(), any())) doAnswer {
+                bitmap(checkNotNull(paths[it.getArgument<Path>(0)]))
+            }
+            whenever(compression.compressBitmap(any())) doAnswer {
+                val id = checkNotNull(contentIds[it.getArgument<Bitmap>(0)])
+                attempts[id] = (attempts[id] ?: 0) + 1
+                if (failures > 0) { failures--; byteArrayOf() } else id.toString().toByteArray()
+            }
+            val rum = SessionReplayRumContext(fakeApplicationId, fakeSessionId, fakeViewId)
+            val rumProvider = object : RumContextProvider {
+                override fun getRumContext(): SessionReplayRumContext = rum
+            }
+            queue = RecordedDataQueueHandler(
+                processor,
+                RumContextDataHandler(rumProvider, clock, mockLogger),
+                mockLogger,
+                InlineExecutor(),
+                ConcurrentLinkedQueue(),
+                clock,
+                telemetrySampleRate = 0f
+            )
+            whenever(processor.processScreenSnapshots(any())) doAnswer {
+                latest = it.getArgument(0); Unit
+            }
+            val caches =
+                BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
+            val sdkVersion = mock<BuildSdkVersionProvider> { on { isAtLeastO } doReturn true }
+            val platformBitmaps = mock<BitmapWrapper> {
+                on { createScaledBitmap(any(), any(), any(), any()) } doAnswer { it.getArgument<Bitmap>(0) }
+            }
+            val resolver = ResourceResolver(
+                mockContext, caches, pathRasterizer, executor,
+                DrawableUtils(
+                    mockLogger,
+                    caches,
+                    platformBitmaps
+                ),
+                compression,
+                mockLogger, MD5HashGenerator(mockLogger), queue,
+                pendingImageRequests = PendingImageRequests(mockLogger, sdkVersion),
+                buildSdkVersionProvider = sdkVersion,
+                resourceItemCreationHandler = ResourceItemCreationHandler(
+                    queue,
+                    registerResource = { id, bytes -> registered[String(bytes).toInt()] = id },
+                    resourceIdIsCurrent = { it in registered.values }
+                ),
+                resourceIdIsCurrent = { it in registered.values }
+            )
+            val viewUtils = ViewUtilsInternal()
+            val helper = DefaultImageWireframeHelper(mockLogger, resolver, viewIds, viewUtils, ImageTypeResolver())
+            val mapper = object : WireframeMapper<View> {
+                override fun map(
+                    view: View,
+                    mappingContext: MappingContext,
+                    asyncJobStatusCallback: AsyncJobStatusCallback,
+                    internalLogger: InternalLogger
+                ): List<MobileSegment.Wireframe> {
+                    captures++
+                    captureStarts.add(loop.nowNs)
+                    return List(count) { index ->
+                        val id = index.toLong()
+                        val bounds = GlobalBounds(index.toLong() * 2, 0, 2, 2)
+                        when (index % 3) {
+                            0 -> helper.createImageWireframeByBitmap(
+                                id, bounds, bitmap(index + contentOffset), 1f, false,
+                                mappingContext.imagePrivacy, asyncJobStatusCallback, null, null, null
+                            )
+                            1 -> helper.createImageWireframeByPath(
+                                id, bounds, path(index + contentOffset), 0, 1, 2, 2, 1f,
+                                false, mappingContext.imagePrivacy, asyncJobStatusCallback, null, null, null, null
+                            )
+                            else -> checkNotNull(
+                                helper.createImageWireframeByDrawable(
+                                    root, mappingContext.imagePrivacy,
+                                    index, index * 2L, 0, 2, 2, false, drawable(index + contentOffset),
+                                    object : DrawableCopier {
+                                        override fun copy(
+                                            originalDrawable: Drawable,
+                                            resources: Resources
+                                        ): Drawable = originalDrawable
+                                    },
+                                    asyncJobStatusCallback, null, null, null, "image", null
+                                )
+                            )
+                        }
+                    }.also { loop.elapse(captureCostNs) }
+                }
+            }
+            val producer = SnapshotProducer(
+                helper,
+                TreeViewTraversal(
+                    listOf(MapperTypeWrapper(View::class.java, mapper)),
+                    mapper,
+                    HiddenViewMapper(viewIds, mock<ViewBoundsResolver>()),
+                    mapper,
+                    viewUtils,
+                    mockLogger
+                ),
+                object : OptionSelectorDetector {
+                    override fun isOptionSelector(view: android.view.ViewGroup): Boolean = false
+                },
+                TouchPrivacyManager(TouchPrivacy.SHOW),
+                mockLogger
+            )
+            val system = SystemInformation(GlobalBounds(0, 0, 1080, 2048), screenDensity = 1f)
+            val misc = mock<MiscUtils> { on { resolveSystemInformation(mockContext) } doReturn system }
+            listenerFactory = {
+                WindowsOnDrawListener(
+                    listOf(root), queue, producer, TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
+                    ImagePrivacy.MASK_NONE, misc, sdk, dynamicOptimization, adaptive,
+                    TouchPrivacyManager(
+                        TouchPrivacy.SHOW
+                    ),
+                    Debouncer(
+                        handler,
+                        sdkCore = sdk,
+                        dynamicOptimizationEnabled = dynamicOptimization,
+                        adaptiveCaptureSchedulingEnabled = adaptive
+                    ),
+                    0f, rumProvider
+                )
+            }
+            listener = listenerFactory()
+        }
+
+        fun start() { listener.onDraw() }
+
+        fun expireResources() { registered.clear() }
+
+        fun assertQuiescent() { assertIdle() }
+
+        fun startAndDrain() {
+            start(); loop.drain()
+            println(
+                "legacy inputs=$count captures=$captures encodings=${attempts.values.sum()} " +
+                    "peak=${worker.peakPending} registered=${registered.size} events=${loop.executed}"
+            )
+        }
+
+        fun resumeFresh() {
+            contentOffset += count
+            listener = listenerFactory()
+            listener.onDraw()
+        }
+
+        fun assertOnlyFreshEncodings() {
+            assertThat(attempts).isEqualTo((count until 2 * count).associateWith { 1 })
+        }
+
+        fun freshDraw() { contentOffset += count; listener.onDraw() }
+
+        fun drawAndDrain() { freshDraw(); loop.drain() }
+
+        fun captureAndDrain() { contentOffset += count; listener.captureNow(); loop.drain() }
+
+        fun mask() { masked = true }
+
+        fun assertMaskedAndIdle() {
+            assertThat(checkNotNull(latest).nodes.flatMap { it.wireframes }).hasSize(count)
+                .allMatch { it is MobileSegment.Wireframe.PlaceholderWireframe }
+            assertIdle()
+        }
+
+        fun stop() { listener.cancelPendingCapture() }
+
+        fun assertResolvedAndIdle(failedCount: Int = 0) {
+            val images = checkNotNull(latest).nodes.flatMap { it.wireframes }
+                .filterIsInstance<MobileSegment.Wireframe.ImageWireframe>()
+            assertThat(images).hasSize(count)
+            assertThat(images.count { it.resourceId != null }).isEqualTo(count - failedCount)
+            images.filter { it.resourceId != null }.forEach { image ->
+                assertThat(image.resourceId).isEqualTo(registered[image.id.toInt() + contentOffset])
+            }
+            assertIdle()
+        }
+
+        fun assertEncodedOnce() {
+            assertThat(attempts).isEqualTo((0 until count).associateWith { 1 })
+            assertThat(worker.submitted).isEqualTo(count)
+        }
+
+        fun assertObsoleteWorkCancelled() {
+            val cancelled = (0 until count).filter { it % 3 == 0 && it !in attempts }
+            assertThat(cancelled).isNotEmpty()
+            assertThat(recycled).containsAll(cancelled)
+            assertThat((count until 2 * count).associateWith { attempts[it] }).isEqualTo(
+                (count until 2 * count).associateWith { 1 }
+            )
+        }
+
+        fun assertBudgetRecovery() {
+            assertThat(captureStarts).hasSize(2)
+            assertThat(captureStarts[1] - captureStarts[0]).isGreaterThanOrEqualTo(1000 * MS)
+        }
+
+        fun assertNoEncodings() { assertThat(attempts).isEmpty() }
+
+        fun assertStoppedAndIdle() { assertThat(captures).isEqualTo(1); assertIdle() }
+
+        private fun assertIdle() {
+            assertThat(worker.peakPending).isLessThanOrEqualTo(64)
+            assertThat(worker.pending).isZero()
+            assertThat(queue.recordedDataQueue).isEmpty()
+            val completed = captures
+            loop.drain()
+            assertThat(captures).isEqualTo(completed)
+            assertThat(loop.pending).isZero()
+        }
+
+        private fun postHandlerCallback(task: Runnable, delayNs: Long): Boolean {
+            val work = loop.enqueue(delayNs, handler) { task.run() }
+            handlerCallbacks.getOrPut(task) { mutableListOf() }.add { work.cancel() }
+            return true
+        }
+
+        private fun path(id: Int): Path = mock<Path>().also { paths[it] = id }
+
+        private fun drawable(id: Int): BitmapDrawable = applicationDrawables.getOrPut(id) {
+            val pixels = bitmap(id)
+            mock<BitmapDrawable> {
+                on { bitmap } doReturn pixels
+                on { callback } doReturn root
+            }
+        }
+
+        private fun bitmap(id: Int): Bitmap = mock<Bitmap> {
+            on { width } doReturn 2
+            on { height } doReturn 2
+            on { config } doReturn Bitmap.Config.ARGB_8888
+            on { hasAlpha() } doReturn true
+        }.also {
+            contentIds[it] = id
+            whenever(it.recycle()) doAnswer { recycled.add(id); Unit }
+            whenever(it.copy(Bitmap.Config.ARGB_8888, false)) doAnswer { bitmap(id) }
+        }
+    }
+
+    private class InlineExecutor : AbstractExecutorService() {
+        private var stopped = false
+        override fun execute(command: Runnable) { command.run() }
+        override fun shutdown() { stopped = true }
+        override fun shutdownNow(): List<Runnable> { shutdown(); return emptyList() }
+        override fun isShutdown(): Boolean = stopped
+        override fun isTerminated(): Boolean = stopped
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = stopped
+    }
+
+    private companion object {
+        const val MS = 1_000_000L
+        const val UUID_PATTERN = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
+    }
+}
