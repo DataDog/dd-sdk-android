@@ -407,6 +407,7 @@ internal class PixelFallbackSnapshotProcessor(
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
 
+
                 isUnverifiable -> failClosed(isSettled = true)
 
                 signature != null && !detectionAdmission.admits(signature) -> failClosed()
@@ -544,6 +545,7 @@ internal class PixelFallbackSnapshotProcessor(
                 resourceResolver.resolveResourceIdFromBitmap(capture.bitmap, callback)
             }
         }
+
 
         private fun failDetection(isSettled: Boolean = false) {
             failClosed(isSettled)

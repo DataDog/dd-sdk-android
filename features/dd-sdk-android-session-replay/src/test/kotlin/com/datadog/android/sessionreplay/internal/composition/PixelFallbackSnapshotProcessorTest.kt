@@ -1752,7 +1752,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [17, 202]) // More than two detector batches, and more than 200 cached unverifiable results.
+    @ValueSource(ints = [17, 202, 209]) // Includes 208 refusals competing with the last capture for eight slots.
     fun `M reach later captures and stop recapturing W process { earlier batches are unverifiable }`(
         fakeCaptureCount: Int,
         @StringForgery fakeScope: String,
@@ -1859,7 +1859,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         fakeScheduler.scheduled.forEach { it.second() }
 
         // Then
-        assertThat(detected.distinct()).containsExactlyElementsOf(captures.map { it.bitmap })
+        assertThat(detected).containsExactlyElementsOf(captures.map { it.bitmap })
         val pixel = snapshots.last().wireframes.filterIsInstance<CapturedWireframe.Pixel>().single()
         assertThat(pixel.resource).isEqualTo(PixelResource.Resolved(fakeResourceId, "image/webp"))
         assertThat(snapshots.last().wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>())
