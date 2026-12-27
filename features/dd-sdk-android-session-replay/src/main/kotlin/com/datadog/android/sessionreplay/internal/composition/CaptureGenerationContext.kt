@@ -22,6 +22,9 @@ internal class CaptureGenerationContext(
     private val mainThreadTimeBudget: CaptureTimeBudget = CaptureTimeBudget.UNLIMITED,
     private val workRegistry: GenerationWorkRegistry = GenerationWorkRegistry()
 ) {
+    // Shared only by automatic retries. A fresh draw starts another finite image-admission pass.
+    internal var imageRetryScope: Any? = null
+
     private val state = AtomicReference(State.ACTIVE)
     private val mainThreadWorkAllowed = AtomicBoolean(true)
 

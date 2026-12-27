@@ -62,13 +62,27 @@ internal class ResourceResolver(
         BitmapCopier(logger, drawableUtils, BitmapWrapper(logger), reservationEstimator, buildSdkVersionProvider),
     private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) {
+    private val imageWorkExecutor = threadPoolExecutor as? ImageWorkExecutor ?: ImageWorkExecutor(threadPoolExecutor)
+    private val imageWorkOwner = imageWorkExecutor.owner()
+
+    internal val imageWorkCompletionVersion: Long get() = imageWorkExecutor.completionVersion
+
+    internal fun whenImageWorkCompletes(observedVersion: Long, callback: () -> Unit) {
+        imageWorkOwner.awaitCompletion(observedVersion, callback)
+    }
+
+    internal fun resumeImageWork() { imageWorkOwner.open() }
+
+    internal fun stopImageWork() { imageWorkOwner.close() }
 
     internal fun registerCallbacks() {
+        imageWorkOwner.open()
         applicationContext.registerComponentCallbacks(alpha8ResourceCache)
         bitmapCachesManager.registerCallbacks(applicationContext)
     }
 
     internal fun unregisterCallbacks() {
+        stopImageWork()
         applicationContext.unregisterComponentCallbacks(alpha8ResourceCache)
         bitmapCachesManager.unregisterCallbacks(applicationContext)
     }
@@ -134,16 +148,19 @@ internal class ResourceResolver(
             callback = resourceResolverCallback,
             findPublishedResource = { getCurrentResourceFromCache(resourceKey) }
         ) ?: return
+        val reservation = reserveImageWork(request) ?: return
         var captured: CapturedBitmap? = null
         try {
             captured = bitmapCopier.captureBitmap(bitmap, argbByteCount, isAlpha8 = isAlpha8, isHardware = isHardware)
         } finally {
             // A copy that fails or throws must not leave the captures waiting forever; a throwable still propagates.
-            if (captured == null) request.onFailure()
+            if (captured == null) {
+                try { request.onFailure() } finally { reservation.release() }
+            }
         }
         val capturedBitmap = captured ?: return
 
-        executeImageTask(request, onNotScheduled = { capturedBitmap.release() }) {
+        executeImageTask(request, reservation, onCancelled = { capturedBitmap.release() }) {
             @Suppress("ThreadSafety") // This task runs on the resource executor.
             processCapturedBitmap(capturedBitmap, resourceKey, request)
         }
@@ -646,29 +663,37 @@ internal class ResourceResolver(
         }
     }
 
-    // A task the executor does not take, because it rejects it or throws, releases what the caller holds and fails the
-    // capture, so that it does not wait forever; a throwable other than a rejection still propagates.
+    private fun reserveImageWork(request: ResourceResolverCallback): ImageWorkExecutor.Reservation? {
+        val reservation = imageWorkOwner.reserve()
+        if (reservation == null) {
+            if (imageWorkExecutor.isShutdown) request.onFailure() else request.defer()
+        }
+        return reservation
+    }
+
     private fun executeImageTask(
         request: ResourceResolverCallback,
-        onNotScheduled: () -> Unit = {},
+        reservation: ImageWorkExecutor.Reservation? = null,
+        onCancelled: () -> Unit = {},
         action: () -> Unit
     ) {
-        val task = Runnable {
-            var isHandedOff = false
-            try {
-                action()
-                isHandedOff = true
-            } finally {
-                // An escaping throwable must not leave the captures waiting forever; it still propagates.
-                if (!isHandedOff) request.onFailure()
-            }
-        }
-        // What executeSafe does for this plain executor, whose tasks it does not name.
-        var isScheduled = false
+        val admitted = reservation ?: reserveImageWork(request) ?: return
         try {
-            @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here; rejection is handled below.
-            threadPoolExecutor.execute(task)
-            isScheduled = true
+            admitted.execute(
+                action = {
+                    var isHandedOff = false
+                    try {
+                        action()
+                        isHandedOff = true
+                    } finally {
+                        // An escaping throwable must not leave captures waiting forever; it still propagates.
+                        if (!isHandedOff) request.onFailure()
+                    }
+                },
+                onCancelled = {
+                    try { onCancelled() } finally { request.onFailure() }
+                }
+            )
         } catch (e: RejectedExecutionException) {
             logger.log(
                 InternalLogger.Level.ERROR,
@@ -676,12 +701,47 @@ internal class ResourceResolver(
                 { RESOURCE_TASK_REJECTED },
                 e
             )
-        } finally {
-            if (!isScheduled) {
-                onNotScheduled()
-                request.onFailure()
-            }
         }
+    }
+
+    // A copier can be application code, whose exceptions are unknown, so one that throws fails the capture.
+    @Suppress("TooGenericExceptionCaught")
+    private fun copyDrawable(drawableCopier: DrawableCopier, drawable: Drawable, resources: Resources): Drawable? {
+        return try {
+            drawableCopier.copy(drawable, resources)
+        } catch (e: Exception) {
+            logger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { DRAWABLE_COPY_FAILED },
+                e,
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
+    private fun copyBitmap(bitmap: Bitmap, config: Bitmap.Config): Bitmap? {
+        return try {
+            bitmap.copy(config, false)
+        } catch (e: IllegalArgumentException) {
+            logCopyFailure(e)
+            null
+        } catch (e: IllegalStateException) {
+            // The application can recycle its bitmap from another thread.
+            logCopyFailure(e)
+            null
+        }
+    }
+
+    private fun logCopyFailure(error: RuntimeException) {
+        logger.log(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            { BITMAP_COPY_FAILED },
+            error,
+            onlyOnce = true
+        )
     }
 
     // Every pixel is hashed, with the size, since two sizes with the same pixel count can hold the same bytes.
@@ -868,7 +928,6 @@ internal class ResourceResolver(
 
         private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L
         private const val CORE_DEFAULT_POOL_SIZE = 1
-        private const val MAX_THREAD_COUNT = 10
         private const val RESOURCE_RESOLVER_ALIAS = "resolveResourceId"
         private const val RESOURCE_TASK_REJECTED = "Unable to schedule $RESOURCE_RESOLVER_ALIAS task on the executor"
         private const val DRAWABLE_COPY_FAILED = "Unable to copy a drawable for Session Replay"
@@ -886,12 +945,14 @@ internal class ResourceResolver(
         // With an unbounded queue only the core thread ever runs, so captures are processed one at a time, which the
         // reservations in PendingImageRequests rely on.
         @Suppress("UnsafeThirdPartyFunctionCall") // all parameters are non-negative and queue is not null
-        private val THREADPOOL_EXECUTOR = ThreadPoolExecutor(
-            CORE_DEFAULT_POOL_SIZE,
-            MAX_THREAD_COUNT,
-            THREAD_POOL_MAX_KEEP_ALIVE_MS,
-            TimeUnit.MILLISECONDS,
-            LinkedBlockingDeque()
+        private val THREADPOOL_EXECUTOR = ImageWorkExecutor(
+            ThreadPoolExecutor(
+                CORE_DEFAULT_POOL_SIZE,
+                CORE_DEFAULT_POOL_SIZE,
+                THREAD_POOL_MAX_KEEP_ALIVE_MS,
+                TimeUnit.MILLISECONDS,
+                LinkedBlockingDeque(ImageWorkExecutor.MAX_IMAGE_WORK)
+            )
         )
     }
 }

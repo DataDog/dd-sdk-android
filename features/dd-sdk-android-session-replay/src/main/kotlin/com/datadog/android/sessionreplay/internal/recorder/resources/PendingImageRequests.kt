@@ -121,7 +121,7 @@ internal class PendingImageRequests(
             isRefused -> {
                 val publishedResourceId = findPublishedResource()
                 deliver {
-                    if (publishedResourceId == null) callback.onFailure() else callback.onSuccess(publishedResourceId)
+                    if (publishedResourceId == null) callback.defer() else callback.onSuccess(publishedResourceId)
                 }
             }
 
@@ -133,6 +133,7 @@ internal class PendingImageRequests(
                 }
             }
         }
+
         return request
     }
 
@@ -203,7 +204,7 @@ internal class PendingImageRequests(
         private val reservedBytes: Long,
         private val reservations: List<BitmapReservation>,
         callback: ResourceResolverCallback
-    ) : ResourceResolverCallback {
+    ) : DeferredResourceResolverCallback {
         // Guarded by the enclosing lock.
         private val callbacks = mutableListOf(callback)
         private var isCompleted = false
@@ -220,6 +221,10 @@ internal class PendingImageRequests(
 
         override fun onFailure() {
             complete { callback -> callback.onFailure() }
+        }
+
+        override fun onDeferred() {
+            complete { callback -> callback.defer() }
         }
 
         // Called with the owner lock held. Content keys include dimensions/config, so joined source sizes match.

@@ -45,8 +45,9 @@ internal class SnapshotCaptureOrchestrator(
     private var nextGenerationId = 1L
     private var activeGeneration: ActiveGeneration? = null
     private var retriesRemaining = 0
+    private var imageRetryScope: Any = Any()
 
-    // Set on every requestCapture() - a genuinely new draw signal, not the automatic retry this
+    // Set on explicit capture/progress requests, rather than the automatic expiry retry this
     // class schedules on its own - and consumed the next time createActiveGeneration() sees it,
     // whether that attempt is denied (reported once via onFrameSkipped) or admitted. A denial with
     // this already false means a pure timer-driven retry with nothing new since the last attempt,
@@ -74,9 +75,14 @@ internal class SnapshotCaptureOrchestrator(
         if (expiryScheduler !== captureScheduler) expiryScheduler.shutdown()
     }
 
-    fun requestCapture() {
+    fun requestCapture() = requestCapture(isRetry = false)
+
+    internal fun requestRecapture() = requestCapture(isRetry = true)
+
+    private fun requestCapture(isRetry: Boolean) {
         val shouldSchedule = synchronized(lock) {
             if (!isRunning) return
+            if (!isRetry) imageRetryScope = Any()
             hasUnreportedDrawSignal = true
             retriesRemaining = MAX_EXPIRY_RETRIES
             captureRequested = true
@@ -193,7 +199,7 @@ internal class SnapshotCaptureOrchestrator(
                 deadlineNs = saturatedAdd(startedAtNs, generationBudgetNs),
                 timeProvider = timeProvider,
                 mainThreadTimeBudget = timeBudget
-            )
+            ).also { it.imageRetryScope = imageRetryScope }
         ).also { activeGeneration = it }
     }
 

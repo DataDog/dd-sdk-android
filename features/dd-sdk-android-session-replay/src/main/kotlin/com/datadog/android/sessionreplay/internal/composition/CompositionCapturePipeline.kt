@@ -42,6 +42,7 @@ internal class CompositionCapturePipeline(
     }
 
     override fun stopProcessingRecords() {
+        resourceResolver?.stopImageWork()
         sourceImageResources?.stop()
         textResources?.stop()
         orchestrator.shutdown()
@@ -54,6 +55,7 @@ internal class CompositionCapturePipeline(
     }
 
     override fun resumeRecorders() {
+        resourceResolver?.resumeImageWork()
         orchestrator.start()
         lifecycle.start()
     }
@@ -72,6 +74,7 @@ internal class CompositionCapturePipeline(
     override fun onViewTransition() = Unit
 
     override fun stopRecorders() {
+        resourceResolver?.stopImageWork()
         lifecycle.stop()
         orchestrator.stop()
     }

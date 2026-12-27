@@ -136,7 +136,7 @@ internal class DefaultCompositionPipelineFactory(
             }
         } ?: (null to null)
         val captureTimeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() }
-        val recaptureTrigger = RecaptureTrigger { orchestrator.requestCapture() }
+        val recaptureTrigger = RecaptureTrigger { orchestrator.requestRecapture() }
         val pixelProcessor = PixelFallbackSnapshotProcessor(
             resourceResolver = resourceResolverBundle.resourceResolver,
             textDetector = boundTextDetector,

@@ -11,3 +11,12 @@ internal interface ResourceResolverCallback {
 
     fun onFailure()
 }
+
+/** Capacity refusal keeps a placeholder but can be retried when existing work completes. */
+internal interface DeferredResourceResolverCallback : ResourceResolverCallback {
+    fun onDeferred()
+}
+
+internal fun ResourceResolverCallback.defer() {
+    if (this is DeferredResourceResolverCallback) onDeferred() else onFailure()
+}

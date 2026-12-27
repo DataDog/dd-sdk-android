@@ -22,8 +22,8 @@ import com.datadog.android.internal.sessionreplay.composition.CompositionIdentit
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.CancellationAwareCallback
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.DeferredResourceResolverCallback
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
-import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
@@ -81,6 +81,12 @@ internal class PixelFallbackSnapshotProcessor(
     // Late results share a recapture until the next snapshot starts.
     private val rememberedRecapturePending = AtomicBoolean(false)
 
+    // This callback is shared by all waiters and retains no capture or bitmap.
+    private val onImageWorkCompletion: () -> Unit = {
+        if (rememberedRecapturePending.compareAndSet(false, true)) recaptureTrigger.requestRecapture()
+    }
+    private val imageProgress = ImageProgress(resourceResolver, onImageWorkCompletion)
+
     override fun process(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
@@ -117,6 +123,7 @@ internal class PixelFallbackSnapshotProcessor(
         val snapshot = request.snapshot as CapturedFullSnapshot
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val content = SnapshotContent(pending.size)
+        val imageBatch = imageProgress.begin(generation.imageRetryScope)
         val remaining = AtomicInteger(pending.size)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts nullable work.
@@ -134,7 +141,7 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token, request.generation, content) { outcome ->
+            CaptureResolution(capture, identityFactory, token, request.generation, content, imageBatch) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
@@ -146,6 +153,7 @@ internal class PixelFallbackSnapshotProcessor(
             scheduleDetectionTimeout(generation, resolutions, timeout, remaining)
         }
         resolutions.forEach { it.start() }
+        imageProgress.finish(imageBatch)
 
         return CancellableCaptureWork.NONE
     }
@@ -293,6 +301,7 @@ internal class PixelFallbackSnapshotProcessor(
         private val token: CaptureWorkToken,
         private val generation: CaptureGenerationContext,
         private val content: SnapshotContent,
+        private val imageBatch: ImageBatch,
         onOutcome: (PixelOutcome) -> Unit
     ) : InFlightDetections.Follower {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
@@ -314,8 +323,12 @@ internal class PixelFallbackSnapshotProcessor(
             val detector = textDetector
             when {
                 capture.isResolvedWithoutDetection -> {
-                    content.record(capture.wireframeIdentity.wireId, signature = null)
-                    if (token.isValid()) resolveUndetected() else failClosed()
+                    if (token.isValid()) {
+                        resolveUndetected()
+                    } else {
+                        content.record(capture.wireframeIdentity.wireId, signature = null)
+                        failClosed()
+                    }
                 }
 
                 detector == null -> {
@@ -354,6 +367,9 @@ internal class PixelFallbackSnapshotProcessor(
 
         private fun resolveUndetected() {
             val signature = signatureGenerator.generateSignature(capture.bitmap)
+            val wireId = capture.wireframeIdentity.wireId
+            content.record(wireId, signature = null)
+            val mayEncode = imageBatch.visit(wireId, signature)
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
             val remembered = signature?.let { undetectedContent.get(it) }
@@ -361,8 +377,11 @@ internal class PixelFallbackSnapshotProcessor(
             if (remembered != null) {
                 publishReusableResource(signature)
                 resolve(PixelOutcome.Resolved(remembered))
-            } else {
+            } else if (mayEncode) {
                 encode(signature, forThisCapture = true)
+            } else {
+                imageBatch.skipped = true
+                failClosed()
             }
         }
 
@@ -483,7 +502,8 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         private fun encode(signature: Long?, forThisCapture: Boolean) {
-            val callback = object : ResourceResolverCallback {
+            val observedVersion = resourceResolver.imageWorkCompletionVersion
+            val callback = object : DeferredResourceResolverCallback {
                 override fun onSuccess(resourceId: String) {
                     if (signature != null) {
                         @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
@@ -498,14 +518,24 @@ internal class PixelFallbackSnapshotProcessor(
                         resolve(PixelOutcome.Resolved(resourceId))
                     }
                     val hasReusableLateResult = signature != null && (!forThisCapture || generation.hasExpired)
-                    if (hasReusableLateResult && rememberedRecapturePending.compareAndSet(false, true)) {
-                        recaptureTrigger.requestRecapture()
-                    }
+                    if (hasReusableLateResult) onImageWorkCompletion()
                 }
 
                 override fun onFailure() {
                     started?.end(resourceId = null)
                     if (forThisCapture) failClosed()
+                }
+
+                override fun onDeferred() {
+                    if (capture.isResolvedWithoutDetection) {
+                        if (imageBatch.deferred == null) {
+                            imageBatch.deferred = capture.wireframeIdentity.wireId
+                            imageBatch.deferredVersion = observedVersion
+                        }
+                    } else {
+                        resourceResolver.whenImageWorkCompletes(observedVersion, onImageWorkCompletion)
+                    }
+                    onFailure()
                 }
             }
             if (signature != null && capture.isResolvedWithoutDetection) {
@@ -600,7 +630,66 @@ internal class PixelFallbackSnapshotProcessor(
     // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
     private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
 
-    // A timeout can finish before signing; incomplete content must not reopen the retry gate.
+    // Automatic retries finish one fair pass. An external draw or changed raw content starts another;
+    // genuine failures in an earlier batch cannot consume the slots needed by its deferred tail.
+    private class ImageProgress(
+        private val resolver: ResourceResolver,
+        private val onCapacity: () -> Unit
+    ) {
+        private var retryScope: Any? = null
+        private var nextWireId: Long? = null
+        private var complete = false
+        private var lastContent: Long? = null
+
+        fun begin(scope: Any?): ImageBatch {
+            if (scope == null || retryScope !== scope) {
+                retryScope = scope
+                nextWireId = null
+                complete = false
+                lastContent = null
+            }
+            return ImageBatch(nextWireId, complete)
+        }
+
+        fun finish(batch: ImageBatch) {
+            val signature = batch.signature()
+            val changed = lastContent != null && signature != null && lastContent != signature
+            if (signature != null) lastContent = signature
+            if ((changed || batch.target != null) && batch.skipped) {
+                nextWireId = null
+                complete = false
+                onCapacity()
+            } else {
+                nextWireId = batch.deferred
+                complete = batch.deferred == null
+                if (batch.deferred != null) resolver.whenImageWorkCompletes(batch.deferredVersion, onCapacity)
+            }
+        }
+    }
+
+    private class ImageBatch(var target: Long?, private val complete: Boolean) {
+        var deferred: Long? = null
+        var skipped = false
+        var deferredVersion = 0L
+        private var combined = 0L
+        private var count = 0
+
+        fun visit(wireId: Long, signature: Long?): Boolean {
+            combined = (combined * HASH_MULTIPLIER + wireId) * HASH_MULTIPLIER + (signature ?: Long.MIN_VALUE)
+            count++
+            if (target == wireId) target = null
+            return !complete && target == null && deferred == null
+        }
+
+        fun signature(): Long? = if (count == 0) null else combined * HASH_MULTIPLIER + count
+
+        private companion object {
+            const val HASH_MULTIPLIER = 31L
+        }
+    }
+
+    // No pixels or captures are retained. Only a fully recorded snapshot can reset another screen's retry gate;
+    // a timeout can finish while captures still wait for their turn to be signed.
     private class SnapshotContent(private val captureCount: Int) {
         val hasNewResult = AtomicBoolean(false)
         private var combined = captureCount.toLong()
