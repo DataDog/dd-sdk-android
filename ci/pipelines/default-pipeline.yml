@@ -305,6 +305,11 @@ test:single-fit-rum:
   script:
     - DD_TAGS="test.configuration.variant:release" ./gradlew :reliability:single-fit:rum:testReleaseUnitTest
 
+test:single-fit-session-replay:
+  extends: .single-fit-job
+  script:
+    - DD_TAGS="test.configuration.variant:release" ./gradlew :reliability:single-fit:session-replay:testReleaseUnitTest
+
 test:single-fit-trace:
   extends: .single-fit-job
   script:

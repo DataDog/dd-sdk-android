@@ -1,0 +1,356 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.integration
+
+import android.content.Context
+import android.graphics.Bitmap
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
+import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
+import com.datadog.android.sessionreplay.internal.composition.CancellableCaptureWork
+import com.datadog.android.sessionreplay.internal.composition.CaptureMainThreadExecutor
+import com.datadog.android.sessionreplay.internal.composition.CaptureTaskScheduler
+import com.datadog.android.sessionreplay.internal.composition.CaptureTimeProvider
+import com.datadog.android.sessionreplay.internal.composition.CapturedFullSnapshot
+import com.datadog.android.sessionreplay.internal.composition.CapturedNativeSnapshot
+import com.datadog.android.sessionreplay.internal.composition.CapturedSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.CapturedSnapshotProducer
+import com.datadog.android.sessionreplay.internal.composition.CapturedViewportSize
+import com.datadog.android.sessionreplay.internal.composition.ChainedCapturedSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.CompletedSnapshotConsumer
+import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
+import com.datadog.android.sessionreplay.internal.composition.DetectionAdmission
+import com.datadog.android.sessionreplay.internal.composition.InFlightDetections
+import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PixelFallbackSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.RecaptureTrigger
+import com.datadog.android.sessionreplay.internal.composition.SnapshotCaptureOrchestrator
+import com.datadog.android.sessionreplay.internal.composition.SnapshotProcessingResult
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapPool
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageCompression
+import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.PendingImageRequests
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceDrawableKeyGenerator
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceItemCreationHandler
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourcesLRUCache
+import com.datadog.android.sessionreplay.internal.utils.DrawableUtils
+import com.datadog.android.sessionreplay.internal.utils.PathUtils
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
+import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.mockito.quality.Strictness
+import java.util.IdentityHashMap
+import java.util.PriorityQueue
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.TimeUnit
+
+@Extensions(ExtendWith(ForgeExtension::class), ExtendWith(MockitoExtension::class))
+@MockitoSettings(strictness = Strictness.LENIENT)
+internal class ReplayProgressTest {
+    @Mock
+    lateinit var mockLogger: InternalLogger
+
+    @Mock
+    lateinit var mockContext: Context
+
+    @Mock
+    lateinit var mockQueue: DataQueueHandler
+
+    @Mock
+    lateinit var mockCompression: ImageCompression
+
+    @Mock
+    lateinit var mockSdkVersion: BuildSdkVersionProvider
+
+    @StringForgery(regex = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+    lateinit var fakeScope: String
+
+    @ParameterizedTest
+    @ValueSource(ints = [201]) // Remembered-result cache capacity + 1.
+    fun `M resolve fixed-order N plus one inputs and become idle W requestCapture { successful on-time slots }`(
+        fakeCount: Int
+    ) {
+        // Given
+        val tested = Scenario(fakeCount)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M retry byte-budget refusals and become idle W requestCapture { worker completes on time }`() {
+        // Given
+        val tested = Scenario(9, bitmapWidth = 1024, bitmapHeight = 2048, detectorSlots = 9)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertByteBudgetWasExhausted()
+    }
+
+    private inner class Scenario(
+        private val count: Int,
+        bitmapWidth: Int = 2,
+        bitmapHeight: Int = 2,
+        workerStallNs: Long = 0,
+        detectorSlots: Int = DETECTOR_SLOTS
+    ) {
+        private val loop = EventLoop()
+        private val worker = ImageWorker(loop, workerStallNs)
+        private val registered = mutableSetOf<String>()
+        private val contentIds = IdentityHashMap<Bitmap, Int>()
+        private val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeScope))
+        private val owners = List(count) { identityFactory.view(identityFactory.window("window"), "view-$it") }
+        private val identities = owners.map { identityFactory.imageWireframe(it) }
+        private val bounds = CapturedBounds(0, 0, bitmapWidth.toLong(), bitmapHeight.toLong())
+        private val bitmaps: List<Bitmap>
+        private var captures = 0
+        private var activeDetections = 0
+        private var successfulDetections = 0
+        private var resourceRecaptures = 0
+        private val snapshots = mutableListOf<CapturedFullSnapshot>()
+        private val orchestrator: SnapshotCaptureOrchestrator
+
+        init {
+            whenever(mockSdkVersion.isAtLeastO) doReturn true
+            bitmaps = List(count) { id ->
+                bitmap(id, bitmapWidth, bitmapHeight).also { bitmap ->
+                    whenever(bitmap.generationId) doAnswer { captures }
+                    whenever(bitmap.copy(Bitmap.Config.ARGB_8888, false)) doAnswer {
+                        bitmap(id, bitmapWidth, bitmapHeight)
+                    }
+                }
+            }
+            whenever(mockCompression.compressBitmap(any())) doAnswer {
+                checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString().toByteArray()
+            }
+            val caches =
+                BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
+            val resolver = ResourceResolver(
+                applicationContext = mockContext,
+                bitmapCachesManager = caches,
+                pathUtils = PathUtils(mockLogger, caches),
+                threadPoolExecutor = worker,
+                drawableUtils = DrawableUtils(mockLogger, caches),
+                webPImageCompression = mockCompression,
+                logger = mockLogger,
+                md5HashGenerator = MD5HashGenerator(mockLogger),
+                recordedDataQueueHandler = mockQueue,
+                resourceItemCreationHandler = ResourceItemCreationHandler(
+                    mockQueue,
+                    registerResource = { id, _ -> registered += id },
+                    resourceIdIsCurrent = { it in registered }
+                ),
+                pendingImageRequests = PendingImageRequests(mockLogger, mockSdkVersion),
+                buildSdkVersionProvider = mockSdkVersion,
+                resourceIdIsCurrent = { it in registered }
+            )
+            lateinit var capture: SnapshotCaptureOrchestrator
+            val retry = RecaptureTrigger { resourceRecaptures++; capture.requestCapture() }
+            val pixels = PixelFallbackSnapshotProcessor(
+                resourceResolver = resolver,
+                textDetector = object : TextDetector {
+                    override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
+                        if (activeDetections == detectorSlots) {
+                            onComplete(TextDetectionOutcome.Unavailable)
+                        } else {
+                            activeDetections++
+                            loop.schedule(MS) {
+                                activeDetections--
+                                successfulDetections++
+                                onComplete(TextDetectionOutcome.Detected(emptyList()))
+                            }
+                        }
+                    }
+                },
+                internalLogger = mockLogger,
+                detectionTimeoutScheduler = loop,
+                recaptureTrigger = retry,
+                inFlightDetections = InFlightDetections(loop, loop),
+                detectionAdmission = DetectionAdmission(loop, retry),
+                signatureGenerator = object : BitmapSignatureGenerator {
+                    override fun generateSignature(bitmap: Bitmap): Long? = contentIds[bitmap]?.toLong()
+                }
+            )
+            val construction = CapturedSnapshotProcessor { request, callback ->
+                callback.onProcessed(
+                    SnapshotProcessingResult.Completed(
+                        request.generation.id,
+                        CapturedFullSnapshot(
+                            loop.nowNs,
+                            identityFactory.scope,
+                            null,
+                            emptyList(),
+                            identities.map { CapturedWireframe.Pixel(it, bounds, resource = PixelResource.Unresolved) },
+                            CapturedViewportSize(1080, 1920)
+                        )
+                    )
+                )
+                CancellableCaptureWork.NONE
+            }
+            capture = SnapshotCaptureOrchestrator(
+                producer = CapturedSnapshotProducer {
+                    captures++
+                    CapturedNativeSnapshot(
+                        loop.nowNs,
+                        identityFactory.scope,
+                        emptyList(),
+                        CapturedViewportSize(1080, 1920),
+                        bitmaps.mapIndexed { index, bitmap ->
+                            PendingPixelCapture(identities[index], owners[index], bitmap)
+                        },
+                        identityFactory
+                    )
+                },
+                processor = ChainedCapturedSnapshotProcessor(construction, pixels),
+                consumer = CompletedSnapshotConsumer {
+                    if (it.generation.tryAccept()) snapshots += it.snapshot
+                },
+                timeProvider = loop,
+                captureScheduler = loop,
+                mainThreadExecutor = CaptureMainThreadExecutor { it(); CancellableCaptureWork.NONE },
+                expiryScheduler = loop,
+                internalLogger = mockLogger
+            )
+            orchestrator = capture
+        }
+
+        fun startAndDrain() {
+            orchestrator.start()
+            orchestrator.requestCapture()
+            loop.drain()
+            println(
+                "progress inputs=$count captures=$captures detections=$successfulDetections " +
+                    "registered=${registered.size} encodings=${worker.submitted} " +
+                    "workerPeak=${worker.peakPending} events=${loop.executed}"
+            )
+        }
+
+        fun assertResolvedAndIdle() {
+            val resolved = snapshots.last().wireframes.filterIsInstance<CapturedWireframe.Pixel>()
+                .count { it.resource is PixelResource.Resolved }
+            assertThat(
+                resolved
+            ).describedAs("captures=$captures, successes=$successfulDetections, retries=$resourceRecaptures")
+                .isEqualTo(count)
+            assertThat(registered).hasSize(count)
+            assertThat(activeDetections).isZero()
+            assertThat(worker.pending).isZero()
+            val completedCaptures = captures
+            loop.drain()
+            assertThat(captures).isEqualTo(completedCaptures)
+            assertThat(loop.pending).isZero()
+            orchestrator.stop()
+        }
+
+        fun assertByteBudgetWasExhausted() {
+            assertThat(successfulDetections).isEqualTo(worker.submitted + 1)
+            assertThat(worker.peakPending).isEqualTo(8)
+        }
+
+        private fun bitmap(id: Int, width: Int, height: Int): Bitmap = mock<Bitmap> {
+            on { this.width } doReturn width
+            on { this.height } doReturn height
+            on { config } doReturn Bitmap.Config.ARGB_8888
+        }.also { contentIds[it] = id }
+    }
+
+    private class EventLoop : CaptureTaskScheduler, CaptureTimeProvider {
+        private data class Task(
+            val dueNs: Long,
+            val sequence: Long,
+            val action: () -> Unit,
+            var cancelled: Boolean = false
+        )
+        private val tasks = PriorityQueue(compareBy<Task> { it.dueNs }.thenBy { it.sequence })
+        private var sequence = 0L
+        var executed = 0
+            private set
+        var nowNs = 0L
+            private set
+        val pending: Int get() = tasks.size
+
+        override fun elapsedRealtimeNanos(): Long = nowNs
+
+        override fun schedule(delayNs: Long, task: () -> Unit): CancellableCaptureWork {
+            val item = Task(nowNs + delayNs, sequence++, task)
+            tasks += item
+            return CancellableCaptureWork { item.cancelled = true }
+        }
+
+        fun drain() {
+            var steps = 0
+            while (tasks.isNotEmpty()) {
+                check(++steps < 20_000) { "SDK did not quiesce; pending=${tasks.size}" }
+                val next = tasks.remove()
+                nowNs = next.dueNs
+                if (!next.cancelled) { executed++; next.action() }
+            }
+        }
+    }
+
+    private class ImageWorker(
+        private val loop: EventLoop,
+        private val initialStallNs: Long
+    ) : AbstractExecutorService() {
+        private var nextAvailableNs: Long? = null
+        private var stopped = false
+        var pending = 0
+            private set
+        var peakPending = 0
+            private set
+        var submitted = 0
+            private set
+
+        override fun execute(command: Runnable) {
+            pending++
+            submitted++
+            peakPending = maxOf(peakPending, pending)
+            val endNs = maxOf(loop.nowNs, nextAvailableNs ?: (loop.nowNs + initialStallNs)) + MS
+            nextAvailableNs = endNs
+            loop.schedule(endNs - loop.nowNs) { pending--; command.run() }
+        }
+
+        override fun shutdown() { stopped = true }
+        override fun shutdownNow(): List<Runnable> { shutdown(); return emptyList() }
+        override fun isShutdown(): Boolean = stopped
+        override fun isTerminated(): Boolean = stopped && pending == 0
+        override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = isTerminated
+    }
+
+    private companion object {
+        const val MS = 1_000_000L
+        const val DETECTOR_SLOTS = 8
+    }
+}

@@ -1,0 +1,44 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+plugins {
+    id("ktlint")
+    id("com.android.library")
+    id("datadogBuildConfig")
+    id("test-pyramid-api-usage")
+}
+
+android {
+    namespace = "com.datadog.android.sessionreplay.integration"
+    testBuildType = "release"
+}
+
+dependencies {
+    testImplementation(project(":dd-sdk-android-core"))
+    testImplementation(project(":dd-sdk-android-internal"))
+    testImplementation(project(":features:dd-sdk-android-session-replay"))
+    testImplementation(libs.kotlinRuntime)
+    testImplementation(libs.bundles.jUnit5)
+    testImplementation(libs.bundles.testTools)
+}
+
+// Exercise internal state machines together without adding SDK API solely for tests.
+val replayClasses = providers.provider {
+    project(":features:dd-sdk-android-session-replay").tasks.named("bundleLibCompileToJarRelease")
+        .get().outputs.files.singleFile
+}
+tasks.withType<KotlinCompile>().configureEach {
+    compilerOptions.freeCompilerArgs.add(replayClasses.map { "-Xfriend-paths=${it.absolutePath}" })
+}
+
+datadogBuild {
+    applyAndroidLibraryConfig()
+    applyKotlinConfig(jvmBytecodeTarget = JvmTarget.JVM_11)
+    applyJunitConfig()
+}
