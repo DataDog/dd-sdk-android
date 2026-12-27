@@ -353,6 +353,7 @@ internal class PixelFallbackSnapshotProcessor(
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
             val remembered = signature?.let { resolvedContent.get(it) }
+                ?.takeIf { resourceResolver.isResourceIdCurrent(it) }
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
             val isUnverifiable = signature != null && unverifiableContent.get(signature) != null

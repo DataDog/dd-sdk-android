@@ -101,6 +101,7 @@ internal class PixelFallbackSnapshotProcessorTest {
 
     @BeforeEach
     fun setUp() {
+        whenever(mockResourceResolver.isResourceIdCurrent(any())) doReturn true
         whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(mockCanvas)
         whenever(mockSignatureGenerator.generateSignature(any())).thenReturn(null)
         whenever(mockDetectionAdmission.admits(any())) doReturn true
@@ -1253,6 +1254,64 @@ internal class PixelFallbackSnapshotProcessorTest {
         verify(mockDetectionAdmission).admits(fakeSignature)
         verify(mockCanvasWrapper).createCanvas(fixture.bitmap)
         verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    @Test
+    fun `M reencode remembered pixels W process { resource retention window expires }`(
+        @StringForgery fakeScope: String,
+        @LongForgery fakeSignature: Long,
+        @LongForgery fakeWireId: Long,
+        @StringForgery fakeResourceId: String,
+        @Mock mockIdentity: CapturedIdentity,
+        @Mock mockOwner: CapturedIdentity,
+        @Mock mockIdentityFactory: CompositionIdentityFactory,
+        @Mock mockBitmap: Bitmap
+    ) {
+        // Given
+        whenever(mockIdentity.wireId) doReturn fakeWireId
+        whenever(mockSignatureGenerator.generateSignature(mockBitmap)) doReturn fakeSignature
+        stubResolution(fakeResourceId)
+        val fakeSnapshot = CapturedFullSnapshot(
+            timestamp = 0L,
+            scope = RumViewIdentityScope(fakeScope),
+            root = null,
+            layers = emptyList(),
+            wireframes = listOf(
+                CapturedWireframe.Pixel(
+                    identity = mockIdentity,
+                    bounds = CapturedBounds(0, 0, 100, 100),
+                    resource = PixelResource.Unresolved
+                )
+            ),
+            viewportSize = CapturedViewportSize(100L, 100L)
+        )
+        val fakeRequest = SnapshotProcessingRequest(
+            generationContext(FAKE_DEADLINE_NS),
+            fakeSnapshot,
+            listOf(PendingPixelCapture(mockIdentity, mockOwner, mockBitmap)),
+            mockIdentityFactory
+        )
+        var fakeDetectionCount = 0
+        val fakeDetector = textDetector { _, callback ->
+            fakeDetectionCount++
+            callback(TextDetectionOutcome.Detected(emptyList()))
+        }
+        val testedProcessor = createProcessor(fakeDetector)
+        val fakeResults = mutableListOf<SnapshotProcessingResult>()
+        val fakeCallback = SnapshotProcessingCallback { fakeResults += it }
+        testedProcessor.process(fakeRequest, fakeCallback)
+        whenever(mockResourceResolver.isResourceIdCurrent(fakeResourceId)) doReturn false
+
+        // When
+        testedProcessor.process(fakeRequest, fakeCallback)
+        whenever(mockResourceResolver.isResourceIdCurrent(fakeResourceId)) doReturn true
+        testedProcessor.process(fakeRequest, fakeCallback)
+
+        // Then
+        assertThat(fakeDetectionCount).isEqualTo(2)
+        verify(mockResourceResolver, times(2)).resolveResourceIdFromBitmap(eq(mockBitmap), any())
+        assertThat(fakeResults).hasSize(3)
+        fakeResults.forEach { assertResolved((it as SnapshotProcessingResult.Completed).snapshot, fakeResourceId) }
     }
 
     @Test
