@@ -58,11 +58,17 @@ internal class PixelFallbackSnapshotProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val undetectedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
 
-    // Lets the Compose decomposer reuse an unchanged source image without copying it again.
-    val sourceImageResources = DefaultCompositionSourceImageResources(undetectedContent)
+    // Lets the Compose decomposer reuse the resource of an unchanged source image without copying it again.
+    val sourceImageResources = DefaultCompositionSourceImageResources(
+        undetectedContent,
+        resourceIdIsCurrent = resourceResolver::isResourceIdCurrent
+    )
 
-    // Lets the Compose decomposer reuse unchanged glyphs without drawing them again.
-    val textResources = DefaultCompositionTextResources(undetectedContent)
+    // Lets the Compose decomposer reuse the resource of unchanged glyphs without drawing them again.
+    val textResources = DefaultCompositionTextResources(
+        undetectedContent,
+        resourceIdIsCurrent = resourceResolver::isResourceIdCurrent
+    )
 
     // Preserve retry requests that arrive while another retry is pending.
     private val retryRecaptureLock = Any()
@@ -331,6 +337,7 @@ internal class PixelFallbackSnapshotProcessor(
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
             val remembered = signature?.let { undetectedContent.get(it) }
+                ?.takeIf { resourceResolver.isResourceIdCurrent(it) }
             if (remembered != null) {
                 publishReusableResource(signature)
                 resolve(PixelOutcome.Resolved(remembered))

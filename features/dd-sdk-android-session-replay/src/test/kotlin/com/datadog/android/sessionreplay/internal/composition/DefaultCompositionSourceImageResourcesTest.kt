@@ -10,9 +10,15 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
@@ -26,6 +32,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+@ExtendWith(ForgeExtension::class)
+@ForgeConfiguration(ForgeConfigurator::class)
 internal class DefaultCompositionSourceImageResourcesTest {
     private val rawCache = LruCache<Long, String>(200)
     private val sdk: BuildSdkVersionProvider = mock {
@@ -51,6 +59,36 @@ internal class DefaultCompositionSourceImageResourcesTest {
         rawCache.put(signature, "resource-$signature")
         testedResources.onSourceResolved(pixels, signature)
         return pixels
+    }
+
+    @Test
+    fun `M miss expired resource W findResourceId { refresh restores reuse }`(
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        var fakeIsCurrent = true
+        val testedCache = DefaultCompositionSourceImageResources(
+            rawCache,
+            buildSdkVersionProvider = sdk,
+            resourceIdIsCurrent = { fakeIsCurrent }
+        )
+        val fakeSource = bitmap()
+        val fakeCopy = bitmap()
+        testedCache.findResourceId(fakeSource)
+        testedCache.registerSourceCopy(fakeSource, fakeCopy)
+        rawCache.put(fakeSignature, fakeResourceId)
+        testedCache.onSourceResolved(fakeCopy, fakeSignature)
+        assertThat(testedCache.findResourceId(fakeSource)).isEqualTo(fakeResourceId)
+        fakeIsCurrent = false
+
+        // When
+        val expired = testedCache.findResourceId(fakeSource)
+
+        // Then
+        assertThat(expired).isNull()
+        fakeIsCurrent = true
+        assertThat(testedCache.findResourceId(fakeSource)).isEqualTo(fakeResourceId)
     }
 
     @Test

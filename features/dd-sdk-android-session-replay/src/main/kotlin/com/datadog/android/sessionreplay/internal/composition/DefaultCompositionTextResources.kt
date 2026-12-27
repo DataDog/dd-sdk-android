@@ -16,7 +16,8 @@ import java.util.WeakHashMap
 internal class DefaultCompositionTextResources(
     private val rawContentCache: LruCache<Long, String>,
     private val maxEntries: Int = MAX_ENTRIES,
-    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+    private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) : CompositionTextResources {
     private data class PixelState(
         val generation: Int,
@@ -51,7 +52,7 @@ internal class DefaultCompositionTextResources(
             entries[key]?.also { it.access = ++access }
         } ?: return null
         val signature = synchronized(lock) { entry.signature } ?: return null
-        val resourceId = rawContentCache.get(signature)
+        val resourceId = rawContentCache.get(signature)?.takeIf { resourceIdIsCurrent(it) }
         return synchronized(lock) {
             if (stopped || entries[key] !== entry || entry.signature != signature) null else resourceId
         }

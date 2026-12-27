@@ -40,6 +40,7 @@ import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
@@ -1256,12 +1257,13 @@ internal class PixelFallbackSnapshotProcessorTest {
         verify(mockResourceResolver).resolveResourceIdFromBitmap(any(), any())
     }
 
-    @Test
+    @RepeatedTest(8)
     fun `M reencode remembered pixels W process { resource retention window expires }`(
         @StringForgery fakeScope: String,
         @LongForgery fakeSignature: Long,
         @LongForgery fakeWireId: Long,
         @StringForgery fakeResourceId: String,
+        @BoolForgery fakeSkipsDetection: Boolean,
         @Mock mockIdentity: CapturedIdentity,
         @Mock mockOwner: CapturedIdentity,
         @Mock mockIdentityFactory: CompositionIdentityFactory,
@@ -1288,7 +1290,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         val fakeRequest = SnapshotProcessingRequest(
             generationContext(FAKE_DEADLINE_NS),
             fakeSnapshot,
-            listOf(PendingPixelCapture(mockIdentity, mockOwner, mockBitmap)),
+            listOf(PendingPixelCapture(mockIdentity, mockOwner, mockBitmap, skipsTextDetection = fakeSkipsDetection)),
             mockIdentityFactory
         )
         var fakeDetectionCount = 0
@@ -1308,7 +1310,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         testedProcessor.process(fakeRequest, fakeCallback)
 
         // Then
-        assertThat(fakeDetectionCount).isEqualTo(2)
+        assertThat(fakeDetectionCount).isEqualTo(if (fakeSkipsDetection) 0 else 2)
         verify(mockResourceResolver, times(2)).resolveResourceIdFromBitmap(eq(mockBitmap), any())
         assertThat(fakeResults).hasSize(3)
         fakeResults.forEach { assertResolved((it as SnapshotProcessingResult.Completed).snapshot, fakeResourceId) }

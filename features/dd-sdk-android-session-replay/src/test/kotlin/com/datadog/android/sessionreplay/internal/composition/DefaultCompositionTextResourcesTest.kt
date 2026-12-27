@@ -10,9 +10,15 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import androidx.collection.LruCache
 import com.datadog.android.internal.system.BuildSdkVersionProvider
+import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import fr.xgouchet.elmyr.annotation.LongForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
+import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.doAnswer
@@ -23,6 +29,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+@ExtendWith(ForgeExtension::class)
+@ForgeConfiguration(ForgeConfigurator::class)
 internal class DefaultCompositionTextResourcesTest {
     private val rawCache = LruCache<Long, String>(200)
     private val stubSdk: BuildSdkVersionProvider = mock {
@@ -46,6 +54,35 @@ internal class DefaultCompositionTextResourcesTest {
         assertThat(testedResources.findResourceId(key)).isNull()
         rawCache.put(signature, "resource-$signature")
         testedResources.onTextResolved(pixels, signature)
+    }
+
+    @Test
+    fun `M miss expired resource W findResourceId { refresh restores reuse }`(
+        @LongForgery fakeSignature: Long,
+        @StringForgery fakeResourceId: String
+    ) {
+        // Given
+        var fakeIsCurrent = true
+        val testedCache = DefaultCompositionTextResources(
+            rawCache,
+            buildSdkVersionProvider = stubSdk,
+            resourceIdIsCurrent = { fakeIsCurrent }
+        )
+        val fakeKey = CompositionTextResourceKey()
+        val fakePixels = bitmap()
+        testedCache.registerCapture(fakeKey, fakePixels)
+        rawCache.put(fakeSignature, fakeResourceId)
+        testedCache.onTextResolved(fakePixels, fakeSignature)
+        assertThat(testedCache.findResourceId(fakeKey)).isEqualTo(fakeResourceId)
+        fakeIsCurrent = false
+
+        // When
+        val expired = testedCache.findResourceId(fakeKey)
+
+        // Then
+        assertThat(expired).isNull()
+        fakeIsCurrent = true
+        assertThat(testedCache.findResourceId(fakeKey)).isEqualTo(fakeResourceId)
     }
 
     @Test

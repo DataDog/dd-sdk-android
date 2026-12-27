@@ -18,7 +18,8 @@ import java.util.WeakHashMap
 internal class DefaultCompositionSourceImageResources(
     private val rawContentCache: LruCache<Long, String>,
     private val maxEntries: Int = MAX_ENTRIES,
-    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+    private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) : CompositionSourceImageResources {
     private data class SourceState(
         val generation: Int,
@@ -68,7 +69,7 @@ internal class DefaultCompositionSourceImageResources(
             entry.signature
         } ?: return null
         // Never hold our metadata lock while consulting the resource cache (or vice versa).
-        val resourceId = rawContentCache.get(signature)
+        val resourceId = rawContentCache.get(signature)?.takeIf { resourceIdIsCurrent(it) }
         return synchronized(lock) { if (stopped) null else resourceId }
     }
 
