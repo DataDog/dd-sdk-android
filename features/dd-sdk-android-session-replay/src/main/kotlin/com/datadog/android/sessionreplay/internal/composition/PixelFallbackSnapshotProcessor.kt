@@ -369,11 +369,19 @@ internal class PixelFallbackSnapshotProcessor(
             val signature = signatureGenerator.generateSignature(capture.bitmap)
             val wireId = capture.wireframeIdentity.wireId
             content.record(wireId, signature = null)
-            val mayEncode = imageBatch.visit(wireId, signature)
-
             @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and its keys are never null.
-            val remembered = signature?.let { undetectedContent.get(it) }
-                ?.takeIf { resourceResolver.isResourceIdCurrent(it) }
+            val remembered = signature?.let {
+                val resourceId = undetectedContent.get(it)
+                if (resourceId != null && !resourceResolver.isResourceIdCurrent(resourceId)) {
+                    // Consume invalidation once: a failed refresh must not restart this pass indefinitely.
+                    undetectedContent.remove(it)
+                    imageBatch.restartForExpiredResource()
+                    null
+                } else {
+                    resourceId
+                }
+            }
+            val mayEncode = imageBatch.visit(wireId, signature)
             if (remembered != null) {
                 publishReusableResource(signature)
                 resolve(PixelOutcome.Resolved(remembered))
@@ -669,7 +677,7 @@ internal class PixelFallbackSnapshotProcessor(
         }
     }
 
-    private class ImageBatch(var target: Long?, private val complete: Boolean) {
+    private class ImageBatch(var target: Long?, private var complete: Boolean) {
         var deferred: Long? = null
         var skipped = false
         var deferredVersion = 0L
@@ -684,6 +692,11 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         fun signature(): Long? = if (count == 0) null else combined * HASH_MULTIPLIER + count
+
+        fun restartForExpiredResource() {
+            target = null
+            complete = false
+        }
 
         private companion object {
             const val HASH_MULTIPLIER = 31L

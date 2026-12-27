@@ -395,6 +395,38 @@ internal class ReplayProgressTest {
         assertThat(fakeWorker.submitted).isEqualTo(64)
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = [65, 201, 1025])
+    fun `M refresh expired prefix W requestCapture { retention ends between image batches }`(fakeCount: Int) {
+        // Given
+        val fakeLoop = ReplayTestScheduler()
+        val tested = Scenario(fakeCount, skipsTextDetection = true, loop = fakeLoop)
+        fakeLoop.schedule(128 * MS + MS / 2) { tested.expireResources() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
+        tested.assertRefreshedOnce(64)
+    }
+
+    @Test
+    fun `M finish a failed refresh pass W requestCapture { expired prefix fails encoding }`() {
+        // Given
+        val fakeLoop = ReplayTestScheduler()
+        val tested = Scenario(65, skipsTextDetection = true, loop = fakeLoop)
+        fakeLoop.schedule(128 * MS + MS / 2) { tested.expireResources(failures = Int.MAX_VALUE) }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedClosedAndIdle()
+        tested.assertRefreshedOnce(64)
+    }
+
     private inner class Scenario(
         private var count: Int,
         bitmapWidth: Int = 2,
@@ -585,6 +617,18 @@ internal class ReplayProgressTest {
             orchestrator.requestCapture()
             stopAtNs?.let { loop.schedule(it) { resolver.stopImageWork(); orchestrator.stop() } }
         }
+
+        fun expireResources(failures: Int = 0) { registered.clear(); failedEncodings = failures }
+
+        fun assertRefreshedOnce(refreshedCount: Int) {
+            assertThat(encodingAttempts).isEqualTo(
+                (0 until count).associateWith { if (it < refreshedCount) 2 else 1 }
+            )
+            assertThat(worker.submitted).isEqualTo(count + refreshedCount)
+            assertThat(worker.peakPending).isLessThanOrEqualTo(64)
+        }
+
+        fun assertQuiescent() { assertIdle() }
 
         fun startAndDrain() {
             start()
