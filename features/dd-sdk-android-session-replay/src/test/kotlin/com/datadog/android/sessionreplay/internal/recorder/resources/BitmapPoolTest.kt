@@ -86,6 +86,65 @@ internal class BitmapPoolTest {
     }
 
     @Test
+    fun `M remove self-evicted entries W put() + clear() { oversized bitmaps }`() {
+        // Given
+        val fakeBitmaps = (1025..1152).map { width ->
+            mock<Bitmap> {
+                on { this.width } doReturn width
+                on { height } doReturn 1024
+                on { isMutable } doReturn true
+                on { allocationByteCount } doReturn width * 1024 * 4
+                on { config } doReturn mockConfig
+            }
+        }
+        fakeBitmaps.forEachIndexed { index, bitmap ->
+            doReturn("oversized-$index").whenever(spyBitmapPoolHelper).generateKey(bitmap)
+        }
+
+        // When
+        fakeBitmaps.forEach { testedCache.put(it) }
+        val fakeRetainedGroups = testedCache.bitmapsBySize.size
+        val fakeRetainedEntries = testedCache.bitmapsBySize.values.sumOf { it.size }
+        testedCache.clear()
+
+        // Then
+        fakeBitmaps.forEach { verify(it).recycle() }
+        assertThat(testedCache.size()).isZero()
+        assertThat(fakeRetainedGroups).isZero()
+        assertThat(fakeRetainedEntries).isZero()
+        assertThat(testedCache.bitmapsBySize).isEmpty()
+        assertThat(testedCache.usedBitmaps).isEmpty()
+    }
+
+    @Test
+    fun `M return null W put() + get() { oversized bitmap recycled during insertion }`() {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastN) doReturn true
+        var fakeRecycled = false
+        val fakeBitmap = mock<Bitmap> {
+            on { width } doReturn 1025
+            on { height } doReturn 1024
+            on { isMutable } doReturn true
+            on { allocationByteCount } doReturn 1025 * 1024 * 4
+            on { config } doReturn mockConfig
+            on { isRecycled } doAnswer { fakeRecycled }
+        }
+        whenever(fakeBitmap.recycle()).thenAnswer {
+            fakeRecycled = true
+            Unit
+        }
+        doReturn("oversized").whenever(spyBitmapPoolHelper).generateKey(fakeBitmap)
+
+        // When
+        testedCache.put(fakeBitmap)
+        val reused = testedCache.get("oversized")
+
+        // Then
+        assertThat(fakeRecycled).isTrue()
+        assertThat(reused).isNull()
+    }
+
+    @Test
     fun `M remove empty dimension groups W put() + clear() { changing image sizes }`() {
         // Given
         val fakeBitmaps = (768..895).map { width ->
