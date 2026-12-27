@@ -32,6 +32,11 @@ internal sealed class CaptureKey {
         override val holdsDrawableStrongly: Boolean = false
     }
 
+    /** Equal pixels in distinct rasters; joined callbacks can each retain their own source bitmap. */
+    data class OfBitmapContent(val signature: String) : CaptureKey() {
+        override val holdsDrawableStrongly: Boolean = false
+    }
+
     /**
      * A drawable, which the worker reads when it starts: the very same drawable, copied by the same copier, at the same
      * size. The objects themselves are compared, since anything about a drawable can change, and a key only says

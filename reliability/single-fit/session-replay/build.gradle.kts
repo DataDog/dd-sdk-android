@@ -29,11 +29,12 @@ dependencies {
 }
 
 // Exercise internal state machines together without adding SDK API solely for tests.
-val replayClasses = providers.provider {
-    project(":features:dd-sdk-android-session-replay").tasks.named("bundleLibCompileToJarRelease")
-        .get().outputs.files.singleFile
-}
 tasks.withType<KotlinCompile>().configureEach {
+    val replayBuildType = if (name.contains("Release")) "Release" else "Debug"
+    val replayClasses = providers.provider {
+        project(":features:dd-sdk-android-session-replay").tasks.named("bundleLibCompileToJar$replayBuildType")
+            .get().outputs.files.singleFile
+    }
     compilerOptions.freeCompilerArgs.add(replayClasses.map { "-Xfriend-paths=${it.absolutePath}" })
 }
 

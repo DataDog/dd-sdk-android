@@ -37,6 +37,8 @@ import java.lang.ref.WeakReference
  * worker reads when it starts, only until then, so that it never shows an image older than its own snapshot. A capture
  * of an image whose resource was published since it was looked up uses that resource. Each of the captures waiting on
  * the same work receives its result even when another one's callback throws an exception.
+ * Content-based joins also reserve each callback-held source raster through delivery; equal pixels can belong to
+ * distinct raster objects.
  */
 internal class PendingImageRequests(
     private val internalLogger: InternalLogger,
@@ -86,6 +88,11 @@ internal class PendingImageRequests(
             val existing = joinable[key]
             when {
                 pendingCallbacks >= MAX_PENDING_CALLBACKS && (reservedBytes == 0L || existing != null) -> {
+                    isRefused = true
+                    null
+                }
+
+                existing != null && key is CaptureKey.OfBitmapContent && isOverBudget(key, reservedBytes) -> {
                     isRefused = true
                     null
                 }
@@ -200,6 +207,7 @@ internal class PendingImageRequests(
         // Guarded by the enclosing lock.
         private val callbacks = mutableListOf(callback)
         private var isCompleted = false
+        private var joinedBytes = 0L
 
         /** Called when the worker is about to read the image of a drawable, after which no capture joins it. */
         internal fun begin() {
@@ -207,27 +215,40 @@ internal class PendingImageRequests(
         }
 
         override fun onSuccess(resourceId: String) {
-            complete().forEach { callback -> deliver { callback.onSuccess(resourceId) } }
+            complete { callback -> callback.onSuccess(resourceId) }
         }
 
         override fun onFailure() {
-            complete().forEach { callback -> deliver { callback.onFailure() } }
+            complete { callback -> callback.onFailure() }
         }
 
+        // Called with the owner lock held. Content keys include dimensions/config, so joined source sizes match.
         internal fun join(callback: ResourceResolverCallback) {
             callbacks.add(callback)
+            if (key is CaptureKey.OfBitmapContent) {
+                joinedBytes += reservedBytes
+                pendingBytes += reservedBytes
+            }
         }
 
         // Callbacks run after the lock is released, so their work never blocks captures starting on the main thread.
-        private fun complete(): List<ResourceResolverCallback> = synchronized(lock) {
-            if (isCompleted) return emptyList()
-            isCompleted = true
-            pendingBytes -= reservedBytes
-            pendingCallbacks -= callbacks.size
-            if (key.holdsDrawableStrongly) heldDrawables--
-            reservations.forEach { reservation -> release(reservation) }
-            leaveJoinable()
-            callbacks.toList().also { callbacks.clear() }
+        private fun complete(result: (ResourceResolverCallback) -> Unit) {
+            val waiting = synchronized(lock) {
+                if (isCompleted) return
+                isCompleted = true
+                pendingBytes -= reservedBytes
+                pendingCallbacks -= callbacks.size
+                if (key.holdsDrawableStrongly) heldDrawables--
+                reservations.forEach { reservation -> release(reservation) }
+                leaveJoinable()
+                callbacks.toMutableList().also { callbacks.clear() }
+            }
+            try {
+                waiting.forEach { callback -> deliver { result(callback) } }
+            } finally {
+                waiting.clear()
+                synchronized(lock) { pendingBytes -= joinedBytes }
+            }
         }
 
         // Once this request stopped being joinable another one with an equal key can have taken its place.

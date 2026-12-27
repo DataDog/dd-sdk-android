@@ -45,6 +45,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockingDetails
 import org.mockito.junit.jupiter.MockitoExtension
@@ -1798,6 +1800,114 @@ internal class ResourceResolverTest {
         verify(mockWebPImageCompression).compressBitmap(mockCopiedBitmap)
         verify(mockSerializerCallback).onSuccess(fakeResourceId)
         verify(mockOtherCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M use equal content keys across rasters W resolveResourceIdFromBitmap`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        testedResourceResolver = createResourceResolver(
+            pendingImageRequests = mockPendingImageRequests,
+            resourceItemCreationHandler = mockResourceItemCreationHandler
+        )
+        val fakeConfig = mockBitmap.config
+        val fakeAlpha = mockBitmap.hasAlpha()
+        val fakePremultiplied = mockBitmap.isPremultiplied
+        val mockOtherBitmap = mock<Bitmap> {
+            on { width } doReturn fakeBitmapWidth
+            on { height } doReturn fakeBitmapHeight
+            on { config } doReturn fakeConfig
+            on { hasAlpha() } doReturn fakeAlpha
+            on { isPremultiplied } doReturn fakePremultiplied
+        }
+        whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(false)
+
+        // When
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature)
+        testedResourceResolver.resolveResourceIdFromBitmap(mockOtherBitmap, mockSerializerCallback, fakeSignature)
+
+        // Then
+        argumentCaptor<CaptureKey> {
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            assertThat(firstValue).isEqualTo(secondValue)
+        }
+        verify(mockBitmap, never()).colorSpace
+        verify(mockOtherBitmap, never()).colorSpace
+        verifyNoInteractions(mockExecutorService)
+    }
+
+    @Test
+    fun `M keep content keys apart from ordinary bitmap keys W resolveResourceIdFromBitmap`(
+        @LongForgery fakeSignature: Long
+    ) {
+        // Given
+        testedResourceResolver = createResourceResolver(
+            pendingImageRequests = mockPendingImageRequests,
+            resourceItemCreationHandler = mockResourceItemCreationHandler
+        )
+
+        // When
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback)
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature)
+
+        // Then
+        argumentCaptor<CaptureKey> {
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            assertThat(firstValue).isNotEqualTo(secondValue)
+        }
+    }
+
+    @Test
+    fun `M keep changed content apart W resolveResourceIdFromBitmap`(
+        @LongForgery(min = 0L, max = Long.MAX_VALUE - 1) fakeSignature: Long
+    ) {
+        // Given
+        testedResourceResolver = createResourceResolver(
+            pendingImageRequests = mockPendingImageRequests,
+            resourceItemCreationHandler = mockResourceItemCreationHandler
+        )
+
+        // When
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature)
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature + 1)
+
+        // Then
+        argumentCaptor<CaptureKey> {
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            assertThat(firstValue).isNotEqualTo(secondValue)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["alpha", "premultiplication", "colorSpace"])
+    fun `M keep encoding settings apart W resolveResourceIdFromBitmap { full content signature }`(
+        fakeSetting: String,
+        @LongForgery fakeSignature: Long,
+        @Mock mockColorSpace: ColorSpace,
+        @Mock mockOtherColorSpace: ColorSpace
+    ) {
+        // Given
+        testedResourceResolver = createResourceResolver(
+            pendingImageRequests = mockPendingImageRequests,
+            resourceItemCreationHandler = mockResourceItemCreationHandler
+        )
+        whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(true)
+        when (fakeSetting) {
+            "alpha" -> whenever(mockBitmap.hasAlpha()).thenReturn(false, true)
+            "premultiplication" -> whenever(mockBitmap.isPremultiplied).thenReturn(false, true)
+            else -> whenever(mockBitmap.colorSpace).thenReturn(mockColorSpace, mockOtherColorSpace)
+        }
+
+        // When
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature)
+        testedResourceResolver.resolveResourceIdFromBitmap(mockBitmap, mockSerializerCallback, fakeSignature)
+
+        // Then
+        argumentCaptor<CaptureKey> {
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            assertThat(firstValue).isNotEqualTo(secondValue)
+        }
     }
 
     @Test

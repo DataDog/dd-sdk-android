@@ -49,14 +49,14 @@ internal class PixelFallbackSnapshotProcessor(
 ) : CapturedSnapshotProcessor {
 
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val resolvedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
+    private val resolvedContent = LruCache<Long, String>(MIN_REMEMBERED_CONTENT_SIZE)
 
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
+    private val unverifiableContent = LruCache<Long, Boolean>(MIN_REMEMBERED_CONTENT_SIZE)
 
     // Unmasked source images must not reuse resources whose pixels have been text-masked.
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
-    private val undetectedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
+    private val undetectedContent = LruCache<Long, String>(MIN_REMEMBERED_CONTENT_SIZE)
 
     // Lets the Compose decomposer reuse the resource of an unchanged source image without copying it again.
     val sourceImageResources = DefaultCompositionSourceImageResources(
@@ -87,6 +87,13 @@ internal class PixelFallbackSnapshotProcessor(
     ): CancellableCaptureWork {
         rememberedRecapturePending.set(false)
         val pending = request.capturesInSnapshot()
+        resizeContentCaches(
+            request.snapshot as CapturedFullSnapshot,
+            MIN_REMEMBERED_CONTENT_SIZE,
+            resolvedContent,
+            unverifiableContent,
+            undetectedContent
+        )
         detectionAdmission.snapshotStarted(pending.size)
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
@@ -121,7 +128,7 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token, content) { outcome ->
+            CaptureResolution(capture, identityFactory, token, request.generation, content) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
@@ -272,6 +279,7 @@ internal class PixelFallbackSnapshotProcessor(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
+        private val generation: CaptureGenerationContext,
         private val content: SnapshotContent,
         onOutcome: (PixelOutcome) -> Unit
     ) : InFlightDetections.Follower {
@@ -463,33 +471,36 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         private fun encode(signature: Long?, forThisCapture: Boolean) {
-            resourceResolver.resolveResourceIdFromBitmap(
-                capture.bitmap,
-                object : ResourceResolverCallback {
-                    override fun onSuccess(resourceId: String) {
-                        if (signature != null) {
-                            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
-                            rememberedContent.put(signature, resourceId)
-                            publishReusableResource(signature)
-                        }
-                        if (forThisCapture && signature != null && !capture.isResolvedWithoutDetection) {
-                            content.hasNewResult.set(true)
-                        }
-
-                        started?.end(resourceId)
-                        if (forThisCapture) {
-                            resolve(PixelOutcome.Resolved(resourceId))
-                        } else if (rememberedRecapturePending.compareAndSet(false, true)) {
-                            recaptureTrigger.requestRecapture()
-                        }
+            val callback = object : ResourceResolverCallback {
+                override fun onSuccess(resourceId: String) {
+                    if (signature != null) {
+                        @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                        rememberedContent.put(signature, resourceId)
+                        publishReusableResource(signature)
                     }
-
-                    override fun onFailure() {
-                        started?.end(resourceId = null)
-                        if (forThisCapture) failClosed()
+                    if (forThisCapture && signature != null && !capture.isResolvedWithoutDetection) {
+                        content.hasNewResult.set(true)
+                    }
+                    started?.end(resourceId)
+                    if (forThisCapture) {
+                        resolve(PixelOutcome.Resolved(resourceId))
+                    }
+                    val hasReusableLateResult = signature != null && (!forThisCapture || generation.hasExpired)
+                    if (hasReusableLateResult && rememberedRecapturePending.compareAndSet(false, true)) {
+                        recaptureTrigger.requestRecapture()
                     }
                 }
-            )
+
+                override fun onFailure() {
+                    started?.end(resourceId = null)
+                    if (forThisCapture) failClosed()
+                }
+            }
+            if (signature != null && capture.isResolvedWithoutDetection) {
+                resourceResolver.resolveResourceIdFromBitmap(capture.bitmap, callback, signature)
+            } else {
+                resourceResolver.resolveResourceIdFromBitmap(capture.bitmap, callback)
+            }
         }
 
         private fun failDetection(isSettled: Boolean = false) {
@@ -625,13 +636,32 @@ internal class PixelFallbackSnapshotProcessor(
         internal const val IGNORED_DETECTION_MESSAGE =
             "Text detection completed more than once; the extra result is ignored"
 
-        private const val MAX_REMEMBERED_CONTENT_SIZE = 200
+        // A signature and a short value each: room in each cache for every distinct pixel capture on screen at once.
+        private const val MIN_REMEMBERED_CONTENT_SIZE = 200
     }
 }
 
 // A source image is governed by image privacy alone, as in the legacy recorder, and glyphs by text privacy.
 private val PendingPixelCapture.isResolvedWithoutDetection: Boolean
     get() = skipsTextDetection || kind != PixelCaptureKind.MIXED
+
+private fun resizeContentCaches(
+    snapshot: CapturedFullSnapshot,
+    minimumSize: Int,
+    resolved: LruCache<Long, String>,
+    unverifiable: LruCache<Long, Boolean>,
+    undetected: LruCache<Long, String>
+) {
+    // Include pixels reused by a decomposer without registering a pending capture.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Owned snapshot list; the predicate only checks the wireframe type.
+    val capacity = maxOf(minimumSize, snapshot.wireframes.count { it is CapturedWireframe.Pixel })
+    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
+    if (resolved.maxSize() != capacity) resolved.resize(capacity)
+    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
+    if (unverifiable.maxSize() != capacity) unverifiable.resize(capacity)
+    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
+    if (undetected.maxSize() != capacity) undetected.resize(capacity)
+}
 
 // Construction drops occluded views' wireframes but keeps their pending captures.
 private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCapture> {

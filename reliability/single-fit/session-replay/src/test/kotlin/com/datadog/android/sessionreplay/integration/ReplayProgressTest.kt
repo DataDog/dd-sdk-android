@@ -10,6 +10,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedChild
+import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
+import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
+import com.datadog.android.internal.sessionreplay.composition.CapturedShapeStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -30,6 +34,7 @@ import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIde
 import com.datadog.android.sessionreplay.internal.composition.DetectionAdmission
 import com.datadog.android.sessionreplay.internal.composition.InFlightDetections
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PixelCaptureKind
 import com.datadog.android.sessionreplay.internal.composition.PixelFallbackSnapshotProcessor
 import com.datadog.android.sessionreplay.internal.composition.RecaptureTrigger
 import com.datadog.android.sessionreplay.internal.composition.SnapshotCaptureOrchestrator
@@ -68,6 +73,7 @@ import org.mockito.quality.Strictness
 import java.util.IdentityHashMap
 import java.util.PriorityQueue
 import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 @Extensions(ExtendWith(ForgeExtension::class), ExtendWith(MockitoExtension::class))
@@ -92,7 +98,7 @@ internal class ReplayProgressTest {
     lateinit var fakeScope: String
 
     @ParameterizedTest
-    @ValueSource(ints = [201]) // Remembered-result cache capacity + 1.
+    @ValueSource(ints = [201, 501, 1025]) // Remembered, admission, and recent-registration history capacity + 1.
     fun `M resolve fixed-order N plus one inputs and become idle W requestCapture { successful on-time slots }`(
         fakeCount: Int
     ) {
@@ -104,6 +110,120 @@ internal class ReplayProgressTest {
 
         // Then
         tested.assertResolvedAndIdle()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [201, 501, 1025])
+    fun `M resolve undetected N plus one inputs and become idle W requestCapture`(fakeCount: Int) {
+        // Given
+        val tested = Scenario(fakeCount, skipsTextDetection = true)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+    }
+
+    @Test
+    fun `M encode source images once and become idle W requestCapture`() {
+        // Given
+        val tested = Scenario(201, pixelKind = PixelCaptureKind.SOURCE_IMAGE)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+    }
+
+    @Test
+    fun `M share expired raw encodings and become idle W requestCapture`() {
+        // Given
+        val tested = Scenario(201, skipsTextDetection = true, workerStallNs = 180 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+    }
+
+    @Test
+    fun `M allow a fresh request after failed encoding W requestCapture`() {
+        // Given
+        val tested = Scenario(1, skipsTextDetection = true, failedEncodings = 1)
+        tested.startAndDrain()
+        tested.assertFailedClosedAndIdle()
+
+        // When
+        tested.changeInputAndDrain(1)
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M fail closed and become idle W requestCapture { permanent raw encoding failure }`() {
+        // Given
+        val tested = Scenario(9, skipsTextDetection = true, failedEncodings = Int.MAX_VALUE)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedClosedAndIdle()
+    }
+
+    @Test
+    fun `M keep shared raw results from restarting capture W requestCapture { recording stops }`() {
+        // Given
+        val tested = Scenario(9, skipsTextDetection = true, workerStallNs = 180 * MS, stopAtNs = 100 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertStoppedAndIdle(expectedCaptures = 1)
+    }
+
+    @Test
+    fun `M allow a fresh request after executor rejection W requestCapture`() {
+        // Given
+        val tested = Scenario(1, skipsTextDetection = true)
+        tested.rejectNextSubmission()
+        tested.startAndDrain()
+        tested.assertFailedClosedAndIdle()
+
+        // When
+        tested.changeInputAndDrain(1)
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M respect joined raster budget and become idle W requestCapture { fresh raw rasters }`() {
+        // Given
+        val tested = Scenario(
+            9,
+            bitmapWidth = 1024,
+            bitmapHeight = 2048,
+            workerStallNs = 180 * MS,
+            skipsTextDetection = true,
+            freshRasters = true
+        )
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+        tested.assertByteBudgetWasExhausted()
     }
 
     @Test
@@ -119,19 +239,79 @@ internal class ReplayProgressTest {
         tested.assertByteBudgetWasExhausted()
     }
 
+    @Test
+    fun `M reuse late encodings and become idle W requestCapture { worker stalls beyond generation deadline }`() {
+        // Given
+        val tested = Scenario(9, bitmapWidth = 1024, bitmapHeight = 2048, workerStallNs = 180 * MS, detectorSlots = 9)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
+    @Test
+    fun `M stop retrying and fail closed W requestCapture { permanent detector failures }`() {
+        // Given
+        val tested = Scenario(501, permanentDetectionFailure = true)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedClosedAndIdle()
+    }
+
+    @Test
+    fun `M keep late encodings from restarting capture W requestCapture { recording stops while worker stalls }`() {
+        // Given
+        val tested = Scenario(9, workerStallNs = 180 * MS, stopAtNs = 500 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertStoppedAndIdle()
+    }
+
+    @Test
+    fun `M resolve changed input sizes and become idle W requestCapture { large small large snapshots }`() {
+        // Given
+        val tested = Scenario(501)
+        tested.startAndDrain()
+        tested.assertResolvedAndIdle()
+
+        // When
+        tested.changeInputAndDrain(1)
+        tested.assertResolvedAndIdle()
+        tested.changeInputAndDrain(501)
+
+        // Then
+        tested.assertResolvedAndIdle()
+    }
+
     private inner class Scenario(
-        private val count: Int,
+        private var count: Int,
         bitmapWidth: Int = 2,
         bitmapHeight: Int = 2,
         workerStallNs: Long = 0,
-        detectorSlots: Int = DETECTOR_SLOTS
+        detectorSlots: Int = DETECTOR_SLOTS,
+        private val permanentDetectionFailure: Boolean = false,
+        private val stopAtNs: Long? = null,
+        private val skipsTextDetection: Boolean = false,
+        private val pixelKind: PixelCaptureKind = PixelCaptureKind.MIXED,
+        private var failedEncodings: Int = 0,
+        private val freshRasters: Boolean = false
     ) {
         private val loop = EventLoop()
         private val worker = ImageWorker(loop, workerStallNs)
         private val registered = mutableSetOf<String>()
+        private val contentResources = mutableMapOf<Int, String>()
         private val contentIds = IdentityHashMap<Bitmap, Int>()
         private val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeScope))
-        private val owners = List(count) { identityFactory.view(identityFactory.window("window"), "view-$it") }
+        private val windowIdentity = identityFactory.window("window")
+        private val owners = List(count) { identityFactory.view(windowIdentity, "view-$it") }
         private val identities = owners.map { identityFactory.imageWireframe(it) }
         private val bounds = CapturedBounds(0, 0, bitmapWidth.toLong(), bitmapHeight.toLong())
         private val bitmaps: List<Bitmap>
@@ -139,21 +319,22 @@ internal class ReplayProgressTest {
         private var activeDetections = 0
         private var successfulDetections = 0
         private var resourceRecaptures = 0
-        private val snapshots = mutableListOf<CapturedFullSnapshot>()
+        private var bitmapCopies = 0
+        private var compressions = 0
+        private var latestSnapshot: CapturedFullSnapshot? = null
         private val orchestrator: SnapshotCaptureOrchestrator
 
         init {
             whenever(mockSdkVersion.isAtLeastO) doReturn true
-            bitmaps = List(count) { id ->
-                bitmap(id, bitmapWidth, bitmapHeight).also { bitmap ->
-                    whenever(bitmap.generationId) doAnswer { captures }
-                    whenever(bitmap.copy(Bitmap.Config.ARGB_8888, false)) doAnswer {
-                        bitmap(id, bitmapWidth, bitmapHeight)
-                    }
-                }
-            }
+            bitmaps = if (freshRasters) emptyList() else List(count) { capturedBitmap(it) }
             whenever(mockCompression.compressBitmap(any())) doAnswer {
-                checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString().toByteArray()
+                compressions++
+                if (failedEncodings > 0) {
+                    failedEncodings--
+                    byteArrayOf()
+                } else {
+                    checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString().toByteArray()
+                }
             }
             val caches =
                 BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
@@ -169,7 +350,10 @@ internal class ReplayProgressTest {
                 recordedDataQueueHandler = mockQueue,
                 resourceItemCreationHandler = ResourceItemCreationHandler(
                     mockQueue,
-                    registerResource = { id, _ -> registered += id },
+                    registerResource = { id, data ->
+                        registered += id
+                        contentResources[String(data).toInt()] = id
+                    },
                     resourceIdIsCurrent = { it in registered }
                 ),
                 pendingImageRequests = PendingImageRequests(mockLogger, mockSdkVersion),
@@ -188,8 +372,12 @@ internal class ReplayProgressTest {
                             activeDetections++
                             loop.schedule(MS) {
                                 activeDetections--
-                                successfulDetections++
-                                onComplete(TextDetectionOutcome.Detected(emptyList()))
+                                if (permanentDetectionFailure) {
+                                    onComplete(TextDetectionOutcome.Unavailable)
+                                } else {
+                                    successfulDetections++
+                                    onComplete(TextDetectionOutcome.Detected(emptyList()))
+                                }
                             }
                         }
                     }
@@ -197,23 +385,52 @@ internal class ReplayProgressTest {
                 internalLogger = mockLogger,
                 detectionTimeoutScheduler = loop,
                 recaptureTrigger = retry,
-                inFlightDetections = InFlightDetections(loop, loop),
+                inFlightDetections = InFlightDetections(timeProvider = loop),
                 detectionAdmission = DetectionAdmission(loop, retry),
                 signatureGenerator = object : BitmapSignatureGenerator {
                     override fun generateSignature(bitmap: Bitmap): Long? = contentIds[bitmap]?.toLong()
                 }
             )
             val construction = CapturedSnapshotProcessor { request, callback ->
+                val ownerLayers = owners.take(count).mapIndexed { index, owner ->
+                    CapturedLayer(
+                        owner,
+                        CapturedLayerKind.NATIVE_VIEW,
+                        boundsFor(index),
+                        listOf(CapturedChild.Wireframe(identities[index]))
+                    )
+                }
+                val viewportBounds = CapturedBounds(0, 0, 1080, 2048)
+                val window = CapturedLayer(
+                    windowIdentity,
+                    CapturedLayerKind.WINDOW_ROOT,
+                    viewportBounds,
+                    ownerLayers.map { CapturedChild.Layer(it.identity) }
+                )
+                val root = CapturedLayer(
+                    identityFactory.screenRoot(),
+                    CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
+                    viewportBounds,
+                    listOf(CapturedChild.Layer(windowIdentity))
+                )
+                val wireframes = identities.take(count).mapIndexed { index, identity ->
+                    CapturedWireframe.Pixel(
+                        identity,
+                        boundsFor(index),
+                        style = CapturedShapeStyle(opacity = 0.5),
+                        resource = PixelResource.Unresolved
+                    )
+                }
                 callback.onProcessed(
                     SnapshotProcessingResult.Completed(
                         request.generation.id,
                         CapturedFullSnapshot(
                             loop.nowNs,
                             identityFactory.scope,
-                            null,
-                            emptyList(),
-                            identities.map { CapturedWireframe.Pixel(it, bounds, resource = PixelResource.Unresolved) },
-                            CapturedViewportSize(1080, 1920)
+                            root,
+                            listOf(window) + ownerLayers,
+                            wireframes,
+                            CapturedViewportSize(1080, 2048)
                         )
                     )
                 )
@@ -222,20 +439,27 @@ internal class ReplayProgressTest {
             capture = SnapshotCaptureOrchestrator(
                 producer = CapturedSnapshotProducer {
                     captures++
+                    val captured = if (freshRasters) List(count) { capturedBitmap(it) } else bitmaps.take(count)
                     CapturedNativeSnapshot(
                         loop.nowNs,
                         identityFactory.scope,
                         emptyList(),
-                        CapturedViewportSize(1080, 1920),
-                        bitmaps.mapIndexed { index, bitmap ->
-                            PendingPixelCapture(identities[index], owners[index], bitmap)
+                        CapturedViewportSize(1080, 2048),
+                        captured.mapIndexed { index, bitmap ->
+                            PendingPixelCapture(
+                                identities[index],
+                                owners[index],
+                                bitmap,
+                                skipsTextDetection = skipsTextDetection,
+                                kind = pixelKind
+                            )
                         },
                         identityFactory
                     )
                 },
                 processor = ChainedCapturedSnapshotProcessor(construction, pixels),
                 consumer = CompletedSnapshotConsumer {
-                    if (it.generation.tryAccept()) snapshots += it.snapshot
+                    if (it.generation.tryAccept()) latestSnapshot = it.snapshot
                 },
                 timeProvider = loop,
                 captureScheduler = loop,
@@ -249,40 +473,98 @@ internal class ReplayProgressTest {
         fun startAndDrain() {
             orchestrator.start()
             orchestrator.requestCapture()
+            stopAtNs?.let { loop.schedule(it) { orchestrator.stop() } }
             loop.drain()
             println(
                 "progress inputs=$count captures=$captures detections=$successfulDetections " +
                     "registered=${registered.size} encodings=${worker.submitted} " +
+                    "copies=$bitmapCopies compressions=$compressions " +
                     "workerPeak=${worker.peakPending} events=${loop.executed}"
             )
         }
 
         fun assertResolvedAndIdle() {
-            val resolved = snapshots.last().wireframes.filterIsInstance<CapturedWireframe.Pixel>()
+            val resolved = checkNotNull(latestSnapshot).wireframes.filterIsInstance<CapturedWireframe.Pixel>()
                 .count { it.resource is PixelResource.Resolved }
             assertThat(
                 resolved
             ).describedAs("captures=$captures, successes=$successfulDetections, retries=$resourceRecaptures")
                 .isEqualTo(count)
-            assertThat(registered).hasSize(count)
+            val byId = checkNotNull(latestSnapshot).wireframes.filterIsInstance<CapturedWireframe.Pixel>()
+                .associateBy { it.identity.wireId }
+            identities.take(count).forEachIndexed { index, identity ->
+                assertThat(byId[identity.wireId]?.resource)
+                    .isEqualTo(PixelResource.Resolved(checkNotNull(contentResources[index]), "image/webp"))
+            }
+            if (skipsTextDetection || pixelKind == PixelCaptureKind.SOURCE_IMAGE) {
+                assertThat(successfulDetections).isZero()
+            }
+            assertIdle()
+        }
+
+        fun changeInputAndDrain(newCount: Int) {
+            count = newCount
+            orchestrator.requestCapture()
+            loop.drain()
+        }
+
+        fun assertFailedClosedAndIdle() {
+            assertThat(registered).isEmpty()
+            assertThat(checkNotNull(latestSnapshot).wireframes).hasSize(count)
+                .allMatch { it is CapturedWireframe.PrivacyPlaceholder }
+            assertThat(captures).isLessThanOrEqualTo(4)
+            assertIdle()
+        }
+
+        fun assertStoppedAndIdle(expectedCaptures: Int = 2) {
+            assertThat(captures).isEqualTo(expectedCaptures)
+            assertIdle()
+        }
+
+        private fun assertIdle() {
             assertThat(activeDetections).isZero()
             assertThat(worker.pending).isZero()
             val completedCaptures = captures
             loop.drain()
             assertThat(captures).isEqualTo(completedCaptures)
             assertThat(loop.pending).isZero()
-            orchestrator.stop()
+        }
+
+        fun rejectNextSubmission() {
+            worker.rejectNext = true
         }
 
         fun assertByteBudgetWasExhausted() {
-            assertThat(successfulDetections).isEqualTo(worker.submitted + 1)
+            if (!skipsTextDetection) assertThat(successfulDetections).isEqualTo(worker.submitted + 1)
             assertThat(worker.peakPending).isEqualTo(8)
+        }
+
+        fun assertEachInputEncodedOnce() {
+            assertThat(bitmapCopies).isEqualTo(count)
+            assertThat(compressions).isEqualTo(count)
+            assertThat(worker.submitted).isEqualTo(count)
+            assertThat(worker.peakPending).isLessThanOrEqualTo(count)
+        }
+
+        private fun boundsFor(index: Int): CapturedBounds = if (bounds.width == 2L && bounds.height == 2L) {
+            bounds.copy(x = (index % 32) * 2L, y = (index / 32) * 2L)
+        } else {
+            bounds
+        }
+
+        private fun capturedBitmap(id: Int): Bitmap = bitmap(id, bounds.width.toInt(), bounds.height.toInt()).also {
+            whenever(it.generationId) doAnswer { captures }
+            whenever(it.copy(Bitmap.Config.ARGB_8888, false)) doAnswer {
+                bitmapCopies++
+                bitmap(id, bounds.width.toInt(), bounds.height.toInt())
+            }
         }
 
         private fun bitmap(id: Int, width: Int, height: Int): Bitmap = mock<Bitmap> {
             on { this.width } doReturn width
             on { this.height } doReturn height
             on { config } doReturn Bitmap.Config.ARGB_8888
+            on { hasAlpha() } doReturn true
         }.also { contentIds[it] = id }
     }
 
@@ -332,8 +614,13 @@ internal class ReplayProgressTest {
             private set
         var submitted = 0
             private set
+        var rejectNext = false
 
         override fun execute(command: Runnable) {
+            if (rejectNext) {
+                rejectNext = false
+                throw RejectedExecutionException("Test executor rejected submission")
+            }
             pending++
             submitted++
             peakPending = maxOf(peakPending, pending)

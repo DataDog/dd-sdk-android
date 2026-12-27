@@ -4,10 +4,13 @@ Run `CI=true ./gradlew :reliability:single-fit:session-replay:testReleaseUnitTes
 
 The suite connects the real capture orchestrator, pixel processor, admission,
 in-flight index, resource resolver, and pending-image budget. A deterministic
-clock/event loop replaces Android scheduling. Bitmap compression and the optional
-text detector are controlled ports; no native inference or device rendering is
-claimed. Only the initial capture is requested externally. Subsequent captures
-must come from the production recapture path, and the loop must become idle.
+clock/event loop replaces Android scheduling. Capture/construction, signatures,
+compression, and the optional detector are controlled ports. Resource registration
+and snapshot acceptance use in-memory sinks; disk persistence and backend delivery
+are outside this suite. No native inference or device rendering is claimed. Each
+stable-content phase starts with one external capture request. Further captures
+must come from the production recapture path, and the loop must become idle. The
+resize test starts a new phase when its input changes.
 
-The test compilation is a friend of replay's release classes so internal
+The test compilation is a friend of replay's matching build-variant classes so internal
 collaborators need no public test API. The project is not published.

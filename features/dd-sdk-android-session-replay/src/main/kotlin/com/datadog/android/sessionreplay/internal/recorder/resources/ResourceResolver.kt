@@ -79,17 +79,31 @@ internal class ResourceResolver(
     // region internal
 
     @AnyThread
-    @Suppress("ReturnCount")
     internal fun resolveResourceIdFromBitmap(
         bitmap: Bitmap,
         resourceResolverCallback: ResourceResolverCallback
+    ) = resolveBitmap(bitmap, resourceResolverCallback, contentSignature = null)
+
+    /** Shares SDK-owned, unmasked pixels by their full-content signature and encoding settings. */
+    @AnyThread
+    internal fun resolveResourceIdFromBitmap(
+        bitmap: Bitmap,
+        resourceResolverCallback: ResourceResolverCallback,
+        contentSignature: Long
+    ) = resolveBitmap(bitmap, resourceResolverCallback, contentSignature)
+
+    @Suppress("ReturnCount")
+    private fun resolveBitmap(
+        bitmap: Bitmap,
+        resourceResolverCallback: ResourceResolverCallback,
+        contentSignature: Long?
     ) {
         if (bitmap.isRecycled) {
             resourceResolverCallback.onFailure()
             return
         }
         // An unchanged bitmap is recognized before any copy, so it costs no pixels or compression.
-        val resourceKey = generateBitmapKey(bitmap)
+        val resourceKey = generateBitmapKey(bitmap, contentSignature)
         val resourceId = getCurrentResourceFromCache(resourceKey)
         if (resourceId != null) {
             resourceResolverCallback.onSuccess(resourceId)
@@ -105,7 +119,11 @@ internal class ResourceResolver(
             return
         }
         val request = pendingImageRequests.start(
-            key = CaptureKey.OfBitmap(resourceKey),
+            key = if (contentSignature == null) {
+                CaptureKey.OfBitmap(resourceKey)
+            } else {
+                CaptureKey.OfBitmapContent(resourceKey)
+            },
             reservedBytes = reservationEstimator.estimateBitmapBytes(
                 bitmap,
                 argbByteCount,
@@ -731,12 +749,17 @@ internal class ResourceResolver(
     }
 
     // Changing the pixels of a bitmap changes its generation, but changing its alpha flags or color space, which affect
-    // how it is drawn and encoded, does not, so the key holds them too to identify this exact image. A hardware bitmap
-    // whose buffer the application draws into again keeps its generation, so it is captured once.
-    private fun generateBitmapKey(bitmap: Bitmap): String =
-        "$BITMAP_KEY_PREFIX${System.identityHashCode(bitmap)}-${bitmap.generationId}-" +
+    // how it is drawn and encoded, does not, so the key holds them too to identify this exact image.
+    private fun generateBitmapKey(bitmap: Bitmap, contentSignature: Long?): String {
+        val identity = if (contentSignature == null) {
+            "${System.identityHashCode(bitmap)}-${bitmap.generationId}"
+        } else {
+            "content-$contentSignature"
+        }
+        return "$BITMAP_KEY_PREFIX$identity-" +
             "${bitmap.width}x${bitmap.height}-${bitmap.config}-${bitmap.hasAlpha()}-${bitmap.isPremultiplied}-" +
             "${colorSpaceKey(bitmap)}"
+    }
 
     // Every custom color space has the same id, so the color space is compared by value. Reading it throws when the
     // application recycles its bitmap from another thread meanwhile, which the copy then reports.

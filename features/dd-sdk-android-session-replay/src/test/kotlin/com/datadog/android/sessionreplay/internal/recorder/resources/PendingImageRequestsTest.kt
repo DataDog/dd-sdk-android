@@ -144,6 +144,79 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
+    fun `M reserve joined source rasters W start { content shared across bitmaps }`() {
+        // Given
+        val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
+        val fakeRasterBytes = MAX_PENDING_BYTES / 8
+        val request = startRequest(fakeContentKey, fakeRasterBytes, mockCallback)
+        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, mockCallback) }
+
+        // When
+        testedRequests.start(fakeContentKey, fakeRasterBytes, mockOtherCallback)
+        request.onSuccess(fakeResourceId)
+
+        // Then
+        verify(mockOtherCallback).onFailure()
+        verify(mockCallback, times(8)).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M hold joined rasters through delivery W onSuccess { callback starts more work }`(
+        @StringForgery fakeOtherKey: String,
+        @Mock mockDuringCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
+        val fakeRasterBytes = MAX_PENDING_BYTES / 8
+        val request = startRequest(fakeContentKey, fakeRasterBytes, mockCallback)
+        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, mockOtherCallback) }
+        doAnswer {
+            request.onFailure()
+            testedRequests.start(bitmapKey(fakeOtherKey), fakeRasterBytes * 2, mockDuringCallback)
+            null
+        }.whenever(mockCallback).onSuccess(fakeResourceId)
+
+        // When
+        request.onSuccess(fakeResourceId)
+        val next = testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, mockOtherCallback)
+
+        // Then
+        verify(mockDuringCallback).onFailure()
+        verify(mockOtherCallback, times(7)).onSuccess(fakeResourceId)
+        assertThat(next).isNotNull
+    }
+
+    @Test
+    fun `M release joined reservations once W onSuccess + onFailure`(
+        @BoolForgery fakeSucceeded: Boolean,
+        @StringForgery fakeOtherKey: String,
+        @Mock mockExcessCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
+        val request = startRequest(fakeContentKey, MAX_PENDING_BYTES / 8, mockCallback)
+        repeat(7) { testedRequests.start(fakeContentKey, MAX_PENDING_BYTES / 8, mockCallback) }
+
+        // When
+        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
+        request.onFailure()
+        request.onSuccess(fakeResourceId)
+        val next = testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, mockOtherCallback)
+        testedRequests.start(bitmapKey(fakeKey), 1L, mockExcessCallback)
+
+        // Then
+        assertThat(next).isNotNull
+        verify(mockExcessCallback).onFailure()
+        if (fakeSucceeded) {
+            verify(mockCallback, times(8)).onSuccess(fakeResourceId)
+            verify(mockCallback, never()).onFailure()
+        } else {
+            verify(mockCallback, times(8)).onFailure()
+            verify(mockCallback, never()).onSuccess(fakeResourceId)
+        }
+    }
+
+    @Test
     fun `M start a request per image W start() { different keys }`(
         @StringForgery fakeOtherKey: String
     ) {
