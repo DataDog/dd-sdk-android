@@ -264,14 +264,13 @@ open class DatadogInterceptor internal constructor(
             )
         } ?: emptyMap()
 
-        @Suppress("DEPRECATION")
         (GlobalRumMonitor.get(sdkCore) as? AdvancedNetworkRumMonitor)?.stopResource(
             requestId,
             statusCode,
             getBodyLength(response, sdkCore.internalLogger),
             kind,
             attributes +
-                rumResourceAttributesProvider.onProvideAttributes(request, response, null) +
+                provideAttributes(sdkCore.internalLogger, request, response, null) +
                 resourceHeaderAttributes +
                 _RumInternalProxy.resolveCacheDeliveryAttributes(
                     response.toHttpResponseInfo(sdkCore.internalLogger)
@@ -288,7 +287,7 @@ open class DatadogInterceptor internal constructor(
     }
 
     private fun handleThrowable(
-        sdkCore: SdkCore,
+        sdkCore: FeatureSdkCore,
         request: Request,
         throwable: Throwable
     ) {
@@ -296,15 +295,34 @@ open class DatadogInterceptor internal constructor(
         val requestId = request.buildResourceId(generateUuid = false)
         val method = request.method
         val url = request.url.toString()
-        @Suppress("DEPRECATION")
         (GlobalRumMonitor.get(sdkCore) as? AdvancedNetworkRumMonitor)?.stopResourceWithError(
             requestId,
             null,
             ERROR_MSG_FORMAT.format(Locale.US, method, url),
             RumErrorSource.NETWORK,
             throwable,
-            rumResourceAttributesProvider.onProvideAttributes(request, null, throwable)
+            provideAttributes(sdkCore.internalLogger, request, null, throwable)
         )
+    }
+
+    private fun provideAttributes(
+        internalLogger: InternalLogger,
+        request: Request,
+        response: Response?,
+        throwable: Throwable?
+    ): Map<String, Any?> {
+        return try {
+            @Suppress("DEPRECATION")
+            rumResourceAttributesProvider.onProvideAttributes(request, response, throwable)
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { ERROR_PROVIDE_ATTRIBUTES },
+                e
+            )
+            emptyMap()
+        }
     }
 
     private fun getBodyLength(response: Response, internalLogger: InternalLogger): Long? {
@@ -481,6 +499,9 @@ open class DatadogInterceptor internal constructor(
             "The request ended with no response nor any exception."
 
         internal const val ERROR_PEEK_BODY = "Unable to peek response body."
+
+        internal const val ERROR_PROVIDE_ATTRIBUTES =
+            "Failed to extract RUM resource attributes from RumResourceAttributesProvider."
 
         internal const val ERROR_MSG_FORMAT = "OkHttp request error %s %s"
 
