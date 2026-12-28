@@ -401,6 +401,26 @@ internal class ProcessLifecycleMonitorTest {
     // region addCallback / removeCallback
 
     @Test
+    fun `M replay foreground W addCallback() {remaining activity shares a hash code}`() {
+        // Given
+        val fakeActivity1 = HashCollisionActivity()
+        val fakeActivity2 = HashCollisionActivity()
+        startAndResume(fakeActivity1)
+        startAndResume(fakeActivity2)
+        pauseAndStop(fakeActivity1)
+
+        // When
+        testedMonitor.addCallback(mockCallback)
+
+        // Then
+        inOrder(mockCallback) {
+            verify(mockCallback).onStarted()
+            verify(mockCallback).onResumed()
+            verifyNoMoreInteractions()
+        }
+    }
+
+    @Test
     fun `M call onStarted and onResumed W addCallback() {activity resumed}`() {
         // Given
         startAndResume(mockActivity1)
@@ -762,5 +782,11 @@ internal class ProcessLifecycleMonitorTest {
         dispatchLifecycleEvent { it.onActivityPaused(from) }
         startAndResume(to)
         dispatchLifecycleEvent { it.onActivityStopped(from) }
+    }
+
+    private class HashCollisionActivity : Activity() {
+        override fun equals(other: Any?): Boolean = this === other
+
+        override fun hashCode(): Int = 0
     }
 }
