@@ -11,10 +11,14 @@ import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristic
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
+import androidx.core.text.TextDirectionHeuristicCompat
 import androidx.core.text.TextDirectionHeuristicsCompat
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedAlignment
@@ -83,6 +87,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
         return CapturedTextViewData(
             bounds = bounds,
             text = capturedText.value,
+            hintLayout = captureSpacedHintLayout(view, ellipsize),
             background = background,
             backgroundWireframes = if (background == null && !backgroundShapeStyleResolver.isFullyTransparent(view)) {
                 resolveBackgroundWireframe(view, mappingContext, bounds)
@@ -111,6 +116,31 @@ internal open class CapturedTextViewMapper<T : TextView>(
             isLayoutRtl = isLayoutRtl,
             hasTextLayout = hasLayout && hintPadding == null,
             colorStringFormatter = colorStringFormatter
+        )
+    }
+
+    @Suppress("ReturnCount") // Only spaced, finitely ellipsized hints need a separate worker layout.
+    private fun captureSpacedHintLayout(view: T, ellipsize: TextUtils.TruncateAt?): CapturedHintLayout? {
+        if (!view.text.isNullOrEmpty() || view.hint.isNullOrEmpty() ||
+            ellipsize != TextUtils.TruncateAt.END
+        ) {
+            return null
+        }
+        val maxLines = view.maxLines
+        if (maxLines <= 0 || maxLines == Int.MAX_VALUE || view.layout == null) return null
+        if (view.lineSpacingExtra <= 0f && view.lineSpacingMultiplier <= 1f) return null
+        val width = view.width - view.compoundPaddingLeft - view.compoundPaddingRight
+        if (width <= 0) return null
+        // Paint is mutable UI state. Only an owned copy and already privacy-filtered text reach the worker.
+        @Suppress("UnsafeThirdPartyFunctionCall") // TextView owns a non-null TextPaint.
+        val paint = TextPaint(view.paint)
+        return CapturedHintLayout(
+            paint,
+            width,
+            maxLines,
+            view.breakStrategy,
+            view.hyphenationFrequency,
+            capturedTextDirection(view)
         )
     }
 
@@ -374,7 +404,14 @@ internal open class CapturedTextViewMapper<T : TextView>(
             return layout.getParagraphDirection(0) < 0
         }
 
-        val heuristic = when (textView.textDirection) {
+        val heuristic = capturedTextDirection(textView)
+        val text = resolveLayoutText(textView)
+        @Suppress("UnsafeThirdPartyFunctionCall") // Range covers the captured string.
+        return heuristic.isRtl(text, 0, text.length)
+    }
+
+    private fun capturedTextDirection(textView: TextView): TextDirectionHeuristicCompat =
+        when (textView.textDirection) {
             TextView.TEXT_DIRECTION_LTR -> TextDirectionHeuristicsCompat.LTR
             TextView.TEXT_DIRECTION_RTL -> TextDirectionHeuristicsCompat.RTL
             TextView.TEXT_DIRECTION_ANY_RTL -> TextDirectionHeuristicsCompat.ANYRTL_LTR
@@ -387,10 +424,6 @@ internal open class CapturedTextViewMapper<T : TextView>(
                 TextDirectionHeuristicsCompat.FIRSTSTRONG_LTR
             }
         }
-        val text = resolveLayoutText(textView)
-        @Suppress("UnsafeThirdPartyFunctionCall") // Range covers the captured string.
-        return heuristic.isRtl(text, 0, text.length)
-    }
 
     /** The text copied for replay, and whether it replaces the original. */
     protected class CapturedText(val value: String, val isMasked: Boolean)
@@ -406,6 +439,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
 private data class CapturedTextViewData(
     val bounds: CapturedBounds,
     val text: String,
+    val hintLayout: CapturedHintLayout?,
     val background: CapturedBackgroundColor?,
     val backgroundWireframes: List<CapturedWireframe>,
     val compoundDrawableWireframes: List<CapturedWireframe>,
@@ -441,7 +475,7 @@ private data class CapturedTextViewData(
         wireframes += CapturedWireframe.Text(
             identity = mappingContext.identityFactory.textWireframe(mappingContext.ownerIdentity),
             bounds = bounds,
-            text = text,
+            text = hintLayout?.visibleText(text) ?: text,
             textStyle = CapturedTextStyle(
                 family = family,
                 size = textSizePx.densityNormalized(density),
@@ -485,6 +519,56 @@ private data class CapturedTextViewData(
             else -> CapturedHorizontalAlignment.LEFT
         }
         return CapturedAlignment(horizontal, resolveVerticalAlignment(gravity))
+    }
+}
+
+/** Preserves maxLines even when native line spacing makes the replay box tall enough for extra lines. */
+private class CapturedHintLayout(
+    private val paint: TextPaint,
+    private val width: Int,
+    private val maxLines: Int,
+    private val breakStrategy: Int,
+    private val hyphenationFrequency: Int,
+    private val direction: TextDirectionHeuristicCompat
+) {
+    @Suppress("ReturnCount") // Empty layouts preserve the copied string.
+    fun visibleText(text: String): String {
+        if (text.isEmpty()) return text
+        val nativeDirection = object : TextDirectionHeuristic {
+            @Suppress("UnsafeThirdPartyFunctionCall") // StaticLayout supplies a valid non-null paragraph range.
+            override fun isRtl(text: CharSequence, start: Int, count: Int): Boolean =
+                direction.isRtl(text, start, count)
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // StaticLayout supplies a valid non-null paragraph range.
+            override fun isRtl(text: CharArray, start: Int, count: Int): Boolean =
+                direction.isRtl(text, start, count)
+        }
+
+        // Owned non-null text/paint, valid full range and positive width/maxLines.
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setMaxLines(maxLines)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .setEllipsizedWidth(width)
+            .setBreakStrategy(breakStrategy)
+            .setHyphenationFrequency(hyphenationFrequency)
+            .setTextDirection(nativeDirection)
+            .build()
+        val lastLine = layout.lineCount - 1
+        if (lastLine < 0) return text
+        @Suppress("UnsafeThirdPartyFunctionCall") // Last line exists in this owned layout.
+        val ellipsized = layout.getEllipsisCount(lastLine) > 0
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // The existing line's offsets refer to the captured string.
+        val end = if (ellipsized) {
+            layout.getLineStart(lastLine) + layout.getEllipsisStart(lastLine)
+        } else {
+            layout.getLineEnd(lastLine)
+        }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Clamped to a nonnegative count within this string.
+        val visible = text.take(end.coerceIn(0, text.length))
+        return if (ellipsized) visible + '…' else visible
     }
 }
 
