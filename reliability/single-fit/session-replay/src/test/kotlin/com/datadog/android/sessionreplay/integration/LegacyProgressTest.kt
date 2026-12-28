@@ -735,9 +735,10 @@ internal class LegacyProgressTest {
                 clock,
                 telemetrySampleRate = 0f
             )
-            whenever(processor.tryProcessResources(any(), any())) doAnswer {
-                checkNotNull(storedResources).processQueuedResource(it.getArgument(0), it.getArgument(1))
+            whenever(processor.processResources(any())) doAnswer {
+                checkNotNull(storedResources).processResource(it.getArgument(0))
             }
+
             whenever(processor.processScreenSnapshots(any())) doAnswer {
                 latest = it.getArgument(0); deliveredLegacySnapshots++; Unit
             }

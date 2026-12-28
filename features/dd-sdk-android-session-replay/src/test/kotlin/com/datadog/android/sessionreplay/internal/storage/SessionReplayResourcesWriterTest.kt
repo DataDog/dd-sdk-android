@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.storage
 
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
@@ -24,7 +25,6 @@ import com.datadog.android.utils.withRumContext
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
-import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -74,6 +74,8 @@ internal class SessionReplayResourcesWriterTest {
 
     @Mock lateinit var mockEncodedReservation: ImageWorkExecutor.EncodedReservation
 
+    @Mock lateinit var mockLogger: InternalLogger
+
     @Mock lateinit var mockResult: (Boolean) -> Unit
 
     @Mock lateinit var mockOtherResult: (Boolean) -> Unit
@@ -86,6 +88,8 @@ internal class SessionReplayResourcesWriterTest {
 
     @BeforeEach
     fun setup() {
+        whenever(mockFeatureSdkCore.internalLogger).thenReturn(mockLogger)
+        whenever(mockEncodedReservation.tryStart(any())).thenReturn(true)
         whenever(mockImageWorkExecutor.owner()).thenReturn(mockOwner)
         whenever(mockOwner.reserve()).thenReturn(mockReservation)
         whenever(mockOwner.reserveEncodedResource(any())).thenReturn(mockEncodedReservation)
@@ -105,53 +109,6 @@ internal class SessionReplayResourcesWriterTest {
 
     @AfterEach
     fun tearDown() { testedWriter.stop() }
-
-    @Test
-    fun `M defer without terminal result W tryWrite { capacity unavailable }`(@Mock mockReady: () -> Unit) {
-        // Given
-        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
-        whenever(mockImageWorkExecutor.completionVersion).thenReturn(42)
-
-        // When
-        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
-
-        // Then
-        assertThat(accepted).isFalse()
-        verify(mockOwner).awaitCompletion(42, mockReady)
-        verifyNoInteractions(mockResult, mockResourcesFeature)
-    }
-
-    @Test
-    fun `M terminate without retry W tryWrite { stopped }`(@Mock mockReady: () -> Unit) {
-        // Given
-        testedWriter.stop()
-
-        // When
-        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
-
-        // Then
-        assertThat(accepted).isTrue()
-        verify(mockResult).invoke(false)
-        verify(mockOwner, never()).awaitCompletion(any(), any())
-        verifyNoInteractions(mockReady, mockResourcesFeature)
-    }
-
-    @Test
-    fun `M terminate deferred admission W tryWrite { stop during readiness registration }`(
-        @Mock mockReady: () -> Unit
-    ) {
-        // Given
-        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
-        whenever(mockOwner.awaitCompletion(any(), any())).thenAnswer { testedWriter.stop() }
-
-        // When
-        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
-
-        // Then
-        assertThat(accepted).isTrue()
-        verify(mockResult).invoke(false)
-        verifyNoInteractions(mockReady, mockResourcesFeature)
-    }
 
     @Test
     fun `M persist admitted images W writeImage { image executor draining }`() {
@@ -206,6 +163,80 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(false)
+        verifyNoInteractions(mockResourcesFeature)
+    }
+
+    @Test
+    fun `M resume buffered payload once W write + capacity callback`() {
+        // Given
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
+        whenever(mockOwner.reserveBufferedResource(any())).thenReturn(mockEncodedReservation)
+        whenever(mockEncodedReservation.tryStart(mockOwner)).thenReturn(false, false, false, true)
+
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        testedWriter.write(fakeEnrichedResource, mockOtherResult)
+
+        // Then
+        verifyNoInteractions(mockResourcesFeature, mockResult)
+        verify(mockOtherResult).invoke(false)
+        verify(mockOwner, never()).reserve()
+        val capacity = argumentCaptor<() -> Unit>()
+        verify(mockOwner, times(2)).awaitResourceCompletion(any(), capacity.capture())
+
+        // When
+        capacity.lastValue()
+        capacity.lastValue()
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        (context.firstValue as RejectionAwareCallback).onRejected()
+        (context.firstValue as RejectionAwareCallback).onRejected()
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockEncodedReservation).release()
+    }
+
+    @Test
+    fun `M promote buffered leader W writeImage { image already owns a job }`() {
+        // Given
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
+        whenever(mockOwner.reserveBufferedResource(any())).thenReturn(mockEncodedReservation)
+        whenever(mockEncodedReservation.tryStart(mockOwner)).thenReturn(false)
+        testedWriter.write(fakeEnrichedResource, mockResult)
+
+        // When
+        testedWriter.writeImage(fakeEnrichedResource, mockOtherResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        (context.firstValue as RejectionAwareCallback).onRejected()
+
+        // Then
+        verify(mockEncodedReservation).startFromImage()
+        verify(mockOwner, never()).reserve()
+        verify(mockResult).invoke(false)
+        verify(mockOtherResult).invoke(false)
+        verify(mockEncodedReservation).release()
+    }
+
+    @Test
+    fun `M fail buffered payload once W stop + capacity callback`() {
+        // Given
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
+        whenever(mockOwner.reserveBufferedResource(any())).thenReturn(mockEncodedReservation)
+        whenever(mockEncodedReservation.tryStart(mockOwner)).thenReturn(false)
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val capacity = argumentCaptor<() -> Unit>()
+        verify(mockOwner).awaitResourceCompletion(any(), capacity.capture())
+
+        // When
+        testedWriter.stop()
+        capacity.firstValue()
+        testedWriter.stop()
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockEncodedReservation).release()
         verifyNoInteractions(mockResourcesFeature)
     }
 
@@ -308,19 +339,6 @@ internal class SessionReplayResourcesWriterTest {
         verify(mockResourcesFeature).withWriteContext(any(), any())
         verify(mockResult).invoke(true)
         verify(mockOwner, never()).reserve()
-    }
-
-    @Test
-    fun `M refuse when admission is full W write()`() {
-        // Given
-        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
-
-        // When
-        testedWriter.write(fakeEnrichedResource, mockResult)
-
-        // Then
-        verify(mockResult).invoke(false)
-        verifyNoInteractions(mockResourcesFeature)
     }
 
     @Test

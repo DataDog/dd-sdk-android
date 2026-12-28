@@ -22,7 +22,7 @@ internal class ImageWorkExecutor(
 ) : AbstractExecutorService() {
     private val lock = Any()
     private val reservations = mutableSetOf<Reservation>()
-    private val waiting = mutableMapOf<Owner, () -> Unit>()
+    private val waiting = mutableMapOf<Owner, CompletionWaiter>()
     private var lifecycle = Lifecycle.OPEN
     private val closed: Boolean get() = lifecycle != Lifecycle.OPEN
     private var completed = 0L
@@ -30,8 +30,12 @@ internal class ImageWorkExecutor(
     private var encodedBytes = 0L
     private var encoding: Reservation? = null
     private var encodingHeadroom = 0L
+    private var bufferedResources = 0
 
     val completionVersion: Long get() = synchronized(lock) { completed }
+    internal val admittedWorkCount: Int get() = synchronized(lock) { reservations.size }
+    internal val bufferedResourceCount: Int get() = synchronized(lock) { bufferedResources }
+    internal val retainedEncodedBytes: Long get() = synchronized(lock) { encodedBytes }
 
     fun owner(): Owner = Owner()
 
@@ -101,17 +105,42 @@ internal class ImageWorkExecutor(
 
     internal inner class EncodedReservation(
         private val bytes: Long,
-        private val reservation: Reservation?
+        private var reservation: Reservation?,
+        private var buffered: Boolean = false
     ) {
         private var released = false
+
+        fun tryStart(owner: Owner): Boolean = synchronized(lock) {
+            if (released) return@synchronized false
+            if (!buffered) return@synchronized true
+            val admitted = owner.reserve() ?: return@synchronized false
+            reservation = admitted
+            buffered = false
+            bufferedResources--
+            true
+        }
+
+        /** A joined image already owns the job that keeps this write alive. */
+        fun startFromImage() {
+            synchronized(lock) {
+                if (buffered) {
+                    buffered = false
+                    bufferedResources--
+                }
+            }
+        }
 
         fun release() {
             val callbacks = synchronized(lock) {
                 if (released) return
                 released = true
+                if (buffered) {
+                    buffered = false
+                    bufferedResources--
+                }
                 encodedBytes -= bytes
                 completed++
-                waiting.values.toList().also { waiting.clear() }
+                waiting.values.toList().map { it.callback }.also { waiting.clear() }
             }
             reservation?.release()
             resumeEncoding()
@@ -126,21 +155,24 @@ internal class ImageWorkExecutor(
     }
 
     override fun shutdown() {
-        synchronized(lock) {
+        val callbacks = synchronized(lock) {
             if (lifecycle == Lifecycle.OPEN) lifecycle = Lifecycle.DRAINING
-            waiting.clear()
+            waiting.values.toList().filter { it.notifyOnShutdown }.map { it.callback }.also { waiting.clear() }
         }
+        callbacks.forEach { it() }
         shutdownIfDrained()
     }
 
     override fun shutdownNow(): List<Runnable> {
-        val queued = synchronized(lock) {
+        val (queued, callbacks) = synchronized(lock) {
             lifecycle = Lifecycle.STOPPED
+            val callbacks = waiting.values.toList().filter { it.notifyOnShutdown }.map { it.callback }
             waiting.clear()
-            reservations.filter { it.state == State.QUEUED }
+            reservations.filter { it.state == State.QUEUED } to callbacks
         }
         val removed = delegate.shutdownNow()
         queued.forEach { it.cancel() }
+        callbacks.forEach { it() }
         return removed
     }
 
@@ -195,17 +227,41 @@ internal class ImageWorkExecutor(
             bytes
         }
 
+        /** Buffered payloads leave encoding headroom, so queued images can free a job for their writer. */
+        fun reserveBufferedResource(byteCount: Int): EncodedReservation? = synchronized(lock) {
+            val size = byteCount.toLong()
+            val headroom = maxOf(encodingHeadroom, minOf(maxEncodedBytes, maxResourceBytes))
+            val hasSpace = bufferedResources < MAX_BUFFERED_RESOURCES && size <= maxResourceBytes &&
+                encodedBytes + headroom + size <= maxEncodedBytes
+            if (!active || isShutdown || !hasSpace) {
+                return@synchronized null
+            }
+            encodedBytes += size
+            bufferedResources++
+            EncodedReservation(size, reservation = null, buffered = true)
+        }
+
         // The observed version closes the completion-before-registration race. A byte-budget refusal also waits
         // for completion, even if there is spare job capacity; repeatedly polling spare capacity would spin.
         fun awaitCompletion(observedVersion: Long, callback: () -> Unit) {
+            awaitCompletion(observedVersion, callback, notifyOnShutdown = false)
+        }
+
+        fun awaitResourceCompletion(observedVersion: Long, callback: () -> Unit) {
+            awaitCompletion(observedVersion, callback, notifyOnShutdown = true)
+        }
+
+        private fun awaitCompletion(observedVersion: Long, callback: () -> Unit, notifyOnShutdown: Boolean) {
             val notify = synchronized(lock) {
-                if (!active || closed || delegate.isShutdown) return
-                if (completed != observedVersion) {
+                if (!active) return
+                if (closed || delegate.isShutdown) {
+                    notifyOnShutdown
+                } else if (completed != observedVersion) {
                     @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable map with identity keys.
                     waiting.remove(this)
                     true
                 } else {
-                    waiting[this] = callback
+                    waiting[this] = CompletionWaiter(callback, notifyOnShutdown)
                     false
                 }
             }
@@ -226,7 +282,10 @@ internal class ImageWorkExecutor(
         fun awaitCompletion(register: (() -> Unit) -> Unit) {
             synchronized(lock) { completionFinished = false }
             register {
-                val shouldRelease = synchronized(lock) { completionFinished = true; actionFinished }
+                val shouldRelease = synchronized(lock) {
+                    completionFinished = true
+                    actionFinished
+                }
                 if (shouldRelease) release()
             }
         }
@@ -257,16 +316,22 @@ internal class ImageWorkExecutor(
                 submissions++
                 worker
             } ?: return
+            var submitted = false
             try {
                 // The plain image executor uses AbortPolicy; the resolver handles rejection.
                 @Suppress("UnsafeThirdPartyFunctionCall")
                 delegate.execute(task)
+                submitted = true
             } catch (e: RejectedExecutionException) {
-                cancel()
                 @Suppress("ThrowingInternalException") // Propagate rejection to the resolver after releasing its slot.
                 if (propagateRejection) throw e
             } finally {
-                val finish = synchronized(lock) { submissions--; submissions == 0 && state == State.CANCELLING }
+                // Preserve capture cleanup when submission throws; errors still propagate to the caller.
+                if (!submitted) cancel()
+                val finish = synchronized(lock) {
+                    submissions--
+                    submissions == 0 && state == State.CANCELLING
+                }
                 if (finish) finishCancellation()
             }
         }
@@ -310,7 +375,7 @@ internal class ImageWorkExecutor(
                 @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable set with identity keys.
                 reservations.remove(this)
                 completed++
-                waiting.values.toList().also { waiting.clear() }
+                waiting.values.toList().map { it.callback }.also { waiting.clear() }
             }
             callbacks.forEach { it() }
             shutdownIfDrained()
@@ -320,7 +385,10 @@ internal class ImageWorkExecutor(
             val finish = synchronized(lock) {
                 if (state != State.QUEUED) return
                 state = State.CANCELLING
-                if (encoding === this) { encoding = null; encodingHeadroom = 0L }
+                if (encoding === this) {
+                    encoding = null
+                    encodingHeadroom = 0L
+                }
                 submissions == 0
             }
             if (finish) finishCancellation()
@@ -333,15 +401,20 @@ internal class ImageWorkExecutor(
             // A concurrent execute may enqueue after cancellation. Retain admission until submission returns,
             // then unlink its wrapper before making the logical slot available to another owner.
             if (task != null) (delegate as? ThreadPoolExecutor)?.remove(task)
-            try { callback?.invoke() } finally { release(); resumeEncoding() }
+            try { callback?.invoke() } finally {
+                release()
+                resumeEncoding()
+            }
         }
     }
 
     internal enum class State { RESERVED, QUEUED, RUNNING, CANCELLING, DONE }
     private enum class Lifecycle { OPEN, DRAINING, STOPPED }
+    private class CompletionWaiter(val callback: () -> Unit, val notifyOnShutdown: Boolean)
 
     internal companion object {
         internal const val MAX_IMAGE_WORK = 64
+        internal const val MAX_BUFFERED_RESOURCES = 1024
         private const val HEAP_FRACTION = 4
         private const val MAX_ENCODED_BYTES = 64L * 1024 * 1024
         private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L

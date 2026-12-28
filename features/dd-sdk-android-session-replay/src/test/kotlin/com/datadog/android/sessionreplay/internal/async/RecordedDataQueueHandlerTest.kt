@@ -42,7 +42,6 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -119,7 +118,6 @@ internal class RecordedDataQueueHandlerTest {
     @BeforeEach
     fun setup(forge: Forge) {
         fakeRecordedDataQueue = ConcurrentLinkedQueue<RecordedDataQueueItem>()
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(true)
 
         whenever(mockRumContextDataHandler.createRumContextData())
             .thenReturn(fakeRecordedQueuedItemContext)
@@ -151,196 +149,6 @@ internal class RecordedDataQueueHandlerTest {
             telemetrySampleRate = 1f,
             sampler = mockRateBasedSampler
         )
-    }
-
-    @Test
-    fun `M retain head and drain once W tryToConsumeItems { reentrant capacity callback }`(
-        @Mock mockExecutor: ExecutorService
-    ) {
-        // Given
-        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
-        testedHandler = RecordedDataQueueHandler(
-            mockProcessor,
-            mockRumContextDataHandler,
-            mockInternalLogger,
-            mockExecutor,
-            fakeRecordedDataQueue,
-            mockTimeProvider
-        )
-        val first = testedHandler.addResourceItem("$fakeIdentifier-1", byteArrayOf(1))
-        val second = testedHandler.addResourceItem("$fakeIdentifier-2", byteArrayOf(2))
-        var attempts = 0
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
-            attempts++
-            if (attempts == 1) {
-                it.getArgument<() -> Unit>(1)()
-                false
-            } else {
-                true
-            }
-        }
-
-        // When
-        testedHandler.tryToConsumeItems()
-
-        // Then
-        assertThat(fakeRecordedDataQueue).isEmpty()
-        verify(mockProcessor, times(2)).tryProcessResources(eq(checkNotNull(first)), any())
-        verify(mockProcessor).tryProcessResources(eq(checkNotNull(second)), any())
-        verify(mockProcessor, never()).processResources(any())
-    }
-
-    @Test
-    fun `M retry deferred resources after expiry W tryToConsumeItems { completion without redraw }`(
-        @Mock mockExecutor: ExecutorService
-    ) {
-        // Given
-        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
-        testedHandler = RecordedDataQueueHandler(
-            mockProcessor,
-            mockRumContextDataHandler,
-            mockInternalLogger,
-            mockExecutor,
-            fakeRecordedDataQueue,
-            mockTimeProvider
-        )
-        testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
-        var ready: () -> Unit = {}
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
-            ready = it.getArgument(1)
-            false
-        }
-        testedHandler.tryToConsumeItems()
-        assertThat(fakeRecordedDataQueue).hasSize(1)
-        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(fakeCurrentTimeNs + 2_000_000_000)
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(true)
-
-        // When
-        ready()
-
-        // Then
-        assertThat(fakeRecordedDataQueue).isEmpty()
-        verify(mockProcessor, times(2)).tryProcessResources(any(), any())
-        testedHandler.clearAndStopProcessingQueue()
-        ready()
-        verify(mockProcessor, times(2)).tryProcessResources(any(), any())
-    }
-
-    @Test
-    fun `M preserve record and resource order W tryToConsumeItems { deferred resource before pending snapshot }`(
-        @Mock mockExecutor: ExecutorService,
-        @Mock mockSnapshot: SnapshotRecordedDataQueueItem,
-        @Mock mockTouch: TouchEventRecordedDataQueueItem
-    ) {
-        // Given
-        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
-        testedHandler = RecordedDataQueueHandler(
-            mockProcessor,
-            mockRumContextDataHandler,
-            mockInternalLogger,
-            mockExecutor,
-            fakeRecordedDataQueue,
-            mockTimeProvider
-        )
-        val first = checkNotNull(testedHandler.addResourceItem("$fakeIdentifier-1", byteArrayOf(1)))
-        val second = checkNotNull(testedHandler.addResourceItem("$fakeIdentifier-2", byteArrayOf(2)))
-        whenever(mockSnapshot.isValid()).thenReturn(true)
-        whenever(mockSnapshot.creationTimestampInNs).thenReturn(fakeCurrentTimeNs)
-        whenever(mockTouch.isValid()).thenReturn(true)
-        whenever(mockTouch.isReady()).thenReturn(true)
-        whenever(mockTouch.creationTimestampInNs).thenReturn(fakeCurrentTimeNs)
-        fakeRecordedDataQueue.add(mockSnapshot)
-        fakeRecordedDataQueue.add(mockTouch)
-        var capacity: () -> Unit = {}
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
-            capacity = it.getArgument(1)
-            false
-        }
-        testedHandler.tryToConsumeItems()
-        verify(mockProcessor, never()).processTouchEventsRecords(any())
-        verify(mockProcessor, never()).tryProcessResources(eq(second), any())
-        whenever(mockSnapshot.isReady()).thenReturn(true)
-
-        // When
-        testedHandler.tryToConsumeItems()
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(true)
-        capacity()
-
-        // Then
-        inOrder(mockProcessor) {
-            verify(mockProcessor, times(2)).tryProcessResources(eq(first), any())
-            verify(mockProcessor).processScreenSnapshots(mockSnapshot)
-            verify(mockProcessor).processTouchEventsRecords(mockTouch)
-            verify(mockProcessor).tryProcessResources(eq(first), any())
-            verify(mockProcessor).tryProcessResources(eq(second), any())
-        }
-        assertThat(fakeRecordedDataQueue).isEmpty()
-    }
-
-    @Test
-    fun `M discard expired records behind deferred resources W tryToConsumeItems`(
-        @Mock mockExecutor: ExecutorService,
-        @Mock mockSnapshot: SnapshotRecordedDataQueueItem
-    ) {
-        // Given
-        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
-        testedHandler = RecordedDataQueueHandler(
-            mockProcessor,
-            mockRumContextDataHandler,
-            mockInternalLogger,
-            mockExecutor,
-            fakeRecordedDataQueue,
-            mockTimeProvider,
-            sampler = mockRateBasedSampler
-        )
-        val resource = testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
-        whenever(mockSnapshot.isValid()).thenReturn(true)
-        whenever(mockSnapshot.creationTimestampInNs).thenReturn(0)
-        fakeRecordedDataQueue.add(mockSnapshot)
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(false)
-
-        // When
-        testedHandler.tryToConsumeItems()
-
-        // Then
-        assertThat(fakeRecordedDataQueue).containsExactly(resource)
-        verify(mockProcessor, never()).processScreenSnapshots(any())
-        mockInternalLogger.verifyLog(
-            InternalLogger.Level.WARN,
-            listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
-            ITEM_DROPPED_EXPIRED_MESSAGE.format(Locale.US, fakeCurrentTimeNs)
-        )
-    }
-
-    @Test
-    fun `M abandon prefetched records W tryToConsumeItems { reentrant stop during admission }`(
-        @Mock mockExecutor: ExecutorService,
-        @Mock mockTouch: TouchEventRecordedDataQueueItem
-    ) {
-        // Given
-        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
-        testedHandler = RecordedDataQueueHandler(
-            mockProcessor,
-            mockRumContextDataHandler,
-            mockInternalLogger,
-            mockExecutor,
-            fakeRecordedDataQueue,
-            mockTimeProvider
-        )
-        testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
-        fakeRecordedDataQueue.add(mockTouch)
-        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
-            testedHandler.clearAndStopProcessingQueue()
-            true
-        }
-
-        // When
-        testedHandler.tryToConsumeItems()
-
-        // Then
-        verifyNoInteractions(mockTouch)
-        assertThat(fakeRecordedDataQueue).isEmpty()
-        verify(mockExecutor).shutdown()
     }
 
     @Test
@@ -461,13 +269,14 @@ internal class RecordedDataQueueHandlerTest {
     }
 
     @Test
-    fun `M keep custom resource submission asynchronous W addResourceItem()`() {
+    fun `M admit custom storage without queueing encoded data W addResourceItem()`() {
         // When
         val item = testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
 
         // Then
-        assertThat(fakeRecordedDataQueue).containsExactly(item)
-        verifyNoInteractions(mockProcessor, spyExecutorService)
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verify(mockProcessor).processResources(checkNotNull(item))
+        verifyNoInteractions(spyExecutorService)
     }
 
     @Test
@@ -844,10 +653,10 @@ internal class RecordedDataQueueHandlerTest {
         @StringForgery fakePayload: String
     ) {
         // Given
-        val item = testedHandler.addResourceItem(
+        val item = queuedResource(
             fakeIdentifier,
             fakePayload.toByteArray()
-        ) ?: fail("item is null")
+        )
 
         // When
         testedHandler.tryToConsumeItems()
@@ -855,7 +664,7 @@ internal class RecordedDataQueueHandlerTest {
         spyExecutorService.awaitTermination(1, TimeUnit.SECONDS)
 
         // Then
-        verify(mockProcessor).tryProcessResources(resourceEventItemCaptor.capture(), any())
+        verify(mockProcessor).processResources(resourceEventItemCaptor.capture())
 
         assertThat(resourceEventItemCaptor.firstValue.recordedQueuedItemContext)
             .isEqualTo(item.recordedQueuedItemContext)
@@ -1025,9 +834,9 @@ internal class RecordedDataQueueHandlerTest {
     }
 
     @Test
-    fun `M insert resource item W addResourceItem`() {
+    fun `M forward resource item W addResourceItem`() {
         // Given
-        val fakeResourceData = ByteArray(0)
+        val fakeResourceData = byteArrayOf(1)
 
         // When
         val result = testedHandler.addResourceItem(
@@ -1036,7 +845,8 @@ internal class RecordedDataQueueHandlerTest {
         ) as ResourceRecordedDataQueueItem
 
         // Then
-        assertThat(fakeRecordedDataQueue.size).isEqualTo(1)
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verify(mockProcessor).processResources(result)
         assertThat(result.recordedQueuedItemContext)
             .isEqualTo(fakeRecordedQueuedItemContext)
         assertThat(result.identifier)
@@ -1135,6 +945,10 @@ internal class RecordedDataQueueHandlerTest {
     }
 
     // endregion
+
+    private fun queuedResource(identifier: String, data: ByteArray): ResourceRecordedDataQueueItem =
+        ResourceRecordedDataQueueItem(fakeRecordedQueuedItemContext, identifier, data, fakeCurrentTimeNs)
+            .also { fakeRecordedDataQueue.add(it) }
 
     private fun addSnapshotItemToQueue(): SnapshotRecordedDataQueueItem {
         val newRumContext = RecordedQueuedItemContext(

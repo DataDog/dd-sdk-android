@@ -28,6 +28,9 @@ internal class SessionReplayResourcesWriter(
     private val lock = Any()
     private val pending = mutableMapOf<String, PendingWrite>()
     private var stopped = false
+    private var draining = false
+    private var drainRequested = false
+    private val onCapacity: () -> Unit = { drainBuffered() }
 
     private val DatadogContext.rumApplicationId: String
         get() = featuresContext[Feature.RUM_FEATURE_NAME]?.rumContext()?.applicationId.orEmpty()
@@ -35,24 +38,16 @@ internal class SessionReplayResourcesWriter(
     override fun write(enrichedResource: EnrichedResource) = write(enrichedResource) {}
 
     override fun write(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
-        if (!tryWrite(enrichedResource, onResult, onReady = {})) onResult(false)
-    }
-
-    override fun tryWrite(
-        enrichedResource: EnrichedResource,
-        onResult: (Boolean) -> Unit,
-        onReady: () -> Unit
-    ): Boolean {
-        val version = imageWorkExecutor.completionVersion
-        val admitted = enqueue(enrichedResource, onResult, fromImage = false)
-        if (!admitted) {
-            owner.awaitCompletion(version, onReady)
-            if (synchronized(lock) { stopped || imageWorkExecutor.isShutdown }) {
-                Completion(onResult, reservation = null).deliver(false)
-                return true
-            }
+        if (!enqueue(enrichedResource, onResult, fromImage = false)) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.MAINTAINER,
+                { "Session Replay resource backlog is full; dropping resource" },
+                onlyOnce = true
+            )
+            onResult(false)
         }
-        return admitted
+        drainBuffered()
     }
 
     override fun writeImage(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
@@ -70,51 +65,92 @@ internal class SessionReplayResourcesWriter(
         queued.forEach { it.complete(false) }
     }
 
-    private fun enqueue(resource: EnrichedResource, onResult: (Boolean) -> Unit, fromImage: Boolean): Boolean {
-        var immediateResult: Boolean? = null
-        var deferred = false
-        var completion = Completion(onResult, reservation = null)
-        val write = synchronized(lock) {
+    private fun enqueue(
+        resource: EnrichedResource,
+        onResult: (Boolean) -> Unit,
+        fromImage: Boolean
+    ): Boolean {
+        val action = synchronized(lock) {
+            val existing = pending[resource.filename]
             when {
-                isClosedFor(fromImage) ||
-                    resource.resource.size > imageWorkExecutor.maxResourceBytes -> {
-                    immediateResult = false
-                    null
+                isClosedFor(fromImage) || resource.resource.size > imageWorkExecutor.maxResourceBytes -> {
+                    { Completion(onResult, reservation = null).deliver(false) }
                 }
-                pending[resource.filename] != null -> {
-                    val existing = pending[resource.filename]
-                    if (existing?.result != null) {
-                        immediateResult = existing.result
-                    } else {
-                        val reservation = if (fromImage) null else owner.reserve()
-                        if (!fromImage && reservation == null) {
-                            deferred = true
-                        } else {
-                            completion = Completion(onResult, reservation)
-                            @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable list under the writer lock.
-                            existing?.completions?.add(completion)
-                        }
-                    }
-                    null
-                }
+                existing != null -> existing.join(onResult, fromImage)
                 else -> {
                     val bytes = if (fromImage) {
                         imageWorkExecutor.reserveEncodedResource(resource.resource.size, fromImage = true)
                     } else {
                         owner.reserveEncodedResource(resource.resource.size)
+                            ?: owner.reserveBufferedResource(resource.resource.size)
                     }
                     if (bytes == null) {
-                        deferred = true
                         null
                     } else {
-                        PendingWrite(resource, completion, bytes).also { pending[resource.filename] = it }
+                        val write = PendingWrite(
+                            resource,
+                            Completion(onResult, reservation = null),
+                            bytes,
+                            fromImage || bytes.tryStart(owner)
+                        )
+                        pending[resource.filename] = write
+                        val dispatch = write.dispatched
+                        val start: () -> Unit = { if (dispatch) write.start() }
+                        start
                     }
                 }
             }
+        } ?: return false
+        action()
+        return true
+    }
+
+    private fun drainBuffered() {
+        synchronized(lock) {
+            if (draining) {
+                drainRequested = true
+                return
+            }
+            draining = true
         }
-        immediateResult?.let { completion.deliver(it) }
-        write?.start()
-        return !deferred
+        var ownsDrain = true
+        try {
+            while (true) {
+                synchronized(lock) { drainRequested = false }
+                while (drainNext()) { /* Start only while admission makes progress. */ }
+                val repeat = synchronized(lock) {
+                    if (drainRequested) {
+                        true
+                    } else {
+                        draining = false
+                        ownsDrain = false
+                        false
+                    }
+                }
+                if (!repeat) return
+            }
+        } finally {
+            if (ownsDrain) synchronized(lock) { draining = false }
+        }
+    }
+
+    private fun drainNext(): Boolean {
+        val version = imageWorkExecutor.completionVersion
+        val next = synchronized(lock) { pending.values.firstOrNull { !it.dispatched } } ?: return false
+        return if (imageWorkExecutor.isShutdown) {
+            next.complete(false)
+            true
+        } else {
+            val start = synchronized(lock) {
+                if (stopped || next.result != null || next.dispatched) {
+                    false
+                } else {
+                    next.bytes.tryStart(owner).also { if (it) next.dispatched = true }
+                }
+            }
+            if (start) next.start() else owner.awaitResourceCompletion(version, onCapacity)
+            start
+        }
     }
 
     private fun isClosedFor(fromImage: Boolean): Boolean = stopped || (!fromImage && imageWorkExecutor.isShutdown)
@@ -122,7 +158,8 @@ internal class SessionReplayResourcesWriter(
     private inner class PendingWrite(
         resource: EnrichedResource,
         completion: Completion,
-        private val bytes: ImageWorkExecutor.EncodedReservation
+        val bytes: ImageWorkExecutor.EncodedReservation,
+        var dispatched: Boolean
     ) {
         private val identifier = resource.filename
         private var resource: EnrichedResource? = resource
@@ -130,6 +167,35 @@ internal class SessionReplayResourcesWriter(
         var writing = false
         var result: Boolean? = null
             private set
+
+        /** Called under the writer lock; the returned action runs after unlocking. */
+        fun join(onResult: (Boolean) -> Unit, fromImage: Boolean): (() -> Unit)? {
+            val completion = Completion(onResult, reservation = null)
+            return when {
+                result != null -> {
+                    val success = result == true
+                    val deliver: () -> Unit = { completion.deliver(success) }
+                    deliver
+                }
+                !dispatched && fromImage -> {
+                    bytes.startFromImage()
+                    dispatched = true
+                    addCompletion(completion)
+                    val dispatch: () -> Unit = { start() }
+                    dispatch
+                }
+                !dispatched -> {
+                    // Followers must not occupy jobs while their leader still needs one.
+                    { completion.deliver(false) }
+                }
+                else -> {
+                    val reservation = if (fromImage) null else owner.reserve() ?: return null
+                    addCompletion(Completion(onResult, reservation))
+                    val joined: () -> Unit = {}
+                    joined
+                }
+            }
+        }
 
         fun start() {
             val feature = sdkCore.getFeature(Feature.SESSION_REPLAY_RESOURCES_FEATURE_NAME)
@@ -145,7 +211,14 @@ internal class SessionReplayResourcesWriter(
                         write(object : (EventBatchWriter) -> Unit, RejectionAwareCallback {
                             override fun invoke(writer: EventBatchWriter) {
                                 val value = synchronized(lock) {
-                                    if (result != null) null else resource.also { resource = null; writing = true }
+                                    if (result != null) {
+                                        null
+                                    } else {
+                                        resource.also {
+                                            resource = null
+                                            writing = true
+                                        }
+                                    }
                                 } ?: return
                                 var success = false
                                 try {
@@ -189,6 +262,10 @@ internal class SessionReplayResourcesWriter(
                 synchronized(lock) { if (pending[identifier] === this) pending.remove(identifier) }
                 bytes.release()
             }
+        }
+        private fun addCompletion(completion: Completion) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable list under the writer lock.
+            completions.add(completion)
         }
     }
 

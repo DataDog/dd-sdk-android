@@ -58,6 +58,8 @@ internal class ResourceWriteFixture(
     private var peakBytes = 0L
     private var queued = 0
     private var peakQueued = 0
+    private var peakWork = 0
+    private var peakEncodedBytes = 0L
     private var prematureAcknowledgements = 0
     private var epochOffsetMs = 1_000_000L
     private val context = mock<DatadogContext> { on { featuresContext } doReturn emptyMap() }
@@ -106,12 +108,14 @@ internal class ResourceWriteFixture(
             withFeatureContexts: Set<String>,
             callback: (DatadogContext, EventWriteScope) -> Unit
         ) {
+            observeBudget()
             queued++
             peakQueued = maxOf(peakQueued, queued)
             loop.schedule(contextDelayNs) {
                 callback(context) { write ->
                     loop.schedule(persistenceDelayNs) {
-                        try { write(batchWriter) } finally { queued-- }
+                        queued--
+                        write(batchWriter)
                     }
                 }
             }
@@ -173,13 +177,18 @@ internal class ResourceWriteFixture(
         telemetrySampleRate = 0f
     )
 
-    fun processQueuedResource(item: ResourceRecordedDataQueueItem, ready: () -> Unit): Boolean =
-        processor.tryProcessResources(item, ready)
+    fun processResource(item: ResourceRecordedDataQueueItem) { processor.processResources(item); observeBudget() }
+
+    private fun observeBudget() {
+        peakWork = maxOf(peakWork, imageWorkExecutor.admittedWorkCount)
+        peakEncodedBytes = maxOf(peakEncodedBytes, imageWorkExecutor.retainedEncodedBytes)
+    }
 
     fun enqueueCustomOn(target: RecordedDataQueueHandler, count: Int) {
         repeat(count) { id ->
             val svg = "<svg data-resource-id=\"$id\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"
             target.addResourceItem("custom-$id", svg.toByteArray(), "image/svg+xml")
+            observeBudget()
         }
     }
 
@@ -212,6 +221,7 @@ internal class ResourceWriteFixture(
             } else {
                 queue.addResourceItem("custom-$id", data, "image/svg+xml")
             }
+            observeBudget()
         }
         queue.tryToConsumeItems()
     }
@@ -219,6 +229,11 @@ internal class ResourceWriteFixture(
     fun assertCustomPersisted(expectedCount: Int, maxPending: Int = 64) {
         println("custom expected=$expectedCount persisted=${persisted.size} corePeak=$peakQueued queued=$queued")
         assertThat(queued).isZero()
+        assertThat(peakWork).isLessThanOrEqualTo(64)
+        assertThat(peakEncodedBytes).isLessThanOrEqualTo(imageWorkExecutor.maxEncodedBytes)
+        assertThat(imageWorkExecutor.admittedWorkCount).isZero()
+        assertThat(imageWorkExecutor.bufferedResourceCount).isZero()
+        assertThat(imageWorkExecutor.retainedEncodedBytes).isZero()
         assertThat(persisted).hasSize(expectedCount)
         assertThat(peakQueued).isLessThanOrEqualTo(maxPending)
         assertThat(writeCount).isEqualTo(expectedCount)
@@ -236,6 +251,11 @@ internal class ResourceWriteFixture(
             "resource writes=$expectedCount peak=$peak peakBytes=$peakBytes " +
                 "corePeak=$peakQueued coreQueued=$queued pending=$pending bytes=$bytes"
         )
+        assertThat(peakWork).isLessThanOrEqualTo(64)
+        assertThat(peakEncodedBytes).isLessThanOrEqualTo(imageWorkExecutor.maxEncodedBytes)
+        assertThat(imageWorkExecutor.admittedWorkCount).isZero()
+        assertThat(imageWorkExecutor.bufferedResourceCount).isZero()
+        assertThat(imageWorkExecutor.retainedEncodedBytes).isZero()
         assertThat(peak).isLessThanOrEqualTo(64)
         assertThat(peakBytes).isLessThanOrEqualTo(imageWorkExecutor.maxEncodedBytes)
         assertThat(pending).isZero()

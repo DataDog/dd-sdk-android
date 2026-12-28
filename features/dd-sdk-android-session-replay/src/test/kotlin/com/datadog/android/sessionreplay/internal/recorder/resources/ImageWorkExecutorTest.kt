@@ -108,6 +108,99 @@ internal class ImageWorkExecutorTest {
     }
 
     @Test
+    fun `M bound buffered metadata and reuse a job W reserveBufferedResource + tryStart + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 4096, maxResourceBytes = 8)
+        val owner = tested.owner()
+        val buffered = List(1024) { requireNotNull(owner.reserveBufferedResource(1)) }
+        val jobs = List(64) { requireNotNull(owner.reserve()) }
+
+        // When
+        val refused = owner.reserveBufferedResource(1)
+        val blocked = buffered.first().tryStart(owner)
+        jobs.first().release()
+        val started = buffered.first().tryStart(owner)
+        val repeated = buffered.first().tryStart(owner)
+
+        // Then
+        assertThat(refused).isNull()
+        assertThat(blocked).isFalse()
+        assertThat(started).isTrue()
+        assertThat(repeated).isTrue()
+        assertThat(tested.bufferedResourceCount).isEqualTo(1023)
+        assertThat(tested.admittedWorkCount).isEqualTo(64)
+        assertThat(tested.retainedEncodedBytes).isEqualTo(1024)
+
+        // When
+        buffered.forEach {
+            it.release()
+            it.release()
+        }
+        jobs.drop(1).forEach { it.release() }
+
+        // Then
+        assertThat(tested.bufferedResourceCount).isZero()
+        assertThat(tested.admittedWorkCount).isZero()
+        assertThat(tested.retainedEncodedBytes).isZero()
+        assertThat(buffered.first().tryStart(owner)).isFalse()
+        val fresh = requireNotNull(owner.reserveBufferedResource(1))
+        fresh.release()
+    }
+
+    @Test
+    fun `M preserve encoding headroom W reserveBufferedResource + execute + startFromImage`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 16, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val owner = tested.owner()
+        val buffered = requireNotNull(owner.reserveBufferedResource(8))
+        val job = requireNotNull(owner.reserve())
+
+        // When
+        val refused = owner.reserveBufferedResource(1)
+        job.execute({
+            val encoded = requireNotNull(tested.reserveEncodedResource(8, fromImage = true))
+            buffered.startFromImage()
+            buffered.startFromImage()
+            encoded.release()
+        }, { mockCancelled.run() })
+
+        // Then
+        assertThat(refused).isNull()
+        assertThat(tested.bufferedResourceCount).isZero()
+        assertThat(tested.retainedEncodedBytes).isEqualTo(8)
+        assertThat(tested.admittedWorkCount).isZero()
+        buffered.release()
+        assertThat(tested.retainedEncodedBytes).isZero()
+        verify(mockCancelled, never()).run()
+    }
+
+    @Test
+    fun `M notify resource waiters once W shutdown + awaitResourceCompletion`(
+        @Mock mockResourceReady: Runnable,
+        @Mock mockClosedReady: Runnable
+    ) {
+        // Given
+        val owner = tested.owner()
+        owner.awaitResourceCompletion(tested.completionVersion) { mockResourceReady.run() }
+        tested.owner().awaitCompletion(tested.completionVersion) { mockAction.run() }
+        val closed = tested.owner()
+        closed.awaitResourceCompletion(tested.completionVersion) { mockClosedReady.run() }
+        closed.close()
+
+        // When
+        tested.shutdown()
+        tested.shutdown()
+        owner.awaitResourceCompletion(tested.completionVersion) { mockCancelled.run() }
+
+        // Then
+        verify(mockResourceReady).run()
+        verify(mockCancelled).run()
+        verify(mockAction, never()).run()
+        verify(mockClosedReady, never()).run()
+    }
+
+    @Test
     fun `M reserve bytes and slots atomically W reserveEncodedResource + release`() {
         // Given
         tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 8, maxResourceBytes = 8)
@@ -296,7 +389,10 @@ internal class ImageWorkExecutorTest {
 
         // When
         assertThrows<RejectedExecutionException> {
-            reservation.execute({ mockAction.run() }, { complete(); mockCancelled.run() })
+            reservation.execute({ mockAction.run() }, {
+                complete()
+                mockCancelled.run()
+            })
         }
         complete()
 
@@ -432,6 +528,32 @@ internal class ImageWorkExecutorTest {
     }
 
     @Test
+    fun `M cancel and restore admission W execute() { submission fails before acceptance }`() {
+        // Given
+        val owner = tested.owner()
+        val reservations = List(64) { requireNotNull(owner.reserve()) }
+        val fakeError = OutOfMemoryError()
+        whenever(mockDelegate.execute(any())) doThrow fakeError
+
+        // When
+        val actualError = assertThrows<OutOfMemoryError> {
+            reservations.first().execute({ mockAction.run() }, { mockCancelled.run() })
+        }
+
+        // Then
+        assertThat(actualError).isSameAs(fakeError)
+        verify(mockCancelled).run()
+        verify(mockAction, never()).run()
+        assertThat(tested.completionVersion).isEqualTo(1)
+        val fresh = checkNotNull(owner.reserve())
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        fresh.execute({ mockAction.run() }, { mockCancelled.run() })
+        verify(mockAction).run()
+        verify(mockCancelled).run()
+        assertThat(tested.completionVersion).isEqualTo(2)
+    }
+
+    @Test
     fun `M close admission before submitting copied work W shutdown()`() {
         // Given
         val owner = tested.owner()
@@ -477,7 +599,10 @@ internal class ImageWorkExecutorTest {
 
         // When
         reservation.execute(
-            action = { tested.shutdownNow(); mockAction.run() },
+            action = {
+                tested.shutdownNow()
+                mockAction.run()
+            },
             onCancelled = { mockCancelled.run() }
         )
 

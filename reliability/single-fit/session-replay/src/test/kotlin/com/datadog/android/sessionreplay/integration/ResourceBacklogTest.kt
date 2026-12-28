@@ -8,6 +8,7 @@ package com.datadog.android.sessionreplay.integration
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -73,7 +74,7 @@ internal class ResourceBacklogTest {
     }
 
     @Test
-    fun `M resume only on returned bytes W registerCustomBatch { byte cap and delayed persistence }`() {
+    fun `M reject unadmitted payloads and recover W registerCustomBatch { byte cap and delayed persistence }`() {
         // Given
         val loop = ReplayTestScheduler()
         val fixture = ResourceWriteFixture(
@@ -88,6 +89,10 @@ internal class ResourceBacklogTest {
         loop.drain()
 
         // Then
-        fixture.assertCustomPersisted(65, maxPending = 2)
+        fixture.assertCustomPersisted(2, maxPending = 2)
+        assertThat(fixture.isCurrent("custom-64")).isFalse()
+        fixture.registerCustomBatch(65)
+        loop.drain()
+        fixture.assertCustomPersisted(65)
     }
 }

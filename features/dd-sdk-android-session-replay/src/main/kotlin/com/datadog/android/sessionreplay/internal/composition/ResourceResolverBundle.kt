@@ -39,7 +39,8 @@ internal class ResourceResolverBundle(
 /**
  * Registers encoded resources on the serial image worker before reporting their IDs. The bitmap
  * reservation remains held through registration, so a slower registration cannot accumulate a
- * separate queue of encoded images. Legacy snapshots, touches and custom resources keep their event queue.
+ * separate queue of encoded images. Legacy snapshots and touches keep their event queue;
+ * custom resources go directly to bounded writer admission.
  */
 @Suppress("LongParameterList")
 internal fun buildResourceResolver(

@@ -39,9 +39,6 @@ internal class RecordedDataQueueHandler(
 ) : DataQueueHandler {
     private val resourceAdmissionLock = Any()
     private var isStopped = false
-    private var processing = false
-    private var processingRequested = false
-    private val onResourceCapacity: () -> Unit = { tryToConsumeItems() }
 
     internal val isResourceAdmissionOpen: Boolean get() = synchronized(resourceAdmissionLock) { !isStopped }
 
@@ -155,18 +152,17 @@ internal class RecordedDataQueueHandler(
             mimeType = mimeType
         )
 
-        val isAdmitted = synchronized(resourceAdmissionLock) {
-            if (isStopped) {
-                false
-            } else {
-                if (!processSynchronously) insertIntoRecordedDataQueue(item)
-                true
-            }
-        }
+        val valid = item.isValid()
+        if (!valid && sampler.sample(Unit)) logInvalidQueueItemException(item)
+        val isAdmitted = synchronized(resourceAdmissionLock) { !isStopped } && valid
         if (isAdmitted && processSynchronously) {
             // An admitted image can finish during stop; never hold up main-thread custom submissions.
             @Suppress("ThreadSafety") // Enabled only by addResourceItemFromImageWorker().
             processor.processResources(item) { onResult?.invoke(it) }
+        }
+        if (isAdmitted && !processSynchronously) {
+            @Suppress("ThreadSafety") // Admits asynchronous storage; no snapshot/touch processing or I/O here.
+            processor.processResources(item)
         }
         if (!isAdmitted) onResult?.invoke(false)
         return item.takeIf { isAdmitted }
@@ -181,68 +177,55 @@ internal class RecordedDataQueueHandler(
     @WorkerThread
     @Synchronized
     private fun triggerProcessingLoop() {
-        if (processing) { processingRequested = true; return }
-        processing = true
-        try {
-            do {
-                processingRequested = false
-                processPendingItems()
-            } while (processingRequested)
-        } finally {
-            processing = false
-        }
-    }
+        while (!isStopped && recordedDataQueue.isNotEmpty()) {
+            // peeking is safe here because we are in a synchronized block,
+            // and we check for isEmpty first
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            val nextItem = recordedDataQueue.peek()
 
-    @WorkerThread
-    private fun processPendingItems() {
-        @Suppress("UnsafeThirdPartyFunctionCall") // ConcurrentLinkedQueue supports removable iterators.
-        val items = recordedDataQueue.iterator()
-        var resourcesDeferred = false
-        while (!isStopped && items.hasNext()) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // hasNext() retains the next concurrent-queue element.
-            val item = items.next()
-            // Resource availability survives an event deadline; only records need an age check.
-            val ageNs = if (item is ResourceRecordedDataQueueItem) {
-                0L
-            } else {
-                timeProvider.getDeviceElapsedTimeNanos() - item.creationTimestampInNs
-            }
-            val consumed = when {
-                !item.isValid() -> {
-                    if (sampler.sample(Unit)) logInvalidQueueItemException(item)
-                    true
+            if (nextItem != null) {
+                val nextItemAgeInNs = timeProvider.getDeviceElapsedTimeNanos() - nextItem.creationTimestampInNs
+                if (!nextItem.isValid()) {
+                    if (sampler.sample(Unit)) {
+                        logInvalidQueueItemException(nextItem)
+                    }
+                    recordedDataQueue.poll()
+                } else if (nextItemAgeInNs > MAX_DELAY_NS) {
+                    if (sampler.sample(Unit)) {
+                        logExpiredItemException(nextItemAgeInNs)
+                    }
+                    recordedDataQueue.poll()
+                } else if (nextItem.isReady()) {
+                    processItem(recordedDataQueue.poll())
+                } else {
+                    break
                 }
-                item !is ResourceRecordedDataQueueItem && ageNs > MAX_DELAY_NS -> {
-                    if (sampler.sample(Unit)) logExpiredItemException(ageNs)
-                    true
-                }
-                item is ResourceRecordedDataQueueItem -> {
-                    // Keep resource FIFO without holding ready records behind storage admission.
-                    if (resourcesDeferred) false else processItem(item).also { resourcesDeferred = !it }
-                }
-                !item.isReady() -> return
-                else -> processItem(item)
-            }
-            if (consumed) {
-                @Suppress("UnsafeThirdPartyFunctionCall") // One remove per next(); supported by ConcurrentLinkedQueue.
-                items.remove()
             }
         }
     }
 
     @WorkerThread
-    private fun processItem(nextItem: RecordedDataQueueItem): Boolean {
+    private fun processItem(nextItem: RecordedDataQueueItem?) {
         when (nextItem) {
-            is SnapshotRecordedDataQueueItem -> processSnapshotEvent(nextItem)
-            is TouchEventRecordedDataQueueItem -> processTouchEvent(nextItem)
-            is ResourceRecordedDataQueueItem -> return processor.tryProcessResources(nextItem, onResourceCapacity)
+            is SnapshotRecordedDataQueueItem ->
+                processSnapshotEvent(nextItem)
+
+            is TouchEventRecordedDataQueueItem ->
+                processTouchEvent(nextItem)
+
+            is ResourceRecordedDataQueueItem ->
+                processResourceEvent(nextItem)
         }
-        return true
     }
 
     @WorkerThread
     private fun processSnapshotEvent(item: SnapshotRecordedDataQueueItem) {
         processor.processScreenSnapshots(item)
+    }
+
+    @WorkerThread
+    private fun processResourceEvent(item: ResourceRecordedDataQueueItem) {
+        processor.processResources(item)
     }
 
     @WorkerThread
