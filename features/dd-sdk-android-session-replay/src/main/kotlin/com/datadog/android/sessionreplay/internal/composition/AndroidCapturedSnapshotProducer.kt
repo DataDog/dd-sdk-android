@@ -15,6 +15,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.MainThread
+import androidx.annotation.WorkerThread
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.system.BuildSdkVersionProvider
@@ -25,7 +26,7 @@ import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
 import com.datadog.android.sessionreplay.internal.utils.MiscUtils
 import com.datadog.android.sessionreplay.utils.DefaultViewIdentifierResolver
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
-import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 
 private const val TYPE_MEDIA_OVERLAY = WindowManager.LayoutParams.FIRST_SUB_WINDOW + 4
 private const val TYPE_ABOVE_SUB_PANEL = WindowManager.LayoutParams.FIRST_SUB_WINDOW + 5
@@ -49,7 +50,6 @@ internal class AndroidCapturedSnapshotProducer(
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : CapturedSnapshotProducer {
     private var retainedIdentityFactory: DefaultCapturedIdentityFactory? = null
-    private val windowTaskResolver = WindowTaskResolver()
 
     @MainThread
     @Suppress("ReturnCount")
@@ -72,23 +72,13 @@ internal class AndroidCapturedSnapshotProducer(
             return null
         }
         val paintWindows = resolveWindowFamilyOrder(windows, context) ?: return null
-        windowTaskResolver.beginCapture()
         val identityFactory = identityFactoryFor(rumViewScope.scope)
         val copies = WindowCopies(identityFactory)
         for (window in paintWindows) {
             if (!copies.copy(window, rumViewScope, windowSnapshot, context)) return null
         }
-        @Suppress("UnsafeThirdPartyFunctionCall") // Non-empty: an empty window list returned above.
-        val snapshot = CapturedNativeSnapshot(
-            timeProvider.getDeviceTimestampMillis() + rumViewScope.viewTimeOffsetMs,
-            rumViewScope.scope,
-            resolveWindowDimming(copies.windows, copies.roots, context) ?: return null,
-            resolveViewportSize(windows.first()),
-            copies.pendingPixelCaptures,
-            identityFactory,
-            dimBounds = resolveDimBounds(copies.windows, copies.roots, context)
-                ?: resolveFallbackDimBounds(windows, paintWindows, copies.roots, copies.windows, context)
-        )
+        val snapshot = copies.snapshot(windows, paintWindows, rumViewScope, windowSnapshot.version, context)
+            ?: return null
         if (!canContinueCapture(context, rumViewScope, windowSnapshot)) return null
         if (windows.any { !isMainThreadWindow(it) }) return null
         // Only a complete copy publishes touch overrides; abandoned copies leave no staging state.
@@ -153,7 +143,8 @@ internal class AndroidCapturedSnapshotProducer(
         roots: List<View>,
         context: CaptureGenerationContext
     ): List<CapturedNativeWindow>? {
-        if (windows.size < 2 || windows.none { it.dimAmount > 0.0 }) return windows
+        if (!context.shouldContinue()) return null
+        if (windows.size < 2 || !windows.any { it.dimAmount > 0.0 }) return windows
         // Application tokens and unresolved parent-window tokens belong to separate ownership namespaces.
         val dimmedApplications = mutableSetOf<IBinder>()
         val dimmedParents = lazy(LazyThreadSafetyMode.NONE) { mutableSetOf<IBinder>() }
@@ -165,8 +156,7 @@ internal class AndroidCapturedSnapshotProducer(
                 val applicationToken = resolveApplicationOwner(parameters, roots, context, expectedToken = null)
                 if (!context.shouldContinue()) return null
                 val owners = if (applicationToken != null) dimmedApplications else dimmedParents.value
-                val alreadyDimmed = !owners.add(applicationToken ?: token) ||
-                    windowTaskResolver.isDimmed(applicationToken, dimmedApplications, roots, context)
+                val alreadyDimmed = !owners.add(applicationToken ?: token)
                 if (alreadyDimmed) windows[index] = windows[index].copy(dimAmount = 0.0)
             }
         }
@@ -199,23 +189,15 @@ internal class AndroidCapturedSnapshotProducer(
         for (index in windows.indices) {
             if (!context.shouldContinue()) return null
             val parameters = roots[index].layoutParams as? WindowManager.LayoutParams ?: return null
-            if (!isNonDimmingSubwindow(parameters)) {
+            if (!WindowDimming.isNonDimmingSubwindow(parameters)) {
                 applicationToken = resolveApplicationOwner(parameters, roots, context, applicationToken) ?: return null
                 // Attached roots do not expand their parent's native task dim region.
                 if (!isSubwindow(parameters)) {
-                    bounds = unionWindowBounds(bounds, windows[index]) ?: return null
+                    bounds = WindowDimming.unionWindowBounds(bounds, windows[index]) ?: return null
                 }
             }
         }
         return bounds?.let { CapturedBounds(it.left, it.top, it.right - it.left, it.bottom - it.top) }
-    }
-
-    private fun isNonDimmingSubwindow(parameters: WindowManager.LayoutParams): Boolean =
-        isSubwindow(parameters) && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND == 0
-
-    private fun unionWindowBounds(bounds: CoverageRectangle?, window: CapturedNativeWindow): CoverageRectangle? {
-        val rootBounds = window.views.firstOrNull()?.bounds ?: return null
-        return CoverageRectangle.from(rootBounds)?.let { bounds?.union(it) ?: it }
     }
 
     @Suppress("ReturnCount") // Unresolved parents and expiry retain the conservative ownership fallback.
@@ -232,24 +214,13 @@ internal class AndroidCapturedSnapshotProducer(
         } else {
             parameters
         }
-        val token = resolveApplicationToken(ownerParameters) ?: return null
-        return if (expectedToken == null || expectedToken == token ||
-            windowTaskResolver.sharesTask(expectedToken, token, roots, context)
-        ) {
+        val token = WindowDimming.resolveApplicationToken(ownerParameters) ?: return null
+        return if (expectedToken == null || expectedToken == token) {
             token
         } else {
             null
         }
     }
-
-    private fun resolveApplicationToken(parameters: WindowManager.LayoutParams): IBinder? =
-        if (parameters.type >= WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW &&
-            parameters.type <= WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
-        ) {
-            parameters.token
-        } else {
-            null
-        }
 
     private fun canContinueCapture(
         context: CaptureGenerationContext,
@@ -265,6 +236,35 @@ internal class AndroidCapturedSnapshotProducer(
         val touchOverrideAreas = mutableMapOf<Rect, TouchPrivacy>()
         val touchOverridesByWindow = mutableMapOf<View, Map<Rect, TouchPrivacy>>()
         val pendingPixelCaptures = mutableListOf<PendingPixelCapture>()
+
+        @MainThread
+        @Suppress("ReturnCount") // Discard expired copies before further framework reads.
+        fun snapshot(
+            originalOrder: List<View>,
+            paintOrder: List<View>,
+            scope: CapturedRumViewScope,
+            version: Long,
+            context: CaptureGenerationContext
+        ): CapturedNativeSnapshot? {
+            val dimmedWindows = resolveWindowDimming(windows, roots, context) ?: return null
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // The original window list is non-empty.
+            val viewport = resolveViewportSize(originalOrder.first())
+            val dimBounds = resolveDimBounds(dimmedWindows, roots, context)
+            // A proven single application owner needs neither Task metadata nor Activity context reads.
+            val taskDimming = if (dimBounds == null) captureTaskDimming(windows, roots, version, context) else null
+            if (!context.shouldContinue()) return null
+            return CapturedNativeSnapshot(
+                timeProvider.getDeviceTimestampMillis() + scope.viewTimeOffsetMs,
+                scope.scope,
+                dimmedWindows,
+                viewport,
+                pendingPixelCaptures,
+                identityFactory,
+                dimBounds = dimBounds ?: resolveFallbackDimBounds(originalOrder, paintOrder, roots, windows, context),
+                prepareDimming = taskDimming?.prepare
+            )
+        }
 
         @MainThread
         fun copy(
@@ -292,103 +292,269 @@ internal class AndroidCapturedSnapshotProducer(
         }
     }
 
-    private inner class WindowTaskResolver {
-        // Activity task membership can change without replacing its application token or windows.
-        private val taskIds = WeakHashMap<IBinder, Int>()
-
-        fun beginCapture() = taskIds.clear()
-
-        fun isDimmed(
-            token: IBinder?,
-            applications: Set<IBinder>,
-            roots: List<View>,
-            context: CaptureGenerationContext
-        ): Boolean = token != null && applications.any {
-            it != token && sharesTask(it, token, roots, context)
-        }
-
-        fun sharesTask(
-            first: IBinder,
-            second: IBinder,
-            roots: List<View>,
-            context: CaptureGenerationContext
-        ): Boolean {
-            val firstTask = resolve(first, roots, context) ?: return false
-            return firstTask == resolve(second, roots, context)
-        }
-
-        @Suppress("ReturnCount") // Cache hits and cooperative expiry avoid further framework reads.
-        private fun resolve(
-            token: IBinder,
-            roots: List<View>,
-            context: CaptureGenerationContext
-        ): Int? {
+    @Suppress("ReturnCount") // No Task work for a single owner; expiry abandons the metadata copy.
+    private fun captureTaskDimming(
+        windows: List<CapturedNativeWindow>,
+        roots: List<View>,
+        version: Long,
+        context: CaptureGenerationContext
+    ): CapturedTaskDimming? {
+        if (windows.size < 2 || !windows.any { it.dimAmount > 0.0 }) return null
+        if (!WindowDimming.hasMultipleApplicationOwners(roots, context)) return null
+        val owners = mutableMapOf<IBinder, CapturedActivityOwner?>()
+        val metadata = mutableListOf<CapturedDimOwner>()
+        for (root in roots) {
             if (!context.shouldContinue()) return null
-            taskIds[token]?.let { return if (it >= 0) it else null }
-            for (root in roots) {
-                if (!context.shouldContinue()) return null
-                val parameters = root.layoutParams as? WindowManager.LayoutParams
-                if (parameters != null && resolveApplicationToken(parameters) == token) {
-                    val rootContext = root.context
-                    val activity = rootContext?.let { findActivity(it, token, context) }
-                    if (activity != null && context.shouldContinue()) {
-                        val taskId = readTaskId(activity, context)
-                        if (!context.shouldContinue()) return null
-                        taskIds[token] = taskId
-                        return taskId.takeIf { it >= 0 }
-                    }
-                }
-            }
-            taskIds[token] = -1
-            return null
+            val parameters = root.layoutParams as? WindowManager.LayoutParams
+            val token = parameters?.let { resolveApplicationOwner(it, roots, context, expectedToken = null) }
+            if (!context.shouldContinue()) return null
+            @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable map; Binder keys are framework tokens.
+            val hasOwner = owners.containsKey(token)
+            if (token != null && !hasOwner) owners[token] = captureActivityOwner(token, roots, context)
+            metadata += CapturedDimOwner(
+                token,
+                parameters != null && !isSubwindow(parameters),
+                parameters != null && WindowDimming.isNonDimmingSubwindow(parameters),
+                parameters != null && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0
+            )
         }
-
-        private fun readTaskId(activity: Activity, context: CaptureGenerationContext): Int =
-            // Embedded panes can own separate dimmers despite sharing a Task. Public APIs do not expose that scope.
-            // Keep API 31+ multi-window owners separate; task-wide ON_TASK dimming can be over-applied.
-            if ((buildSdkVersionProvider.isAtLeastS && activity.isInMultiWindowMode()) || !context.shouldContinue()) {
-                -1
-            } else {
-                try {
-                    activity.getTaskId()
-                } catch (_: RuntimeException) {
-                    // Task metadata is optional; retain token ownership if the service is unavailable.
-                    -1
-                }
-            }
-
-        private fun findActivity(
-            rootContext: Context,
-            token: IBinder,
-            context: CaptureGenerationContext
-        ): Activity? {
-            val direct = matchingActivity(rootContext, token, context)
-            return if (direct != null || !context.shouldContinue()) {
-                direct
-            } else {
-                // Activity decor wraps application context but delegates this service to its visual owner.
-                val inflater = rootContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE) as? LayoutInflater
-                matchingActivity(inflater?.context, token, context)
-            }
-        }
-
-        @Suppress("ReturnCount") // Stop between ContextWrapper reads; a matching Activity ends the search.
-        private fun matchingActivity(
-            rootContext: Context?,
-            token: IBinder,
-            context: CaptureGenerationContext
-        ): Activity? {
-            var current = rootContext
-            while (current is ContextWrapper) {
-                if (!context.shouldContinue()) return null
-                if (current is Activity) {
-                    return if (current.window?.attributes?.token == token) current else null
-                }
-                current = current.baseContext
-            }
-            return null
+        return if (owners.values.count { it != null } > 1) {
+            CapturedTaskDimming(metadata, owners, windowSource, version)
+        } else {
+            null
         }
     }
+
+    private fun captureActivityOwner(
+        token: IBinder,
+        roots: List<View>,
+        context: CaptureGenerationContext
+    ): CapturedActivityOwner? {
+        val activity = roots.firstNotNullOfOrNull { candidate ->
+            if (!context.shouldContinue()) {
+                null
+            } else {
+                val parameters = candidate.layoutParams as? WindowManager.LayoutParams
+                if (parameters?.let { WindowDimming.resolveApplicationToken(it) } == token) {
+                    candidate.context?.let { ActivityOwnerContext.findActivity(it, token, context) }
+                } else {
+                    null
+                }
+            }
+        } ?: return null
+        // Embedded panes may own independent dimmers. ON_TASK remains a conservative over-dim limitation.
+        val independent = buildSdkVersionProvider.isAtLeastS && activity.isInMultiWindowMode()
+        return if (independent || !context.shouldContinue()) {
+            null
+        } else {
+            CapturedActivityOwner(WeakReference(activity), windowSource.isActivityResumed(activity))
+        }
+    }
+}
+
+private class CapturedActivityOwner(val activity: WeakReference<Activity>, val isResumed: Boolean)
+private class CapturedDimOwner(
+    val token: IBinder?,
+    val expandsBounds: Boolean,
+    val ignoresBounds: Boolean,
+    val requestsDim: Boolean
+)
+
+private object ActivityOwnerContext {
+    fun findActivity(
+        rootContext: Context,
+        token: IBinder,
+        context: CaptureGenerationContext
+    ): Activity? {
+        val direct = matchingActivity(rootContext, token, context)
+        return if (direct != null || !context.shouldContinue()) {
+            direct
+        } else {
+            // Activity decor wraps application context but delegates this service to its visual owner.
+            val inflater = rootContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE) as? LayoutInflater
+            matchingActivity(inflater?.context, token, context)
+        }
+    }
+
+    @Suppress("ReturnCount") // Stop between ContextWrapper reads; a matching Activity ends the search.
+    private fun matchingActivity(
+        rootContext: Context?,
+        token: IBinder,
+        context: CaptureGenerationContext
+    ): Activity? {
+        var current = rootContext
+        while (current is ContextWrapper) {
+            if (!context.shouldContinue()) return null
+            if (current is Activity) {
+                return if (current.window?.attributes?.token == token) current else null
+            }
+            current = current.baseContext
+        }
+        return null
+    }
+}
+
+private object WindowDimming {
+    fun resolveApplicationToken(parameters: WindowManager.LayoutParams): IBinder? =
+        if (parameters.type >= WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW &&
+            parameters.type <= WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
+        ) {
+            parameters.token
+        } else {
+            null
+        }
+
+    @Suppress("ReturnCount") // A different application token is the only case requiring Task metadata.
+    fun hasMultipleApplicationOwners(roots: List<View>, context: CaptureGenerationContext): Boolean {
+        var first: IBinder? = null
+        for (root in roots) {
+            if (!context.shouldContinue()) return false
+            val parameters = root.layoutParams as? WindowManager.LayoutParams
+            val token = parameters?.let { resolveApplicationToken(it) }
+            if (token != null) {
+                if (first != null && first != token) return true
+                first = token
+            }
+        }
+        return false
+    }
+
+    fun isNonDimmingSubwindow(parameters: WindowManager.LayoutParams): Boolean =
+        isSubwindow(parameters) && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND == 0
+
+    fun unionWindowBounds(bounds: CoverageRectangle?, window: CapturedNativeWindow): CoverageRectangle? {
+        val rootBounds = window.views.firstOrNull()?.bounds ?: return null
+        return CoverageRectangle.from(rootBounds)?.let { bounds?.union(it) ?: it }
+    }
+}
+
+/** Only copied ownership, weak Activities and the versioned source cross the worker boundary. */
+private class CapturedTaskDimming(
+    private val metadata: List<CapturedDimOwner>,
+    private val owners: Map<IBinder, CapturedActivityOwner?>,
+    private val source: ActiveWindowSource,
+    private val version: Long
+) {
+    @Suppress("ThreadSafety") // Invoked only by prepareForConstruction on the existing construction worker.
+    val prepare: (CapturedNativeSnapshot, CaptureGenerationContext) -> CapturedNativeSnapshot? =
+        { snapshot, context -> resolve(snapshot, context) }
+
+    @WorkerThread
+    @Suppress("ReturnCount") // Incomplete Task metadata or ordering abandons this generation.
+    private fun resolve(
+        snapshot: CapturedNativeSnapshot,
+        context: CaptureGenerationContext
+    ): CapturedNativeSnapshot? {
+        val tasks = resolveTasks(context) ?: return null
+        val order = sortWindowOrder(snapshot.windows.size, tasks, context) ?: return null
+        val windows = snapshot.windows.toMutableList()
+        val dimmedTasks = mutableSetOf<Int>()
+        for (position in order.indices.reversed()) {
+            if (!canContinue(context)) return null
+            val index = order[position]
+            val owner = metadata[index]
+            val task = owner.token?.let { tasks[it] }
+            if (task != null && owner.requestsDim) {
+                // With no current lifecycle state, retain the existing discovery-order ownership fallback.
+                @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable set and non-null Int keys.
+                val alreadyDimmed = !dimmedTasks.add(task)
+                if (alreadyDimmed) windows[index] = windows[index].copy(dimAmount = 0.0)
+            }
+        }
+        val bounds = if (windows.any { it.dimAmount > 0.0 }) {
+            resolveBounds(snapshot.windows, tasks, context) ?: snapshot.dimBounds
+        } else {
+            null
+        }
+        if (!canContinue(context)) return null
+        return snapshot.copy(windows = order.map { windows[it] }, dimBounds = bounds, prepareDimming = null)
+    }
+
+    @Suppress("ReturnCount") // Check freshness before and after every optional Binder query.
+    private fun resolveTasks(context: CaptureGenerationContext): Map<IBinder, Int>? {
+        val tasks = mutableMapOf<IBinder, Int>()
+        for ((token, owner) in owners) {
+            if (!canContinue(context)) return null
+            val activity = owner?.activity?.get() ?: continue
+            val taskId = try {
+                activity.getTaskId()
+            } catch (_: RuntimeException) {
+                // Task metadata is optional; retain token ownership if the service is unavailable.
+                -1
+            }
+            if (!canContinue(context)) return null
+            if (taskId >= 0) tasks[token] = taskId
+        }
+        return tasks
+    }
+
+    private fun sortWindowOrder(
+        size: Int,
+        tasks: Map<IBinder, Int>,
+        context: CaptureGenerationContext
+    ): List<Int>? {
+        @Suppress("UnsafeThirdPartyFunctionCall") // Nonnegative copied list size.
+        val order = MutableList(size) { it }
+        for (index in order.indices) {
+            if (!moveWindow(order, index, tasks, context)) return null
+        }
+        return order
+    }
+
+    @Suppress("ReturnCount") // Check expiry between bounded insertion steps; unknown Tasks keep their slots.
+    private fun moveWindow(
+        order: MutableList<Int>,
+        index: Int,
+        tasks: Map<IBinder, Int>,
+        context: CaptureGenerationContext
+    ): Boolean {
+        if (!canContinue(context)) return false
+        val current = order[index]
+        val token = metadata[current].token ?: return true
+        val task = tasks[token] ?: return true
+        val activityOrder = if (owners[token]?.isResumed == true) 1 else 0
+        var destination = index
+        for (previous in index - 1 downTo 0) {
+            if (!canContinue(context)) return false
+            val previousIndex = order[previous]
+            val previousToken = metadata[previousIndex].token
+            if (tasks[previousToken] == task) {
+                val previousOrder = if (owners[previousToken]?.isResumed == true) 1 else 0
+                if (previousOrder <= activityOrder) break
+                order[destination] = previousIndex
+                destination = previous
+            }
+        }
+        order[destination] = current
+        return true
+    }
+
+    @Suppress("ReturnCount") // Mixed or unknown Task owners keep the original first-root fallback.
+    private fun resolveBounds(
+        windows: List<CapturedNativeWindow>,
+        tasks: Map<IBinder, Int>,
+        context: CaptureGenerationContext
+    ): CapturedBounds? {
+        var task: Int? = null
+        var bounds: CoverageRectangle? = null
+        for (index in metadata.indices) {
+            if (!canContinue(context)) return null
+            val owner = metadata[index]
+            if (owner.ignoresBounds) continue
+            val currentTask = owner.token?.let { tasks[it] } ?: return null
+            if (task != null && task != currentTask) return null
+            task = currentTask
+            if (owner.expandsBounds) {
+                val rootBounds = windows[index].views.firstOrNull()?.bounds ?: return null
+                val rectangle = CoverageRectangle.from(rootBounds) ?: return null
+                bounds = bounds?.union(rectangle) ?: rectangle
+            }
+        }
+        return bounds?.let { CapturedBounds(it.left, it.top, it.right - it.left, it.bottom - it.top) }
+    }
+
+    private fun canContinue(context: CaptureGenerationContext): Boolean =
+        context.shouldContinue() && source.isCurrentVersion(version)
 }
 
 // Same window metrics as the legacy recorder, read from the first window's context like WindowsOnDrawListener.

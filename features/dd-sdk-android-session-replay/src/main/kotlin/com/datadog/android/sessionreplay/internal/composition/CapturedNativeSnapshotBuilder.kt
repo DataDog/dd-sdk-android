@@ -37,14 +37,17 @@ internal class CapturedNativeSnapshotBuilder(
 ) {
     @Suppress("ReturnCount") // Expiry discards all work.
     fun build(snapshot: CapturedNativeSnapshot, generation: CaptureGenerationContext): CapturedFullSnapshot? {
+        @Suppress("ThreadSafety") // build runs on the construction executor; no UI work is dispatched here.
+        val prepared = snapshot.prepareForConstruction(generation) ?: return null
+        val originalRootBounds = snapshot.windows.firstOrNull()?.views?.firstOrNull()?.bounds
         val windows = mutableListOf<CapturedWindow>()
-        for (window in snapshot.windows) {
+        for (window in prepared.windows) {
             windows += buildWindow(window, generation) ?: return null
         }
         if (!generation.isActive()) return null
         val identityFactory = snapshot.identityFactory ?: DefaultCapturedIdentityFactory(snapshot.scope)
 
-        val screenBounds = snapshot.dimBounds ?: windows.firstOrNull()?.rootLayer?.bounds ?: CapturedBounds(0, 0, 0, 0)
+        val screenBounds = prepared.dimBounds ?: originalRootBounds ?: CapturedBounds(0, 0, 0, 0)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned window lists; transform returns non-null layers.
         val paintedWindows = windows.map { withWindowDimming(it, identityFactory, screenBounds) }
@@ -60,7 +63,7 @@ internal class CapturedNativeSnapshotBuilder(
             root = CapturedLayer(
                 identityFactory.screenRoot(),
                 CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
-                windows.firstOrNull()?.rootLayer?.bounds ?: CapturedBounds(0, 0, 0, 0),
+                originalRootBounds ?: CapturedBounds(0, 0, 0, 0),
                 paintedWindows.map { CapturedChild.Layer(it.rootLayer.identity) }
             ),
             layers = layers,

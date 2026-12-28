@@ -35,7 +35,8 @@ internal class AndroidSnapshotCaptureLifecycle(
     private val windowFromDecorView: (View) -> Window? = {
         WindowReflectionUtils.getWindowFromDecorView(it, internalLogger)
     },
-    private val isMainThreadWindow: (View) -> Boolean = { view -> isAttachedToMainLooper(view) }
+    private val isMainThreadWindow: (View) -> Boolean = { view -> isAttachedToMainLooper(view) },
+    private val onActivityResumedStateChanged: (Activity, Boolean) -> Unit = { _, _ -> }
 ) : CompositionCaptureLifecycle, OnWindowRefreshedCallback {
     private val lifecycleCallback = SessionReplayLifecycleCallback(this)
     private val viewUtilsInternal = ViewUtilsInternal()
@@ -90,12 +91,21 @@ internal class AndroidSnapshotCaptureLifecycle(
 
     @MainThread
     override fun onWindowsAdded(windows: List<Window>) {
+        for (window in windows) {
+            val activity = window.context as? Activity
+            // DialogFragment windows also arrive here; showing one does not raise its Activity.
+            if (activity != null && activity.window === window) onActivityResumedStateChanged(activity, true)
+        }
         windows.mapNotNull { it.peekDecorView() }.forEach { view -> excludedDecorViews -= view }
         refreshWindows()
     }
 
     @MainThread
     override fun onWindowsRemoved(windows: List<Window>) {
+        for (window in windows) {
+            val activity = window.context as? Activity
+            if (activity != null && activity.window === window) onActivityResumedStateChanged(activity, false)
+        }
         @Suppress("UnsafeThirdPartyFunctionCall") // mapNotNullTo never throws for a valid destination set
         windows.mapNotNullTo(excludedDecorViews) { it.peekDecorView() }
         refreshWindows()

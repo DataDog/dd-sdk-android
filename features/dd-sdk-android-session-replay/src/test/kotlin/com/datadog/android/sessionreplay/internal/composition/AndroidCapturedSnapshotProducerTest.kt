@@ -1048,7 +1048,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         "true, 0.0, true, 0.0, 100",
         "true, 0.0, false, 0.6, 100"
     )
-    fun `M share task dimming W capture() { different Activity tokens and removal }`(
+    fun `M share task dimming W captureAndPrepare() { different Activity tokens and removal }`(
         fakeSameTask: Boolean,
         fakeTopDim: Double,
         fakeTopRequestsDim: Boolean,
@@ -1105,9 +1105,9 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockWindowSource.isCurrent(fakeRemoved)).thenReturn(true)
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
         whenever(mockWindowSource.snapshot()).thenReturn(fakeRemoved)
-        val removedResult = testedProducer.capture(fakeContext)
+        val removedResult = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val snapshot = checkNotNull(result) as CapturedNativeSnapshot
@@ -1121,7 +1121,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M retain separate owners W capture() { Activity context does not own the window token }`(
+    fun `M retain separate owners W captureAndPrepare() { Activity context does not own the window token }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
     ) {
@@ -1131,7 +1131,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockSecondWindow.context).thenReturn(mockFirstActivity)
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val snapshot = checkNotNull(result) as CapturedNativeSnapshot
@@ -1141,7 +1141,7 @@ internal class AndroidCapturedSnapshotProducerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `M recover task ownership W capture() { invalid or failed task lookup becomes available }`(
+    fun `M recover task ownership W captureAndPrepare() { invalid or failed task lookup becomes available }`(
         fakeThrows: Boolean,
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
@@ -1160,9 +1160,10 @@ internal class AndroidCapturedSnapshotProducerTest {
         }
 
         // When
-        val unavailableResult = assertDoesNotThrow<CapturedSnapshotInput?> { testedProducer.capture(fakeContext) }
+        val unavailableResult =
+            assertDoesNotThrow<CapturedSnapshotInput?> { testedProducer.captureAndPrepare(fakeContext) }
         fakeAvailable = true
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val unavailable = checkNotNull(unavailableResult) as CapturedNativeSnapshot
@@ -1172,7 +1173,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M query task IDs once per capture W capture() { later capture and independent producer }`(
+    fun `M query task IDs once per capture W captureAndPrepare() { later capture and independent producer }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
     ) {
@@ -1180,10 +1181,10 @@ internal class AndroidCapturedSnapshotProducerTest {
         val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
 
         // When
-        val first = testedProducer.capture(fakeContext)
-        val second = testedProducer.capture(fakeContext)
+        val first = testedProducer.captureAndPrepare(fakeContext)
+        val second = testedProducer.captureAndPrepare(fakeContext)
         val testedIndependentProducer = taskProducer(mockFirstToken, mockSecondToken)
-        val independent = testedIndependentProducer.capture(fakeContext)
+        val independent = testedIndependentProducer.captureAndPrepare(fakeContext)
 
         // Then
         listOf(first, second, independent).forEach { result ->
@@ -1195,7 +1196,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M refresh dim ownership W capture() { Activity moves between tasks with unchanged windows }`(
+    fun `M refresh dim ownership W captureAndPrepare() { Activity moves between tasks with unchanged windows }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
     ) {
@@ -1205,9 +1206,9 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockSecondActivity.getTaskId()).thenReturn(fakeTaskId, fakeTaskId + 1, fakeTaskId)
 
         // When
-        val first = testedProducer.capture(fakeContext)
-        val moved = testedProducer.capture(fakeContext)
-        val returned = testedProducer.capture(fakeContext)
+        val first = testedProducer.captureAndPrepare(fakeContext)
+        val moved = testedProducer.captureAndPrepare(fakeContext)
+        val returned = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val firstSnapshot = checkNotNull(first) as CapturedNativeSnapshot
@@ -1223,7 +1224,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M resolve a child task through its parent W capture() { child has no Activity context }`(
+    fun `M resolve a child task through its parent W captureAndPrepare() { child has no Activity context }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder,
         @Mock mockParentToken: IBinder,
@@ -1252,7 +1253,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockWindowSource.isCurrent(fakeWithChild)).thenReturn(true)
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val snapshot = checkNotNull(result) as CapturedNativeSnapshot
@@ -1260,28 +1261,28 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M discard task lookup W capture() { deadline passes during the task query }`(
+    fun `M discard task lookup W captureAndPrepare() { deadline passes during the task query }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
     ) {
         // Given
         val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
-        whenever(mockSecondActivity.getTaskId()).thenAnswer {
+        whenever(mockFirstActivity.getTaskId()).thenAnswer {
             fakeContext.expire()
             fakeTaskId
         }
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         assertThat(result).isNull()
-        verify(mockFirstActivity, never()).getTaskId()
-        verify(mockWindowSource, never()).publishTouchPrivacy(any(), any(), any(), any(), any())
+        verify(mockSecondActivity, never()).getTaskId()
+        verify(mockWindowSource).publishTouchPrivacy(any(), any(), any(), any(), any())
     }
 
     @Test
-    fun `M stop before service lookup W capture() { deadline passes while unwrapping the decor context }`(
+    fun `M stop before service lookup W captureAndPrepare() { deadline passes while unwrapping the decor context }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
     ) {
@@ -1293,7 +1294,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         }
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         assertThat(result).isNull()
@@ -1313,7 +1314,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         "true, false, false, 0.3, 0.0, true",
         "false, true, true, 0.0, 0.0, false"
     )
-    fun `M retain Activity dim ownership W capture() { potentially embedded windows }`(
+    fun `M retain Activity dim ownership W captureAndPrepare() { potentially embedded windows }`(
         fakeIsAtLeastS: Boolean,
         fakeFirstMultiWindow: Boolean,
         fakeSecondMultiWindow: Boolean,
@@ -1385,7 +1386,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val snapshot = checkNotNull(result) as CapturedNativeSnapshot
@@ -1401,7 +1402,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M refresh dim ownership W capture() { Activity enters and leaves multi-window }`(
+    fun `M refresh dim ownership W captureAndPrepare() { Activity enters and leaves multi-window }`(
         @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
@@ -1416,9 +1417,9 @@ internal class AndroidCapturedSnapshotProducerTest {
         whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(false, true, false)
 
         // When
-        val first = testedProducer.capture(fakeContext)
-        val embedded = testedProducer.capture(fakeContext)
-        val restored = testedProducer.capture(fakeContext)
+        val first = testedProducer.captureAndPrepare(fakeContext)
+        val embedded = testedProducer.captureAndPrepare(fakeContext)
+        val restored = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val firstSnapshot = checkNotNull(first) as CapturedNativeSnapshot
@@ -1432,7 +1433,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
-    fun `M stop before Task lookup W capture() { deadline passes during multi-window check }`(
+    fun `M stop before Task lookup W captureAndPrepare() { deadline passes during multi-window check }`(
         @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
@@ -1450,7 +1451,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         }
 
         // When
-        val result = testedProducer.capture(fakeContext)
+        val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         assertThat(result).isNull()
@@ -1458,6 +1459,126 @@ internal class AndroidCapturedSnapshotProducerTest {
         verify(mockSecondActivity, never()).getTaskId()
         verify(mockWindowSource, never()).publishTouchPrivacy(any(), any(), any(), any(), any())
     }
+
+    @Test
+    fun `M defer Binder queries W capture() + prepareForConstruction() { same Task }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+
+        // When
+        val captured = testedProducer.capture(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(captured) as CapturedNativeSnapshot
+        verify(mockFirstActivity, never()).getTaskId()
+        verify(mockSecondActivity, never()).getTaskId()
+
+        // When
+        val prepared = snapshot.prepareForConstruction(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(prepared).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        verify(mockFirstActivity).getTaskId()
+        verify(mockSecondActivity).getTaskId()
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = [0.0, 0.3])
+    fun `M preserve Activity stacking W captureAndPrepare() { lower Activity dialog added last }`(
+        fakeTopDim: Double,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubWindowToken(mockFirstWindow, mockFirstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, mockSecondToken)
+        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(true)
+        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(false)
+        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))).thenAnswer {
+            val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1))
+            WindowCopyResult.Present(
+                fakeCopiedWindow.copy(views = listOf(fakeRoot), dimAmount = fakeTopDim),
+                emptyMap()
+            )
+        }
+        val fakeFirstId = mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString()
+        val fakeSecondId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString()
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId })
+            .containsExactly(fakeSecondId, fakeFirstId)
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, fakeTopDim)
+    }
+
+    @Test
+    fun `M preserve discovery fallback W captureAndPrepare() { resume state unknown }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(false)
+        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(false)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M discard stale metadata W prepareForConstruction() { expired or reordered after UI copy }`(
+        fakeExpired: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        val fakeCaptured = testedProducer.capture(fakeContext) as CapturedNativeSnapshot
+        if (fakeExpired) fakeContext.expire() else whenever(mockWindowSource.isCurrentVersion(any())).thenReturn(false)
+
+        // When
+        val result = fakeCaptured.prepareForConstruction(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockFirstActivity, never()).getTaskId()
+        verify(mockSecondActivity, never()).getTaskId()
+    }
+
+    @Test
+    fun `M discard stale Task results W captureAndPrepare() { Activity reordered during Binder query }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockFirstActivity.getTaskId()).thenAnswer {
+            whenever(mockWindowSource.isCurrentVersion(any())).thenReturn(false)
+            fakeTaskId
+        }
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockSecondActivity, never()).getTaskId()
+    }
+
+    private fun AndroidCapturedSnapshotProducer.captureAndPrepare(
+        context: CaptureGenerationContext
+    ): CapturedNativeSnapshot? = (capture(context) as? CapturedNativeSnapshot)?.prepareForConstruction(context)
 
     private fun stubWindowToken(
         window: View,
@@ -1486,6 +1607,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6),
             buildSdkVersionProvider = buildSdkVersionProvider
         )
+        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(false)
+        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(true)
         stubWindowToken(mockFirstWindow, firstToken)
         stubWindowToken(mockSecondWindow, secondToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
         stubActivityTask(mockFirstActivity, mockFirstActivityWindow, firstToken, fakeTaskId)
@@ -1516,6 +1639,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         val fakeWindows = ActiveWindowSource.Snapshot(windows, 0L, 0L, 0L)
         whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
         whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+        whenever(mockWindowSource.isCurrentVersion(any())).thenReturn(true)
         whenever(mockScopeProvider.currentScope()).thenReturn(scope)
         whenever(mockTimeProvider.getDeviceTimestampMillis()).thenReturn(fakeDeviceTimestampMs)
         whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext)))

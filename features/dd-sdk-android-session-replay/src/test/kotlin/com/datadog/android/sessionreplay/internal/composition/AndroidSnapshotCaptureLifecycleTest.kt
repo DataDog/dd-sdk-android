@@ -25,6 +25,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -841,6 +842,41 @@ internal class AndroidSnapshotCaptureLifecycleTest {
             windowFromDecorView = { fakeUntrackedWindows[it] },
             isMainThreadWindow = { true }
         )
+    }
+
+    @Test
+    fun `M forward only Activity stacking W onWindowsAdded() + onWindowsRemoved() { Activity only }`(
+        @Mock mockActivity: Activity,
+        @Mock mockActivityWindow: Window,
+        @Mock mockDialogWindow: Window,
+        @Mock mockApplication: Application,
+        @Mock mockInterceptor: CompositionViewOnDrawInterceptor,
+        @Mock mockTouchInterceptor: CompositionWindowTouchInterceptor,
+        @Mock mockLogger: InternalLogger,
+        @Mock mockHandler: Handler
+    ) {
+        // Given
+        whenever(mockActivity.window).thenReturn(mockActivityWindow)
+        whenever(mockActivityWindow.context).thenReturn(mockActivity)
+        whenever(mockDialogWindow.context).thenReturn(mockActivity)
+        val fakeResumes = mutableListOf<Pair<Activity, Boolean>>()
+        val testedLifecycle = AndroidSnapshotCaptureLifecycle(
+            mockApplication,
+            mockInterceptor,
+            mockTouchInterceptor,
+            mockLogger,
+            currentActivity = mockActivity,
+            uiHandler = mockHandler,
+            onActivityResumedStateChanged = { activity, resumed -> fakeResumes += activity to resumed }
+        )
+
+        // When
+        testedLifecycle.onWindowsAdded(listOf(mockDialogWindow))
+        testedLifecycle.onWindowsAdded(listOf(mockActivityWindow))
+        testedLifecycle.onWindowsRemoved(listOf(mockDialogWindow, mockActivityWindow))
+
+        // Then
+        assertThat(fakeResumes).containsExactly(mockActivity to true, mockActivity to false)
     }
 
     private class DrawFixture {

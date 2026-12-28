@@ -440,6 +440,55 @@ internal class CapturedNativeSnapshotBuilderTest {
         )
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M skip construction W build() { dim preparation fails or generation expired }`(
+        fakeExpired: Boolean,
+        @Mock mockPrepare: (CapturedNativeSnapshot, CaptureGenerationContext) -> CapturedNativeSnapshot?,
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
+    ) {
+        // Given
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+        val fakeInput = snapshotInput().copy(prepareDimming = mockPrepare)
+        if (fakeExpired) fakeGeneration.expire()
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        assertThat(result).isNull()
+        if (fakeExpired) verifyNoInteractions(mockPrepare) else verify(mockPrepare).invoke(fakeInput, fakeGeneration)
+    }
+
+    @Test
+    fun `M use prepared order and preserve screen bounds W build() { Task windows reordered }`(
+        @Mock mockPrepare: (CapturedNativeSnapshot, CaptureGenerationContext) -> CapturedNativeSnapshot?,
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
+    ) {
+        // Given
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+        whenever(mockOcclusionDetector.occludedViews(any(), any())).thenReturn(BooleanArray(0))
+        val fakeFirst = snapshotInput().windows.first()
+        val fakeSecondRoot = fakeFirst.views.first().copy(
+            identity = fakeFactory.window("second"),
+            bounds = CapturedBounds(10, 20, 100, 120)
+        )
+        val fakeSecond = fakeFirst.copy(views = listOf(fakeSecondRoot))
+        val fakeInput = snapshotInput().copy(windows = listOf(fakeFirst, fakeSecond), prepareDimming = mockPrepare)
+        whenever(mockPrepare.invoke(fakeInput, fakeGeneration))
+            .thenReturn(fakeInput.copy(windows = listOf(fakeSecond, fakeFirst), prepareDimming = null))
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        val root = checkNotNull(snapshot.root)
+        assertThat(root.bounds).isEqualTo(fakeFirst.views.first().bounds)
+        assertThat(root.children.map { it.identity })
+            .containsExactly(fakeSecondRoot.identity, fakeFirst.views.first().identity)
+    }
+
     private fun copiedWindow(identity: CapturedIdentity): CapturedNativeWindow = CapturedNativeWindow(
         fakeDensity,
         listOf(

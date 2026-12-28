@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.app.Activity
 import android.graphics.Rect
 import android.view.View
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.mock
@@ -300,6 +302,75 @@ internal class ActiveWindowSourceTest {
         assertThat(fakeReadsAfterUnchangedWindow).isZero()
         assertThat(fakeRefreshedAreas).containsExactlyEntriesOf(fakeFixture.fakeAreas)
         assertThat(fakeFixture.fakeReadCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M invalidate capture and request refresh W setActivityResumed() + update() { unchanged roots }`(
+        @Mock mockActivity: Activity
+    ) {
+        // Given
+        val fakeFixture = Fixture()
+        fakeFixture.publish()
+        val fakeBefore = fakeFixture.testedSource.snapshot()
+
+        // When
+        fakeFixture.testedSource.setActivityResumed(mockActivity, true)
+        val changed = fakeFixture.testedSource.update(listOf(fakeFixture.mockRoot))
+        val unchanged = fakeFixture.testedSource.update(listOf(fakeFixture.mockRoot))
+
+        // Then
+        assertThat(fakeFixture.testedSource.isCurrent(fakeBefore)).isFalse()
+        assertThat(changed).isTrue()
+        assertThat(unchanged).isFalse()
+        assertThat(
+            fakeFixture.testedSource.currentTouchOverrideAreas(fakeFixture.mockRoot, fakeFixture.fakeScope)
+        ).isNull()
+    }
+
+    @Test
+    fun `M preserve identity W setActivityResumed() { equal Activities and hash collisions }`() {
+        // Given
+        val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false)
+        val fakeFirst = ValueEqualActivity(1)
+        val fakeEqual = ValueEqualActivity(1)
+        val fakeCollision = ValueEqualActivity(2)
+        val testedOtherSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false)
+        testedSource.setActivityResumed(fakeFirst, true)
+        testedSource.setActivityResumed(fakeEqual, true)
+        testedSource.setActivityResumed(fakeCollision, true)
+
+        // When
+        testedSource.setActivityResumed(fakeFirst, false)
+        val states = listOf(fakeEqual, fakeCollision, fakeFirst).map { testedSource.isActivityResumed(it) }
+
+        // Then
+        assertThat(fakeFirst).isEqualTo(fakeEqual).isNotSameAs(fakeEqual)
+        assertThat(fakeFirst.hashCode()).isEqualTo(fakeCollision.hashCode())
+        assertThat(states).containsExactly(true, true, false)
+        assertThat(testedOtherSource.isActivityResumed(fakeFirst)).isFalse()
+    }
+
+    @Test
+    fun `M keep foreground owner W setActivityResumed() { background Activity recreates }`(
+        @Mock mockForeground: Activity,
+        @Mock mockRecreated: Activity
+    ) {
+        // Given
+        val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false)
+        testedSource.setActivityResumed(mockForeground, true)
+
+        // When
+        testedSource.setActivityResumed(mockRecreated, true)
+        testedSource.setActivityResumed(mockRecreated, false)
+
+        // Then
+        assertThat(testedSource.isActivityResumed(mockForeground)).isTrue()
+        assertThat(testedSource.isActivityResumed(mockRecreated)).isFalse()
+    }
+
+    private class ValueEqualActivity(private val value: Int) : Activity() {
+        override fun equals(other: Any?): Boolean = other is ValueEqualActivity && value == other.value
+        override fun hashCode(): Int = 1
     }
 
     private inner class Fixture {
