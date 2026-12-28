@@ -106,6 +106,12 @@ internal class ResourceResolverTest {
     @Mock
     lateinit var mockExecutorService: ExecutorService
 
+    @Mock lateinit var mockImageWorkExecutor: ImageWorkExecutor
+
+    @Mock lateinit var mockImageWorkOwner: ImageWorkExecutor.Owner
+
+    @Mock lateinit var mockImageReservation: ImageWorkExecutor.Reservation
+
     @Mock
     lateinit var mockDisplayMetrics: DisplayMetrics
 
@@ -196,6 +202,30 @@ internal class ResourceResolverTest {
 
     @BeforeEach
     fun setup(forge: Forge) {
+        whenever(mockImageWorkExecutor.owner()).thenReturn(mockImageWorkOwner)
+        whenever(mockImageWorkExecutor.isShutdown).thenAnswer { mockExecutorService.isShutdown }
+        whenever(mockImageWorkOwner.reserve()).thenReturn(mockImageReservation)
+        whenever(mockImageReservation.execute(any(), any())).thenAnswer { call ->
+            val action = call.getArgument<() -> Unit>(0)
+            val cancel = call.getArgument<() -> Unit>(1)
+            if (mockExecutorService.isShutdown) {
+                cancel()
+                throw RejectedExecutionException()
+            }
+            var started = false
+            var submitted = false
+            try {
+                mockExecutorService.execute(
+                    Runnable {
+                        started = true
+                        action()
+                    }
+                )
+                submitted = true
+            } finally {
+                if (!submitted && !started) cancel()
+            }
+        }
         whenever(mockResourceItemCreationHandler.queueItem(any(), any(), any())).thenAnswer {
             it.getArgument<(Boolean) -> Unit>(2)(true)
         }
@@ -349,7 +379,6 @@ internal class ResourceResolverTest {
         // Then
         verify(mockBitmapCachesManager).putInResourceCache(fakeCacheKey, fakeResourceId)
     }
-
 
     @Test
     fun `M use original drawable for cache write W resolveResourceIdFromDrawable() { cache miss }`(
@@ -1832,7 +1861,7 @@ internal class ResourceResolverTest {
 
         // Then
         argumentCaptor<CaptureKey> {
-            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), any(), eq(mockSerializerCallback), any())
             assertThat(firstValue).isEqualTo(secondValue)
         }
         verify(mockBitmap, never()).colorSpace
@@ -1856,7 +1885,7 @@ internal class ResourceResolverTest {
 
         // Then
         argumentCaptor<CaptureKey> {
-            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), any(), eq(mockSerializerCallback), any())
             assertThat(firstValue).isNotEqualTo(secondValue)
         }
     }
@@ -1877,7 +1906,7 @@ internal class ResourceResolverTest {
 
         // Then
         argumentCaptor<CaptureKey> {
-            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), any(), eq(mockSerializerCallback), any())
             assertThat(firstValue).isNotEqualTo(secondValue)
         }
     }
@@ -1908,7 +1937,7 @@ internal class ResourceResolverTest {
 
         // Then
         argumentCaptor<CaptureKey> {
-            verify(mockPendingImageRequests, times(2)).start(capture(), any(), eq(mockSerializerCallback))
+            verify(mockPendingImageRequests, times(2)).start(capture(), any(), any(), eq(mockSerializerCallback), any())
             assertThat(firstValue).isNotEqualTo(secondValue)
         }
     }
@@ -2054,6 +2083,7 @@ internal class ResourceResolverTest {
             "path-$fakePixelsHash-${fakePathWidth}x$fakePathHeight",
             fakeResourceId
         )
+
         verify(mockSerializerCallback).onSuccess(fakeResourceId)
     }
 
@@ -2162,7 +2192,7 @@ internal class ResourceResolverTest {
         resolveBitmap(mockSerializerCallback)
 
         // Then
-        verify(mockBitmap).copy(Bitmap.Config.ARGB_8888, false)
+        verify(mockBitmapCopier).captureBitmap(eq(mockBitmap), eq(fakeArgbByteCount), eq(false), any())
         verify(mockResourceItemCreationHandler).queueItem(eq(fakeResourceId), eq(fakeImageCompressionByteArray), any())
         verify(mockImageRequest).onSuccess(fakeResourceId)
         verifyNoInteractions(mockSerializerCallback)
@@ -2217,12 +2247,13 @@ internal class ResourceResolverTest {
 
     @Test
     fun `M reencode cached resource W resolveResourceIdFromBitmap { alpha8 resource window expired }`(
+        @Mock mockAlpha8Copy: Bitmap,
         @Mock mockCacheKey: Alpha8CacheKey
     ) {
         // Given
         useExpiredResourceWindow()
         whenever(mockBitmap.config).thenReturn(Bitmap.Config.ALPHA_8)
-        useAlpha8Copy(mockBitmap)
+        usePreparedAlpha8Bitmap(mockAlpha8Copy)
         whenever(mockAlpha8ResourceCache.generateKey(mockAlpha8Copy)).thenReturn(mockCacheKey)
         whenever(mockAlpha8ResourceCache.get(mockCacheKey)).thenReturn(fakeResourceId)
         whenever(mockAlpha8BitmapConverter.convertAlpha8BitmapToArgb8888(mockAlpha8Copy)).thenReturn(mockCopiedBitmap)
@@ -2324,13 +2355,14 @@ internal class ResourceResolverTest {
     private fun createResourceResolver(
         pendingImageRequests: PendingImageRequests = PendingImageRequests(mockLogger, maxHeapBytes = Long.MAX_VALUE),
         drawableReferenceFactory: (Drawable) -> WeakReference<Drawable> = { WeakReference(it) },
-        resourceItemCreationHandler: ResourceItemCreationHandler = ResourceItemCreationHandler(mockRecordedDataQueueHandler),
+        resourceItemCreationHandler: ResourceItemCreationHandler =
+            ResourceItemCreationHandler(mockRecordedDataQueueHandler),
         resourceIdIsCurrent: (String) -> Boolean = { true }
     ): ResourceResolver = ResourceResolver(
         applicationContext = mockApplicationContext,
         logger = mockLogger,
         pathUtils = mockPathUtils,
-        threadPoolExecutor = mockExecutorService,
+        threadPoolExecutor = mockImageWorkExecutor,
         drawableUtils = mockDrawableUtils,
         webPImageCompression = mockWebPImageCompression,
         md5HashGenerator = mockMD5HashGenerator,
@@ -2471,5 +2503,4 @@ internal class ResourceResolverTest {
             resourceIdIsCurrent = { false }
         )
     }
-
 }

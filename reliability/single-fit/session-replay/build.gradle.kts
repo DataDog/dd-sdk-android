@@ -35,7 +35,13 @@ tasks.withType<KotlinCompile>().configureEach {
         project(":features:dd-sdk-android-session-replay").tasks.named("bundleLibCompileToJar$replayBuildType")
             .get().outputs.files.singleFile
     }
-    compilerOptions.freeCompilerArgs.add(replayClasses.map { "-Xfriend-paths=${it.absolutePath}" })
+    val coreClasses = providers.provider {
+        project(":dd-sdk-android-core").tasks.named("bundleLibCompileToJar$replayBuildType")
+            .get().outputs.files.singleFile
+    }
+    compilerOptions.freeCompilerArgs.add(
+        replayClasses.zip(coreClasses) { replay, core -> "-Xfriend-paths=${replay.absolutePath},${core.absolutePath}" }
+    )
 }
 
 datadogBuild {

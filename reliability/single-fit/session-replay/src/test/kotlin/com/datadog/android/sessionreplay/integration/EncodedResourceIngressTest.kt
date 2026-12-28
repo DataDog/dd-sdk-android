@@ -300,7 +300,9 @@ internal class EncodedResourceIngressTest {
         }
 
         fun finish(expected: Int) {
-            finishHashLoad()
+            val loaded = finishHashLoad
+            finishHashLoad = {}
+            loaded()
             while (pending.isNotEmpty() || loop.pending > 0) {
                 loop.drain()
                 while (pending.isNotEmpty()) pending.removeFirst()()
@@ -315,13 +317,16 @@ internal class EncodedResourceIngressTest {
         fun stop(shutdown: Boolean) {
             if (shutdown) {
                 budget.shutdown()
-                while (pending.isNotEmpty()) pending.removeFirst()()
             } else {
                 writer.stop()
             }
+            while (pending.isNotEmpty()) pending.removeFirst()()
+            loop.drain()
         }
 
         fun assertReleased() {
+            assertThat(pending).isEmpty()
+            assertThat(loop.pending).isZero()
             assertThat(queue.recordedDataQueue).isEmpty()
             assertThat(budget.bufferedResourceCount).isZero()
             assertThat(budget.retainedEncodedBytes).isZero()

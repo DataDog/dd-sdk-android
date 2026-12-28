@@ -19,5 +19,6 @@ stable-content phase starts with one external capture request. Further captures
 must come from the production recapture path, and the loop must become idle. The
 resize test starts a new phase when its input changes.
 
-The test compilation is a friend of replay's matching build-variant classes so internal
-collaborators need no public test API. The project is not published.
+The rejection cases connect core write scopes to their discardable tasks. Test
+compilation is a friend of replay and core's matching build-variant classes so
+internal collaborators need no public test API. The project is not published.
