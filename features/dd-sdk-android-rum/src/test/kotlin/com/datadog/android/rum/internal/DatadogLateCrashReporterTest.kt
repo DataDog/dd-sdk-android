@@ -47,7 +47,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
-import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -1616,10 +1615,8 @@ internal class DatadogLateCrashReporterTest {
         }
     }
 
-    @ParameterizedTest
-    @MethodSource("traceInputStreamExceptions")
+    @Test
     fun `M send RUM error without threads W handleAnrCrash() { opening trace throws }`(
-        fakeException: Exception,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
     ) {
@@ -1641,6 +1638,11 @@ internal class DatadogLateCrashReporterTest {
 
         whenever(mockRumEventDeserializer.deserialize(fakeViewEventJson)) doReturn fakeViewEvent
 
+        val fakeException = forge.anElementFrom(
+            IOException(),
+            IllegalArgumentException(),
+            SecurityException()
+        )
         val mockAnrExitInfo = mock<ApplicationExitInfo>().apply {
             whenever(traceInputStream) doThrow fakeException
             whenever(timestamp) doReturn fakeTimestamp
@@ -2024,12 +2026,5 @@ internal class DatadogLateCrashReporterTest {
         private const val MIN_SERVER_TIME_MS = 1_000_000_000_000L
         private const val MAX_SERVER_TIME_MS = 2_000_000_000_000L
         private val MAX_SERVER_OFFSET_MS = TimeUnit.HOURS.toMillis(24)
-
-        @JvmStatic
-        fun traceInputStreamExceptions(): List<Exception> = listOf(
-            IOException(),
-            IllegalArgumentException(),
-            SecurityException()
-        )
     }
 }
