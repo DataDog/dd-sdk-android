@@ -53,6 +53,7 @@ import com.squareup.kotlinpoet.ksp.TypeParameterResolver
 import com.squareup.kotlinpoet.ksp.toClassName
 import com.squareup.kotlinpoet.ksp.toTypeName
 import com.squareup.kotlinpoet.ksp.toTypeParameterResolver
+import com.squareup.kotlinpoet.ksp.toTypeVariableName
 import java.io.IOException
 import java.io.OutputStreamWriter
 import java.nio.file.FileAlreadyExistsException
@@ -409,8 +410,15 @@ class NoOpFactorySymbolProcessor(
         functionDeclaration: KSFunctionDeclaration,
         typeParamResolver: TypeParameterResolver = TypeParameterResolver.EMPTY
     ): FunSpec {
+        val functionTypeParamResolver = functionDeclaration.typeParameterResolver(typeParamResolver)
+
         val funSpecBuilder = FunSpec.builder(functionDeclaration.simpleName.asString())
             .addModifiers(KModifier.OVERRIDE)
+            .addTypeVariables(
+                functionDeclaration.typeParameters.map {
+                    it.toTypeVariableName(functionTypeParamResolver)
+                }
+            )
 
         // add parameters
         val params = functionDeclaration.parameters
@@ -418,7 +426,7 @@ class NoOpFactorySymbolProcessor(
             val paramType = param.type.resolve()
             funSpecBuilder.addParameter(
                 param.name?.asString() ?: "p$i",
-                paramType.toTypeName(typeParamResolver)
+                paramType.toTypeName(functionTypeParamResolver)
             )
         }
 
@@ -448,7 +456,7 @@ class NoOpFactorySymbolProcessor(
             }
         val returnType = functionDeclaration.returnType?.resolve()
         if (returnType != null) {
-            generateFunctionReturnStatement(funSpecBuilder, returnType, params, typeParamResolver)
+            generateFunctionReturnStatement(funSpecBuilder, returnType, params, functionTypeParamResolver)
         } else {
             logger.warn("return type was null for ${functionDeclaration.qualifiedName?.asString()}")
         }
@@ -693,15 +701,37 @@ class NoOpFactorySymbolProcessor(
         get() = isFunctionType ||
             (declaration as? KSTypeAlias)?.type?.resolve()?.isFunctionTypeOrAlias == true
 
+    private fun KSFunctionDeclaration.typeParameterResolver(
+        parent: TypeParameterResolver
+    ): TypeParameterResolver = if (typeParameters.isEmpty()) {
+        parent
+    } else {
+        typeParameters.toTypeParameterResolver(
+            parent = parent,
+            sourceTypeHint = qualifiedName?.asString() ?: simpleName.asString()
+        )
+    }
+
     /**
      * @return the identifier name of the [KSFunctionDeclaration]
      */
     private fun KSFunctionDeclaration.identifier(typeParamResolver: TypeParameterResolver): String {
-        return simpleName.asString() + parameters.joinToString(",", "(", ")") {
+        val functionTypeParamResolver = typeParameterResolver(typeParamResolver)
+        val typeParams = if (typeParameters.isEmpty()) {
+            ""
+        } else {
+            typeParameters.joinToString(",", "<", ">") { typeParam ->
+                val variable = typeParam.toTypeVariableName(functionTypeParamResolver)
+                val bounds = variable.bounds.joinToString("&") { it.toString() }
+                "${variable.name}:$bounds"
+            }
+        }
+        val params = parameters.joinToString(",", "(", ")") {
             val name = it.name?.asString() ?: "?"
-            val type = it.type.resolve().toTypeName(typeParamResolver)
+            val type = it.type.resolve().toTypeName(functionTypeParamResolver)
             "$name:$type"
         }
+        return "${simpleName.asString()}$typeParams$params"
     }
 
     private fun KSType.returnTypeNameOfFunctionType(
