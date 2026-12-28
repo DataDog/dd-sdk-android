@@ -74,7 +74,11 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 @Extensions(ExtendWith(ForgeExtension::class), ExtendWith(MockitoExtension::class))
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -548,6 +552,42 @@ internal class ReplayProgressTest {
         tested.assertResourceWrites(65)
     }
 
+    @Test
+    fun `M resolve fresh images W requestCapture { another owner cancels a full physical queue }`() {
+        // Given
+        val delegate = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, LinkedBlockingDeque<Runnable>(64))
+        val shared = ImageWorkExecutor(delegate)
+        val oldOwner = shared.owner()
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val registered = CountDownLatch(1)
+        val tested =
+            Scenario(32, skipsTextDetection = true, imageExecutor = shared, onRegistered = { registered.countDown() })
+        try {
+            requireNotNull(oldOwner.reserve()).execute({
+                entered.countDown()
+                check(resume.await(10, TimeUnit.SECONDS))
+            }, {})
+            check(entered.await(10, TimeUnit.SECONDS))
+            repeat(63) { requireNotNull(oldOwner.reserve()).execute({}, {}) }
+
+            // When
+            oldOwner.close(cancelQueued = true)
+            tested.startAndDrain()
+        } finally {
+            resume.countDown()
+            check(registered.await(10, TimeUnit.SECONDS))
+            shared.shutdown()
+            check(shared.awaitTermination(10, TimeUnit.SECONDS))
+        }
+
+        tested.drainAfterWorker()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
+    }
+
     @ParameterizedTest
     @ValueSource(ints = [1, 65])
     fun `M resolve after a missed deadline W requestCapture { first pixel stage starts after expiry }`(count: Int) {
@@ -583,7 +623,8 @@ internal class ReplayProgressTest {
         private val freshRasters: Boolean = false,
         private val loop: ReplayTestScheduler = ReplayTestScheduler(),
         private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs),
-        imageExecutor: ExecutorService = worker
+        imageExecutor: ExecutorService = worker,
+        onRegistered: () -> Unit = {}
     ) {
         private val compression: ImageCompression = mock()
         private val resolver: ResourceResolver
@@ -671,6 +712,7 @@ internal class ReplayProgressTest {
                             registered += id
                             contentResources[String(data).toInt()] = id
                             result(true)
+                            onRegistered()
                         } else {
                             storage.register(id, data, result)
                         }
@@ -802,6 +844,8 @@ internal class ReplayProgressTest {
             orchestrator.requestCapture()
             stopAtNs?.let { loop.schedule(it) { resolver.stopImageWork(); orchestrator.stop() } }
         }
+
+        fun drainAfterWorker() { loop.drain() }
 
         fun expireResources(failures: Int = 0) {
             registered.clear()

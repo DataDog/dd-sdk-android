@@ -197,6 +197,7 @@ internal class ImageWorkExecutor(
         private var completionFinished = true
         private var action: (() -> Unit)? = null
         private var worker: Runnable? = null
+        private var submissions = 0
 
         /** Keep the slot through downstream delivery, even when the image worker has returned. */
         fun awaitCompletion(register: (() -> Unit) -> Unit) {
@@ -228,7 +229,11 @@ internal class ImageWorkExecutor(
         }
 
         internal fun dispatch(propagateRejection: Boolean) {
-            val task = synchronized(lock) { if (state == State.QUEUED) worker else null } ?: return
+            val task = synchronized(lock) {
+                if (state != State.QUEUED) return
+                submissions++
+                worker
+            } ?: return
             try {
                 // The plain image executor uses AbortPolicy; the resolver handles rejection.
                 @Suppress("UnsafeThirdPartyFunctionCall")
@@ -237,6 +242,9 @@ internal class ImageWorkExecutor(
                 cancel()
                 @Suppress("ThrowingInternalException") // Propagate rejection to the resolver after releasing its slot.
                 if (propagateRejection) throw e
+            } finally {
+                val finish = synchronized(lock) { submissions--; submissions == 0 && state == State.CANCELLING }
+                if (finish) finishCancellation()
             }
         }
 
@@ -286,14 +294,22 @@ internal class ImageWorkExecutor(
         }
 
         internal fun cancel() {
-            val callback = synchronized(lock) {
+            val finish = synchronized(lock) {
                 if (state != State.QUEUED) return
-                cancelled.also {
-                    cancelled = null
-                    state = State.CANCELLING
-                    if (encoding === this) { encoding = null; encodingHeadroom = 0L }
-                }
+                state = State.CANCELLING
+                if (encoding === this) { encoding = null; encodingHeadroom = 0L }
+                submissions == 0
             }
+            if (finish) finishCancellation()
+        }
+
+        private fun finishCancellation() {
+            val (task, callback) = synchronized(lock) {
+                worker.also { worker = null } to cancelled.also { cancelled = null }
+            }
+            // A concurrent execute may enqueue after cancellation. Retain admission until submission returns,
+            // then unlink its wrapper before making the logical slot available to another owner.
+            if (task != null) (delegate as? ThreadPoolExecutor)?.remove(task)
             try { callback?.invoke() } finally { release(); resumeEncoding() }
         }
     }

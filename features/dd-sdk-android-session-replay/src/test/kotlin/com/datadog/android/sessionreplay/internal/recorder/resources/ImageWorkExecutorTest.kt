@@ -11,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
@@ -20,8 +22,13 @@ import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 @ExtendWith(MockitoExtension::class)
 internal class ImageWorkExecutorTest {
@@ -39,6 +46,65 @@ internal class ImageWorkExecutorTest {
     @BeforeEach
     fun `set up`() {
         tested = ImageWorkExecutor(mockDelegate)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M unlink submission before releasing admission W close + shutdownNow { submission in flight }`(
+        shutdown: Boolean,
+        @Mock mockPool: ThreadPoolExecutor
+    ) {
+        // Given
+        tested = ImageWorkExecutor(mockPool)
+        val owner = tested.owner()
+        val reservations = List(64) { requireNotNull(owner.reserve()) }
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val submitting = Executors.newSingleThreadExecutor()
+        var task: Runnable? = null
+        whenever(mockPool.execute(any())) doAnswer {
+            task = it.getArgument(0)
+            entered.countDown()
+            check(resume.await(10, TimeUnit.SECONDS))
+            if (shutdown) throw RejectedExecutionException()
+        }
+        whenever(mockPool.remove(any())) doAnswer {
+            assertThat(tested.owner().reserve()).isNull()
+            true
+        }
+        val future = submitting.submit {
+            reservations.first().execute({ mockAction.run() }, { mockCancelled.run() })
+        }
+        try {
+            check(entered.await(10, TimeUnit.SECONDS))
+
+            // When
+            owner.close(cancelQueued = true)
+            if (shutdown) tested.shutdownNow()
+
+            // Then
+            verify(mockCancelled, never()).run()
+            assertThat(tested.owner().reserve()).isNull()
+        } finally {
+            resume.countDown()
+            submitting.shutdown()
+            check(submitting.awaitTermination(10, TimeUnit.SECONDS))
+        }
+        if (shutdown) {
+            val failure = assertThrows<ExecutionException> { future.get(10, TimeUnit.SECONDS) }
+            assertThat(failure.cause).isInstanceOf(RejectedExecutionException::class.java)
+        } else {
+            future.get(10, TimeUnit.SECONDS)
+        }
+        verify(mockPool).remove(requireNotNull(task))
+        verify(mockCancelled).run()
+        requireNotNull(task).run()
+        verify(mockAction, never()).run()
+        if (!shutdown) {
+            val fresh = requireNotNull(tested.owner().reserve())
+            fresh.release()
+        }
+        reservations.drop(1).forEach { it.release() }
     }
 
     @Test

@@ -244,6 +244,8 @@ datadog:
       - "java.util.concurrent.ThreadPoolExecutor.afterExecute(java.lang.Runnable?, kotlin.Throwable?)"
       - "java.util.concurrent.ThreadPoolExecutor.newTaskFor(java.lang.Runnable?, kotlin.Any?)"
       - "java.util.concurrent.ThreadPoolExecutor.newTaskFor(java.util.concurrent.Callable?)"
+      # ImageWorkExecutor uses the plain pool, a private LinkedBlockingDeque, and identity Runnable wrappers.
+      - "java.util.concurrent.ThreadPoolExecutor.remove(java.lang.Runnable?)"
       - "java.util.concurrent.ThreadPoolExecutor.shutdownNow()"
       - "java.util.concurrent.TimeUnit.toMillis(kotlin.Long)"
       - "java.util.concurrent.TimeUnit.toNanos(kotlin.Long)"
