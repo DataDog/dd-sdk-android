@@ -1638,7 +1638,11 @@ internal class DatadogLateCrashReporterTest {
 
         whenever(mockRumEventDeserializer.deserialize(fakeViewEventJson)) doReturn fakeViewEvent
 
-        val fakeException = forge.anElementFrom(IOException(), IllegalArgumentException())
+        val fakeException = forge.anElementFrom(
+            IOException(),
+            IllegalArgumentException(),
+            SecurityException()
+        )
         val mockAnrExitInfo = mock<ApplicationExitInfo>().apply {
             whenever(traceInputStream) doThrow fakeException
             whenever(timestamp) doReturn fakeTimestamp
@@ -1660,17 +1664,12 @@ internal class DatadogLateCrashReporterTest {
             assertThat(secondValue).isInstanceOf(ViewEvent::class.java)
         }
 
-        argumentCaptor<() -> String> {
-            verify(mockInternalLogger).log(
-                level = eq(InternalLogger.Level.ERROR),
-                target = eq(InternalLogger.Target.USER),
-                messageBuilder = capture(),
-                throwable = eq(fakeException),
-                onlyOnce = eq(false),
-                additionalProperties = isNull()
-            )
-            assertThat(firstValue()).isEqualTo(DatadogLateCrashReporter.OPEN_ANR_TRACE_ERROR)
-        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogLateCrashReporter.OPEN_ANR_TRACE_ERROR,
+            throwable = fakeException
+        )
     }
 
     @Test

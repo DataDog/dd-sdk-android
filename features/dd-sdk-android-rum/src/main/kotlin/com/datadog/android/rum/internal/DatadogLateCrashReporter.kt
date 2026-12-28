@@ -319,6 +319,14 @@ internal class DatadogLateCrashReporter(
                 iae
             )
             return emptyList()
+        } catch (se: SecurityException) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { OPEN_ANR_TRACE_ERROR },
+                se
+            )
+            return emptyList()
         }
         if (traceInputStream == null) {
             sdkCore.internalLogger.log(
