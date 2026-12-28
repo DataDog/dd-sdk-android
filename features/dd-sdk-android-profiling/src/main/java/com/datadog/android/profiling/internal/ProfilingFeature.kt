@@ -54,7 +54,7 @@ internal class ProfilingFeature(
     private val configuration: ProfilingConfiguration,
     private val profiler: Profiler,
     private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.install(it)
+        ProcessLifecycleMonitor.getOrRegister(it)
     }
 ) : StorageBackedFeature,
     FeatureEventReceiver,

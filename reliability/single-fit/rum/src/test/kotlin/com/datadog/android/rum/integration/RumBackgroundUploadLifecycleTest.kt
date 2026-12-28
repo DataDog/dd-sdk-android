@@ -123,7 +123,7 @@ internal class RumBackgroundUploadLifecycleTest {
             Unit
         }.whenever(mockHostCallbacks).onActivityStopped(mockActivity)
 
-        testedProcessMonitor = ProcessLifecycleMonitor.install(mockApplication)
+        testedProcessMonitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
         mockApplication.registerActivityLifecycleCallbacks(mockHostCallbacks)
         // StubSDKCore omits Core's Android lifecycle hook; attach its real upload callback here.
         testedUploadCallback = ProcessLifecycleCallback(mockApplication, stubSdkCore.name, mockInternalLogger)

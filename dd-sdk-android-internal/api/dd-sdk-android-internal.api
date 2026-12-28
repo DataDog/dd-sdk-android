@@ -219,7 +219,7 @@ public abstract interface class com/datadog/android/internal/lifecycle/ProcessLi
 }
 
 public final class com/datadog/android/internal/lifecycle/ProcessLifecycleMonitor$Companion {
-	public final fun install (Landroid/app/Application;)Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor;
+	public final fun getOrRegister (Landroid/app/Application;)Lcom/datadog/android/internal/lifecycle/ProcessLifecycleMonitor;
 }
 
 public final class com/datadog/android/internal/network/GraphQLHeaders : java/lang/Enum {

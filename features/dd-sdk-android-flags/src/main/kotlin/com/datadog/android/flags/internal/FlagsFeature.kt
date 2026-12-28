@@ -54,7 +54,7 @@ internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration,
     private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.install(it)
+        ProcessLifecycleMonitor.getOrRegister(it)
     }
 ) : StorageBackedFeature, TrackingConsentProviderCallback {
 

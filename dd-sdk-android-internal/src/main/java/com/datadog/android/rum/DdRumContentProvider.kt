@@ -28,7 +28,7 @@ class DdRumContentProvider : ContentProvider() {
             _processImportance = readProcessImportance()
             Log.w("DdRumContentProvider", "processImportance:$_processImportance")
         }
-        (context?.applicationContext as? Application)?.let { ProcessLifecycleMonitor.install(it) }
+        (context?.applicationContext as? Application)?.let { ProcessLifecycleMonitor.getOrRegister(it) }
         return true
     }
 

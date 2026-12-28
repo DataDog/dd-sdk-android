@@ -21,7 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
  * and delivers single process-level [Callback] events when the app enters or leaves the foreground.
  *
- * The tracker is reused while the [Application] passed to `install()` is unchanged.
+ * The tracker is reused while the [Application] passed to `getOrRegister()` is unchanged.
  * [com.datadog.android.rum.DdRumContentProvider] installs it before `Application.onCreate()`,
  * so it observes every activity from the first one. A [Callback]
  * added later first receives the events that bring it to the current state of the process.
@@ -246,7 +246,7 @@ class ProcessLifecycleMonitor internal constructor(
          * @param application the application of the process
          */
         @AnyThread
-        fun install(application: Application): ProcessLifecycleMonitor {
+        fun getOrRegister(application: Application): ProcessLifecycleMonitor {
             return synchronized(this) {
                 installedMonitor?.takeIf { it.application === application } ?: ProcessLifecycleMonitor(
                     application,

@@ -89,7 +89,7 @@ internal class DatadogCore(
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
     private val remoteConfigServiceFactory: RemoteConfigService.Factory = DEFAULT_REMOTE_CONFIG_SERVICE_FACTORY,
     private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.install(it)
+        ProcessLifecycleMonitor.getOrRegister(it)
     }
 ) : InternalSdkCore {
 

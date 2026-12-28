@@ -94,7 +94,7 @@ class com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor : android.a
     fun onStopped()
     fun onPaused()
   companion object 
-    fun install(application: android.app.Application): ProcessLifecycleMonitor
+    fun getOrRegister(application: android.app.Application): ProcessLifecycleMonitor
 enum com.datadog.android.internal.network.GraphQLHeaders
   - DD_GRAPHQL_NAME_HEADER
   - DD_GRAPHQL_VARIABLES_HEADER

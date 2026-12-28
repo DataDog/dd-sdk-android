@@ -139,7 +139,9 @@ class DdRumContentProviderTest {
         provider.onCreate()
 
         // Then
-        verify(mockApplication).registerActivityLifecycleCallbacks(ProcessLifecycleMonitor.install(mockApplication))
+        verify(mockApplication).registerActivityLifecycleCallbacks(
+            ProcessLifecycleMonitor.getOrRegister(mockApplication)
+        )
     }
 
     // endregion

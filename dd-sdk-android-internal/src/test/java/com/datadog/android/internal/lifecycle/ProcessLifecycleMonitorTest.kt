@@ -701,24 +701,24 @@ internal class ProcessLifecycleMonitorTest {
         }
     }
 
-    // region install
+    // region getOrRegister
 
     @Test
-    fun `M register the monitor on the application W install()`() {
+    fun `M register the monitor on the application W getOrRegister()`() {
         // When
-        val monitor = ProcessLifecycleMonitor.install(mockApplication)
+        val monitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
 
         // Then
         verify(mockApplication).registerActivityLifecycleCallbacks(monitor)
     }
 
     @Test
-    fun `M return the installed monitor W install() twice {same application}`() {
+    fun `M return the installed monitor W getOrRegister() twice {same application}`() {
         // Given
-        val monitor = ProcessLifecycleMonitor.install(mockApplication)
+        val monitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
 
         // When
-        val result = ProcessLifecycleMonitor.install(mockApplication)
+        val result = ProcessLifecycleMonitor.getOrRegister(mockApplication)
 
         // Then
         assertThat(result).isSameAs(monitor)
@@ -727,12 +727,12 @@ internal class ProcessLifecycleMonitorTest {
     }
 
     @Test
-    fun `M register a new monitor W install() {different application}`() {
+    fun `M register a new monitor W getOrRegister() {different application}`() {
         // Given
-        val previousMonitor = ProcessLifecycleMonitor.install(mockApplication)
+        val previousMonitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
 
         // When
-        val monitor = ProcessLifecycleMonitor.install(mockOtherApplication)
+        val monitor = ProcessLifecycleMonitor.getOrRegister(mockOtherApplication)
 
         // Then
         assertThat(monitor).isNotSameAs(previousMonitor)
