@@ -9,6 +9,7 @@ package com.datadog.android.core.internal.utils
 import androidx.annotation.CheckResult
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.thread.BackPressureExecutorService
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.core.internal.thread.ObservableLinkedBlockingQueue
 import com.datadog.android.internal.thread.NamedRunnable
 import com.datadog.android.lint.InternalApi
@@ -45,7 +46,9 @@ fun Executor.executeSafe(
 ) {
     try {
         // not the cleanest approach, but the least invasive considering code changes scope
-        val wrappedRunnable = if (isWithNamedExecutionUnits && runnable !is NamedRunnable) {
+        val wrappedRunnable = if (isWithNamedExecutionUnits && runnable !is NamedRunnable &&
+            runnable !is DiscardableRunnable
+        ) {
             NamedRunnable(operationName, runnable)
         } else {
             runnable
@@ -53,6 +56,7 @@ fun Executor.executeSafe(
         @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
         execute(wrappedRunnable)
     } catch (e: RejectedExecutionException) {
+        (runnable as? DiscardableRunnable)?.reject()
         internalLogger.log(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),

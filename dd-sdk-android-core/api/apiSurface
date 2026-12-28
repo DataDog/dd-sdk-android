@@ -140,6 +140,8 @@ interface com.datadog.android.api.feature.FeatureScope
   fun sendEvent(event: Any)
   fun <T: Feature> unwrap(): T
 typealias EventWriteScope = ((com.datadog.android.api.storage.EventBatchWriter) -> Unit) -> Unit
+interface com.datadog.android.api.feature.RejectionAwareCallback
+  fun onRejected()
 fun <R> com.datadog.android.api.InternalLogger.measureMethodCallPerf(callerClass: Class<*>, operationName: String, samplingRate: Float = 100f, operation: () -> R): R
 interface com.datadog.android.api.feature.FeatureSdkCore : com.datadog.android.api.SdkCore
   val internalLogger: com.datadog.android.api.InternalLogger

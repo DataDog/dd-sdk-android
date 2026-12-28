@@ -148,6 +148,7 @@ internal class BackPressuredBlockingQueue<E : Any> : ObservableLinkedBlockingQue
     private fun notifyItemDropped(item: E) {
         // a dropped task never runs, so cancel it to release callers waiting on its Future
         (item as? Future<*>)?.cancel(false)
+        (item as? DiscardableRunnable)?.reject()
         onItemDropped(item)
         val name = (item as? NamedExecutionUnit)?.name ?: item.toString()
         // Note, do not send this to telemetry as it might cause a stack overflow

@@ -53,6 +53,8 @@ class IgnoreNewestBackPressuredBlockingQueueTest {
     @Mock
     lateinit var mockOnItemsDropped: (Any) -> Unit
 
+    @Mock private lateinit var mockDroppedWrite: DiscardableRunnable
+
     @IntForgery(8, 16)
     var fakeBackPressureThreshold: Int = 0
 
@@ -72,6 +74,29 @@ class IgnoreNewestBackPressuredBlockingQueueTest {
     }
 
     // region add(e)
+
+    @Test
+    fun `M reject dropped write W offer() { callback-aware newest work }`() {
+        // Given
+        val tested = BackPressuredBlockingQueue<Runnable>(
+            mockLogger,
+            "storage",
+            BackPressureStrategy(
+                1,
+                mockOnThresholdReached,
+                mockOnItemsDropped,
+                BackPressureMitigation.IGNORE_NEWEST
+            ),
+            mock()
+        )
+        tested.offer(Runnable {})
+
+        // When
+        tested.offer(mockDroppedWrite)
+
+        // Then
+        verify(mockDroppedWrite).reject()
+    }
 
     @Test
     fun `M accept item W add() {empty}`(

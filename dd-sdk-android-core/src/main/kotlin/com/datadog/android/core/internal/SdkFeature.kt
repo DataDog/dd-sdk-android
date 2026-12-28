@@ -16,6 +16,7 @@ import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
 import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.RejectionAwareCallback
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
@@ -51,6 +52,8 @@ import com.datadog.android.core.internal.persistence.file.NoOpFileOrchestrator
 import com.datadog.android.core.internal.persistence.file.advanced.FeatureFileOrchestrator
 import com.datadog.android.core.internal.persistence.file.batch.BatchFileReaderWriter
 import com.datadog.android.core.internal.persistence.tlvformat.TLVBlockFileReader
+import com.datadog.android.core.internal.thread.DiscardableRunnable
+import com.datadog.android.core.internal.thread.notifyRejected
 import com.datadog.android.core.internal.utils.executeSafe
 import com.datadog.android.core.internal.utils.getSafe
 import com.datadog.android.core.internal.utils.safeTryWithLock
@@ -193,13 +196,30 @@ internal class SdkFeature(
         withFeatureContexts: Set<String>,
         callback: (DatadogContext, EventWriteScope) -> Unit
     ) {
-        coreFeature.contextExecutorService
-            .executeSafe("withWriteContext-${wrappedFeature.name}", internalLogger) {
+        val operationName = "withWriteContext-${wrappedFeature.name}"
+        val rejection = callback as? RejectionAwareCallback
+        if (rejection == null) {
+            coreFeature.contextExecutorService.executeSafe(operationName, internalLogger) {
                 if (!coreFeature.initialized.get()) return@executeSafe
-                val context = contextProvider.getContext(withFeatureContexts)
-                val eventBatchWriteScope = storage.getEventWriteScope(context)
-                callback(context, eventBatchWriteScope)
+                provideWriteContext(withFeatureContexts, callback)
             }
+            return
+        }
+        val action = action@{
+            if (!coreFeature.initialized.get()) {
+                rejection.notifyRejected(internalLogger)
+                return@action
+            }
+            var completed = false
+            try {
+                provideWriteContext(withFeatureContexts, callback)
+                completed = true
+            } finally {
+                if (!completed) rejection.notifyRejected(internalLogger)
+            }
+        }
+        val task = DiscardableRunnable(operationName, action) { rejection.notifyRejected(internalLogger) }
+        coreFeature.contextExecutorService.executeSafe(operationName, internalLogger, task)
     }
 
     override fun withContext(
@@ -255,6 +275,14 @@ internal class SdkFeature(
     // endregion
 
     // region Internal
+
+    private fun provideWriteContext(
+        withFeatureContexts: Set<String>,
+        callback: (DatadogContext, EventWriteScope) -> Unit
+    ) {
+        val context = contextProvider.getContext(withFeatureContexts)
+        callback(context, storage.getEventWriteScope(context))
+    }
 
     private fun createBatchCountBenchmark() {
         val tags = mapOf(

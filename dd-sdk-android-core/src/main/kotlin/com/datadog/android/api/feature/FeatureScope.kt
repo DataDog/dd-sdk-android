@@ -96,3 +96,15 @@ interface FeatureScope {
  * from the context processing worker thread used for [FeatureScope.withWriteContext] callback invocation.
  */
 typealias EventWriteScope = ((EventBatchWriter) -> Unit) -> Unit
+
+/**
+ * Optional internal contract for callbacks passed to [FeatureScope.withWriteContext] or [EventWriteScope].
+ * The SDK calls [onRejected] if scheduled work is rejected, evicted, or discarded during shutdown.
+ * It can also be called if callback execution fails. Implementations must tolerate repeated notification
+ * across the context and persistence stages and must not block the executor rejecting the work.
+ */
+@InternalApi
+interface RejectionAwareCallback {
+    /** Releases work that cannot complete through its normal callback. */
+    fun onRejected()
+}

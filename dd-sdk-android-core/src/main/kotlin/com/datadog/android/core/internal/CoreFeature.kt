@@ -62,6 +62,7 @@ import com.datadog.android.core.internal.thread.BackPressureExecutorService
 import com.datadog.android.core.internal.thread.BackPressuredBlockingQueue
 import com.datadog.android.core.internal.thread.BroadcastReceiverThread
 import com.datadog.android.core.internal.thread.DatadogThreadFactory
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.core.internal.thread.LoggingScheduledThreadPoolExecutor
 import com.datadog.android.core.internal.thread.ScheduledExecutorServiceFactory
 import com.datadog.android.core.internal.time.DatadogNtpEndpoint
@@ -759,8 +760,8 @@ internal class CoreFeature(
 
     private fun shutDownExecutors() {
         uploadExecutorService.shutdownNow()
-        contextExecutorService.shutdownNow()
-        persistenceExecutorService.shutdownNow()
+        contextExecutorService.shutdownNow().forEach { (it as? DiscardableRunnable)?.reject() }
+        persistenceExecutorService.shutdownNow().forEach { (it as? DiscardableRunnable)?.reject() }
         broadcastReceiverThread.quitSafely()
 
         try {

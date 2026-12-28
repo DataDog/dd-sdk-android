@@ -53,6 +53,8 @@ class DropOldestBackPressuredBlockingQueueTest {
     @Mock
     lateinit var mockOnItemsDropped: (Any) -> Unit
 
+    @Mock private lateinit var mockDroppedWrite: DiscardableRunnable
+
     @IntForgery(8, 16)
     var fakeBackPressureThreshold: Int = 0
 
@@ -72,6 +74,29 @@ class DropOldestBackPressuredBlockingQueueTest {
     }
 
     // region add(e)
+
+    @Test
+    fun `M reject dropped write W offer() { callback-aware oldest work }`() {
+        // Given
+        val tested = BackPressuredBlockingQueue<Runnable>(
+            mockLogger,
+            "storage",
+            BackPressureStrategy(
+                1,
+                mockOnThresholdReached,
+                mockOnItemsDropped,
+                BackPressureMitigation.DROP_OLDEST
+            ),
+            mock()
+        )
+        tested.offer(mockDroppedWrite)
+
+        // When
+        tested.offer(Runnable {})
+
+        // Then
+        verify(mockDroppedWrite).reject()
+    }
 
     @Test
     fun `M accept item W add() {empty}`(

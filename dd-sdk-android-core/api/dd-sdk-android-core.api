@@ -480,6 +480,10 @@ public final class com/datadog/android/api/feature/FeatureSdkCore$DefaultImpls {
 	public static synthetic fun updateFeatureContext$default (Lcom/datadog/android/api/feature/FeatureSdkCore;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 }
 
+public abstract interface class com/datadog/android/api/feature/RejectionAwareCallback {
+	public abstract fun onRejected ()V
+}
+
 public abstract interface class com/datadog/android/api/feature/StorageBackedFeature : com/datadog/android/api/feature/Feature {
 	public abstract fun getRequestFactory ()Lcom/datadog/android/api/net/RequestFactory;
 	public abstract fun getStorageConfiguration ()Lcom/datadog/android/api/storage/FeatureStorageConfiguration;

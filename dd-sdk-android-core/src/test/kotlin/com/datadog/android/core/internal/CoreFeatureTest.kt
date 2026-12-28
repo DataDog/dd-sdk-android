@@ -30,6 +30,7 @@ import com.datadog.android.core.internal.system.BroadcastReceiverSystemInfoProvi
 import com.datadog.android.core.internal.system.NoOpSystemInfoProvider
 import com.datadog.android.core.internal.thread.BackPressuredBlockingQueue
 import com.datadog.android.core.internal.thread.BroadcastReceiverThread
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.core.internal.time.KronosTimeProvider
 import com.datadog.android.core.internal.user.DatadogUserInfoProvider
 import com.datadog.android.core.internal.user.NoOpMutableUserInfoProvider
@@ -1414,7 +1415,10 @@ internal class CoreFeatureTest {
     }
 
     @Test
-    fun `M shut down executors W stop()`() {
+    fun `M shut down executors W stop()`(
+        @Mock mockContextWrite: DiscardableRunnable,
+        @Mock mockPersistenceWrite: DiscardableRunnable
+    ) {
         // Given
         testedFeature.initialize(
             appContext.mockInstance,
@@ -1428,6 +1432,8 @@ internal class CoreFeatureTest {
         testedFeature.persistenceExecutorService = mockPersistenceExecutorService
         val mockContextExecutorService = mock<ThreadPoolExecutor>()
         testedFeature.contextExecutorService = mockContextExecutorService
+        whenever(mockContextExecutorService.shutdownNow()).thenReturn(listOf(mockContextWrite))
+        whenever(mockPersistenceExecutorService.shutdownNow()).thenReturn(listOf(mockPersistenceWrite))
 
         // When
         testedFeature.stop()
@@ -1436,6 +1442,8 @@ internal class CoreFeatureTest {
         verify(mockUploadExecutorService).shutdownNow()
         verify(mockPersistenceExecutorService).shutdownNow()
         verify(mockContextExecutorService).shutdownNow()
+        verify(mockContextWrite).reject()
+        verify(mockPersistenceWrite).reject()
     }
 
     @Test

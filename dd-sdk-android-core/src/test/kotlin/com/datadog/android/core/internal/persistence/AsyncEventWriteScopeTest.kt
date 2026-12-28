@@ -8,9 +8,11 @@ package com.datadog.android.core.internal.persistence
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.RejectionAwareCallback
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.utils.forge.Configurator
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
@@ -27,13 +29,16 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 @Extensions(
@@ -42,7 +47,7 @@ import java.util.concurrent.TimeUnit
 )
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(Configurator::class)
-class AsyncEventWriteScopeTest {
+internal class AsyncEventWriteScopeTest {
 
     private lateinit var testedScope: EventWriteScope
 
@@ -54,6 +59,9 @@ class AsyncEventWriteScopeTest {
 
     @Mock
     lateinit var mockExecutor: Executor
+
+    @Mock
+    lateinit var mockRejectionAwareCallback: WriteCallback
 
     @StringForgery
     lateinit var fakeFeatureName: String
@@ -69,6 +77,36 @@ class AsyncEventWriteScopeTest {
 
         testedScope =
             AsyncEventWriteScope(mockExecutor, mockEventBatchWriter, fakeWriteLock, fakeFeatureName, mockInternalLogger)
+    }
+
+    @Test
+    fun `M report rejected scheduling W invoke() { executor rejects }`() {
+        // Given
+        whenever(mockExecutor.execute(any())).thenThrow(RejectedExecutionException())
+
+        // When
+        testedScope(mockRejectionAwareCallback)
+
+        // Then
+        verify(mockRejectionAwareCallback).onRejected()
+        verify(mockRejectionAwareCallback, never()).invoke(any())
+    }
+
+    @Test
+    fun `M report discarded work W reject() + run() { queued callback discarded }`() {
+        // Given
+        whenever(mockExecutor.execute(any())) doAnswer {}
+        testedScope(mockRejectionAwareCallback)
+        val task = argumentCaptor<Runnable>()
+        verify(mockExecutor).execute(task.capture())
+
+        // When
+        (task.firstValue as DiscardableRunnable).reject()
+        task.firstValue.run()
+
+        // Then
+        verify(mockRejectionAwareCallback).onRejected()
+        verify(mockRejectionAwareCallback, never()).invoke(any())
     }
 
     @Test
@@ -126,4 +164,6 @@ class AsyncEventWriteScopeTest {
         // Then
         assertThat(accumulator).isEqualTo(threadsCount.toByte())
     }
+
+    internal interface WriteCallback : (EventBatchWriter) -> Unit, RejectionAwareCallback
 }

@@ -13,6 +13,7 @@ import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
+import com.datadog.android.api.feature.RejectionAwareCallback
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.datastore.DataStoreHandler
@@ -40,6 +41,7 @@ import com.datadog.android.core.internal.persistence.datastore.NoOpDataStoreHand
 import com.datadog.android.core.internal.persistence.file.FilePersistenceConfig
 import com.datadog.android.core.internal.persistence.file.NoOpFileOrchestrator
 import com.datadog.android.core.internal.persistence.file.batch.BatchFileOrchestrator
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.core.persistence.PersistenceStrategy
 import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiler.BenchmarkMeter
@@ -97,6 +99,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(Configurator::class)
 internal class SdkFeatureTest {
+    @Mock private lateinit var mockWriteCallback: WriteCallback
 
     private lateinit var testedFeature: SdkFeature
 
@@ -159,6 +162,46 @@ internal class SdkFeatureTest {
             wrappedFeature = mockWrappedFeature,
             internalLogger = mockInternalLogger
         )
+    }
+
+    @Test
+    fun `M report inactive context W withWriteContext() { callback-aware work }`() {
+        // Given
+        whenever(coreFeature.mockInstance.initialized) doReturn AtomicBoolean(false)
+
+        // When
+        testedFeature.withWriteContext(callback = mockWriteCallback)
+
+        // Then
+        verify(mockWriteCallback).onRejected()
+    }
+
+    @Test
+    fun `M report rejected context W withWriteContext() { callback-aware work }`() {
+        // Given
+        whenever(coreFeature.mockContextExecutorService.execute(any())).thenThrow(RejectedExecutionException())
+
+        // When
+        testedFeature.withWriteContext(callback = mockWriteCallback)
+
+        // Then
+        verify(mockWriteCallback).onRejected()
+    }
+
+    @Test
+    fun `M report discarded context W withWriteContext() { callback-aware work }`() {
+        // Given
+        whenever(coreFeature.mockContextExecutorService.execute(any())) doAnswer {}
+
+        // When
+        testedFeature.withWriteContext(callback = mockWriteCallback)
+        val work = argumentCaptor<Runnable>()
+        verify(coreFeature.mockContextExecutorService).execute(work.capture())
+        (work.firstValue as DiscardableRunnable).reject()
+        work.firstValue.run()
+
+        // Then
+        verify(mockWriteCallback).onRejected()
     }
 
     @Test
@@ -854,4 +897,6 @@ internal class SdkFeatureTest {
             return listOf(appContext, coreFeature)
         }
     }
+
+    private interface WriteCallback : (DatadogContext, EventWriteScope) -> Unit, RejectionAwareCallback
 }

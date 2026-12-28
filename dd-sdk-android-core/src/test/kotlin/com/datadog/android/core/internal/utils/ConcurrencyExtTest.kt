@@ -8,6 +8,7 @@ package com.datadog.android.core.internal.utils
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.internal.thread.BackPressureExecutorService
+import com.datadog.android.core.internal.thread.DiscardableRunnable
 import com.datadog.android.internal.thread.NamedRunnable
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
@@ -52,9 +54,37 @@ import java.util.concurrent.TimeoutException
 @MockitoSettings(strictness = Strictness.LENIENT)
 @ForgeConfiguration(Configurator::class)
 internal class ConcurrencyExtTest {
-
     @Mock
     lateinit var mockInternalLogger: InternalLogger
+
+    @Test
+    fun `M preserve discard notification W executeSafe() { observable executor }`(
+        @Mock mockExecutor: BackPressureExecutorService,
+        @Mock mockWork: DiscardableRunnable,
+        @StringForgery fakeName: String
+    ) {
+        // When
+        mockExecutor.executeSafe(fakeName, mockInternalLogger, mockWork)
+
+        // Then
+        verify(mockExecutor).execute(mockWork)
+    }
+
+    @Test
+    fun `M reject callback-aware task W executeSafe() { executor rejected submission }`(
+        @Mock mockExecutor: BackPressureExecutorService,
+        @Mock mockWork: DiscardableRunnable,
+        @StringForgery fakeName: String
+    ) {
+        // Given
+        whenever(mockExecutor.execute(any())).thenThrow(RejectedExecutionException())
+
+        // When
+        mockExecutor.executeSafe(fakeName, mockInternalLogger, mockWork)
+
+        // Then
+        verify(mockWork).reject()
+    }
 
     @Test
     fun `M execute task W executeSafe()`(
