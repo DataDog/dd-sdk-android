@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.integration
 
 import android.content.Context
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -17,6 +18,10 @@ import android.util.DisplayMetrics
 import android.view.View
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
@@ -27,6 +32,27 @@ import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
 import com.datadog.android.sessionreplay.internal.async.SnapshotRecordedDataQueueItem
+import com.datadog.android.sessionreplay.internal.composition.CancellableCaptureWork
+import com.datadog.android.sessionreplay.internal.composition.CaptureMainThreadExecutor
+import com.datadog.android.sessionreplay.internal.composition.CapturedFullSnapshot
+import com.datadog.android.sessionreplay.internal.composition.CapturedNativeSnapshot
+import com.datadog.android.sessionreplay.internal.composition.CapturedNativeView
+import com.datadog.android.sessionreplay.internal.composition.CapturedNativeWindow
+import com.datadog.android.sessionreplay.internal.composition.CapturedSnapshotProducer
+import com.datadog.android.sessionreplay.internal.composition.CapturedViewportSize
+import com.datadog.android.sessionreplay.internal.composition.ChainedCapturedSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.CompletedSnapshotConsumer
+import com.datadog.android.sessionreplay.internal.composition.DefaultCapturedIdentityFactory
+import com.datadog.android.sessionreplay.internal.composition.DetectionAdmission
+import com.datadog.android.sessionreplay.internal.composition.ExecutorCapturedSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.ImageProgressSnapshotProducer
+import com.datadog.android.sessionreplay.internal.composition.InFlightDetections
+import com.datadog.android.sessionreplay.internal.composition.PixelFallbackSnapshotProcessor
+import com.datadog.android.sessionreplay.internal.composition.RecaptureTrigger
+import com.datadog.android.sessionreplay.internal.composition.SnapshotCaptureOrchestrator
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.internal.composition.mapper.LegacyCapturedViewMapper
+import com.datadog.android.sessionreplay.internal.composition.mapper.PendingViewMapping
 import com.datadog.android.sessionreplay.internal.processor.RecordedDataProcessor
 import com.datadog.android.sessionreplay.internal.processor.RumContextDataHandler
 import com.datadog.android.sessionreplay.internal.recorder.Debouncer
@@ -87,6 +113,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -500,6 +527,80 @@ internal class LegacyProgressTest {
         tested.assertResolvedAndIdle()
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = [1, 65])
+    fun `M resolve compatibility image batches W requestCapture { delayed storage and quiet screen }`(count: Int) {
+        // Given
+        val tested = Scenario(count, resourceContextDelayNs = 2000 * MS, compositionCompatibility = true)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertCompatibilityResolvedAndIdle()
+        tested.assertEncodedOnce()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [65, 1025])
+    fun `M resolve on time compatibility tail W requestCapture { successful slots return before deadline }`(
+        count: Int
+    ) {
+        // Given
+        val tested = Scenario(count, resourceContextDelayNs = MS, compositionCompatibility = true)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertCompatibilityResolvedAndIdle()
+        tested.assertEncodedOnce()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [64, 201])
+    fun `M finish compatibility failures W requestCapture { fixed order prefix or all inputs fail }`(failures: Int) {
+        // Given
+        val count = if (failures == 64) 65 else 201
+        val tested = Scenario(count, failures = failures, compositionCompatibility = true)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertCompatibilityResolvedAndIdle(failedCount = failures)
+        tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M cancel compatibility work W stop { stopped before worker wakes }`() {
+        // Given
+        val tested = Scenario(65, workerStallNs = 1100 * MS, compositionCompatibility = true)
+        tested.loop.schedule(100 * MS) { tested.stop() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertStoppedAndIdle()
+        tested.assertNoEncodings()
+    }
+
+    @Test
+    fun `M start a fresh compatibility pass W resumeFresh { old work completes after stop }`() {
+        // Given
+        val tested = Scenario(65, workerStallNs = 1100 * MS, compositionCompatibility = true)
+        tested.loop.schedule(100 * MS) { tested.stop() }
+        tested.loop.schedule(200 * MS) { tested.resumeFresh() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertCompatibilityResolvedAndIdle()
+        tested.assertOnlyFreshEncodings()
+    }
+
     private inner class Scenario(
         private val count: Int,
         private var failures: Int = 0,
@@ -515,7 +616,8 @@ internal class LegacyProgressTest {
         val loop: ReplayTestScheduler = ReplayTestScheduler(),
         private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs, workerStepNs),
         executor: ImageWorkExecutor = ImageWorkExecutor(worker),
-        onRegistered: () -> Unit = {}
+        onRegistered: () -> Unit = {},
+        private val compositionCompatibility: Boolean = false
     ) {
         private val contentIds = IdentityHashMap<Bitmap, Int>()
         private val paths = IdentityHashMap<Path, Int>()
@@ -556,6 +658,10 @@ internal class LegacyProgressTest {
         private val listenerFactory: () -> WindowsOnDrawListener
         private val queue: RecordedDataQueueHandler
         private var latest: SnapshotRecordedDataQueueItem? = null
+        private var latestCompatibility: CapturedFullSnapshot? = null
+        private lateinit var compatibilityCapture: SnapshotCaptureOrchestrator
+        private lateinit var imageHelper: DefaultImageWireframeHelper
+        private lateinit var imageResolver: ResourceResolver
         private var captures = 0
         private var deliveredLegacySnapshots = 0
         private val captureStarts = mutableListOf<Long>()
@@ -581,6 +687,7 @@ internal class LegacyProgressTest {
             val resources = mock<Resources> { on { displayMetrics } doReturn DisplayMetrics().apply { density = 1f } }
             whenever(root.context) doReturn mockContext
             whenever(root.resources) doReturn resources
+            whenever(resources.configuration) doReturn Configuration()
             whenever(root.width) doReturn 2
             whenever(root.height) doReturn 2
             whenever(root.isShown) doReturn true
@@ -667,8 +774,10 @@ internal class LegacyProgressTest {
                 ),
                 resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered.values) }
             )
+            imageResolver = resolver
             val viewUtils = ViewUtilsInternal()
             val helper = DefaultImageWireframeHelper(mockLogger, resolver, viewIds, viewUtils, ImageTypeResolver())
+            imageHelper = helper
             val mapper = object : WireframeMapper<View> {
                 override fun map(
                     view: View,
@@ -741,10 +850,106 @@ internal class LegacyProgressTest {
                     0f, rumProvider
                 )
             }
+            if (compositionCompatibility) {
+                val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeViewId))
+                val owner = identityFactory.view(identityFactory.window("compat-window"), "compat-owner")
+                val adapter = LegacyCapturedViewMapper(
+                    mapper,
+                    emptyList(),
+                    mapper,
+                    helper,
+                    TouchPrivacyManager(TouchPrivacy.SHOW),
+                    object : OptionSelectorDetector {
+                        override fun isOptionSelector(view: android.view.ViewGroup): Boolean = false
+                    },
+                    mockLogger,
+                    collectTouchPrivacy = false
+                )
+                val retry = RecaptureTrigger { compatibilityCapture.requestRecapture() }
+                compatibilityCapture = SnapshotCaptureOrchestrator(
+                    producer = ImageProgressSnapshotProducer(
+                        CapturedSnapshotProducer { generation ->
+                            val mappings = mutableListOf<PendingViewMapping>()
+                            val bounds = CapturedBounds(0, 0, 1080, 2048)
+                            val data = adapter.capture(
+                                root,
+                                CapturedMappingContext(
+                                    identityFactory,
+                                    owner,
+                                    1f,
+                                    bounds,
+                                    imagePrivacy = ImagePrivacy.MASK_NONE,
+                                    textAndInputPrivacy = TextAndInputPrivacy.MASK_SENSITIVE_INPUTS,
+                                    pendingMappingSink = { mappings.add(it) },
+                                    shouldContinue = { generation.shouldContinue() }
+                                )
+                            )
+                            CapturedNativeSnapshot(
+                                loop.nowNs,
+                                identityFactory.scope,
+                                listOf(
+                                    CapturedNativeWindow(
+                                        1f,
+                                        listOf(
+                                            CapturedNativeView(owner, -1, bounds, 1.0, data, false, null, null)
+                                        ),
+                                        pendingMappings = mappings
+                                    )
+                                ),
+                                CapturedViewportSize(1080, 2048),
+                                identityFactory = identityFactory
+                            )
+                        },
+                        helper,
+                        loop,
+                        retry
+                    ),
+                    processor = ChainedCapturedSnapshotProcessor(
+                        ExecutorCapturedSnapshotProcessor(
+                            Executor { command -> loop.schedule(0) { command.run() } },
+                            mockLogger,
+                            recaptureTrigger = retry
+                        ),
+                        PixelFallbackSnapshotProcessor(
+                            resolver,
+                            null,
+                            mockLogger,
+                            loop,
+                            retry,
+                            InFlightDetections(loop, loop),
+                            DetectionAdmission(loop, retry)
+                        )
+                    ),
+                    consumer = CompletedSnapshotConsumer {
+                        if (it.generation.tryAccept()) latestCompatibility = it.snapshot
+                    },
+                    timeProvider = loop,
+                    captureScheduler = loop,
+                    expiryScheduler = loop,
+                    mainThreadExecutor = CaptureMainThreadExecutor { it(); CancellableCaptureWork.NONE }
+                )
+                compatibilityCapture.start()
+            }
             listener = listenerFactory()
         }
 
-        fun start() { listener.onDraw() }
+        fun start() {
+            if (compositionCompatibility) compatibilityCapture.requestCapture() else listener.onDraw()
+        }
+
+        fun assertCompatibilityResolvedAndIdle(failedCount: Int = 0) {
+            println(
+                "compat inputs=$count captures=$captures registered=${registered.size} snapshot=${latestCompatibility != null} events=${loop.executed}"
+            )
+            val snapshot = checkNotNull(latestCompatibility)
+            assertThat(snapshot.wireframes).hasSize(count)
+            assertThat(snapshot.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(count - failedCount)
+                .allMatch {
+                    val resource = it.resource
+                    resource is PixelResource.Resolved && resource.resourceId in registered.values
+                }
+            assertIdle()
+        }
 
         fun enqueueCustomResources(count: Int) { checkNotNull(storedResources).enqueueCustomOn(queue, count) }
 
@@ -769,8 +974,14 @@ internal class LegacyProgressTest {
 
         fun resumeFresh() {
             contentOffset += count
-            listener = listenerFactory()
-            listener.onDraw()
+            if (compositionCompatibility) {
+                imageResolver.resumeImageWork()
+                compatibilityCapture.start()
+                compatibilityCapture.requestCapture()
+            } else {
+                listener = listenerFactory()
+                listener.onDraw()
+            }
         }
 
         fun assertOnlyFreshEncodings() {
@@ -791,7 +1002,15 @@ internal class LegacyProgressTest {
             assertIdle()
         }
 
-        fun stop() { listener.cancelPendingCapture() }
+        fun stop() {
+            if (compositionCompatibility) {
+                imageHelper.stopImageSnapshots()
+                imageResolver.stopImageWork()
+                compatibilityCapture.stop()
+            } else {
+                listener.cancelPendingCapture()
+            }
+        }
 
         fun assertResolvedAndIdle(failedCount: Int = 0) {
             val images = checkNotNull(latest).nodes.flatMap { it.wireframes }

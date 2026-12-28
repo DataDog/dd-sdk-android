@@ -9,6 +9,7 @@ package com.datadog.android.sessionreplay.internal.composition
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
+import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import java.util.concurrent.ExecutorService
@@ -29,7 +30,8 @@ internal class CompositionCapturePipeline(
     private val textDetector: TextDetector? = null,
     private val textDetectionExecutor: ExecutorService? = null,
     private val sourceImageResources: DefaultCompositionSourceImageResources? = null,
-    private val textResources: DefaultCompositionTextResources? = null
+    private val textResources: DefaultCompositionTextResources? = null,
+    private val compatibilityImages: DefaultImageWireframeHelper? = null
 ) : Recorder {
     override fun process(identifier: String, data: ByteArray, mimeType: String?) {
         resourceDataQueueHandler?.addResourceItemFromEmbeddedContent(identifier, data, mimeType)
@@ -47,6 +49,7 @@ internal class CompositionCapturePipeline(
     }
 
     override fun stopProcessingRecords() {
+        compatibilityImages?.stopImageSnapshots()
         resourceResolver?.stopImageWork(cancelQueued = true)
         sourceImageResources?.stop()
         textResources?.stop()
@@ -79,6 +82,7 @@ internal class CompositionCapturePipeline(
     override fun onViewTransition() = Unit
 
     override fun stopRecorders() {
+        compatibilityImages?.stopImageSnapshots()
         resourceResolver?.stopImageWork()
         lifecycle.stop()
         orchestrator.stop()

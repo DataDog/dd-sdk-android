@@ -45,7 +45,6 @@ import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import com.datadog.android.sessionreplay.internal.recorder.mapper.ViewWireframeMapper
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageTypeResolver
-import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreManager
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
@@ -137,6 +136,13 @@ internal class DefaultCompositionPipelineFactory(
         } ?: (null to null)
         val captureTimeProvider = CaptureTimeProvider { sdkCore.timeProvider.getDeviceElapsedTimeNanos() }
         val recaptureTrigger = RecaptureTrigger { orchestrator.requestRecapture() }
+        val compatibilityImages = DefaultImageWireframeHelper(
+            sdkCore.internalLogger,
+            resourceResolverBundle.resourceResolver,
+            DefaultViewIdentifierResolver,
+            ViewUtilsInternal(),
+            ImageTypeResolver()
+        )
         val pixelProcessor = PixelFallbackSnapshotProcessor(
             resourceResolver = resourceResolverBundle.resourceResolver,
             textDetector = boundTextDetector,
@@ -148,14 +154,19 @@ internal class DefaultCompositionPipelineFactory(
         )
         orchestrator = SnapshotCaptureOrchestrator(
             producer = snapshotProducerFactory?.invoke(windowSource, rumContextProvider)
-                ?: defaultSnapshotProducer(
-                    windowSource,
-                    rumContextProvider,
-                    heatmapResolver,
-                    embeddedContentSlotRegistry,
-                    resourceResolverBundle.resourceResolver,
-                    pixelProcessor.sourceImageResources,
-                    pixelProcessor.textResources
+                ?: ImageProgressSnapshotProducer(
+                    defaultSnapshotProducer(
+                        windowSource,
+                        rumContextProvider,
+                        heatmapResolver,
+                        embeddedContentSlotRegistry,
+                        compatibilityImages,
+                        pixelProcessor.sourceImageResources,
+                        pixelProcessor.textResources
+                    ),
+                    compatibilityImages,
+                    captureTimeProvider,
+                    recaptureTrigger
                 ),
             processor = ChainedCapturedSnapshotProcessor(
                 ExecutorCapturedSnapshotProcessor(
@@ -205,7 +216,8 @@ internal class DefaultCompositionPipelineFactory(
             textDetector = boundTextDetector,
             textDetectionExecutor = textDetectionExecutor,
             sourceImageResources = pixelProcessor.sourceImageResources,
-            textResources = pixelProcessor.textResources
+            textResources = pixelProcessor.textResources,
+            compatibilityImages = compatibilityImages
         )
     }
 
@@ -272,7 +284,7 @@ internal class DefaultCompositionPipelineFactory(
         rumContextProvider: RumContextProvider,
         heatmapResolver: HeatmapIdentifierResolver?,
         embeddedContentSlotRegistry: EmbeddedContentSlotRegistry,
-        resourceResolver: ResourceResolver,
+        compatibilityImages: DefaultImageWireframeHelper,
         sourceImageResources: DefaultCompositionSourceImageResources,
         textResources: DefaultCompositionTextResources
     ): CapturedSnapshotProducer {
@@ -291,7 +303,7 @@ internal class DefaultCompositionPipelineFactory(
                     customDrawableMappers,
                     canMaskText = textDetector != null,
                     canDetectSize = canDetectSize,
-                    compatibilityMappers = compatibilityMappers(resourceResolver)
+                    compatibilityMappers = compatibilityMappers(compatibilityImages)
                 ),
                 internalLogger = sdkCore.internalLogger,
                 compositionHostDecomposer = compositionHostDecomposer,
@@ -315,18 +327,11 @@ internal class DefaultCompositionPipelineFactory(
         )
     }
 
-    private fun compatibilityMappers(resourceResolver: ResourceResolver): List<CapturedMapperTypeWrapper<*>> {
+    private fun compatibilityMappers(helpers: DefaultImageWireframeHelper): List<CapturedMapperTypeWrapper<*>> {
         // The Compose extension supplies both its legacy mappers and its granular decomposer.
         // Only those built-in legacy adapters are replaced; application-provided host mappers keep precedence.
         val custom = customMappers.filterNot { it.mapper.javaClass.name in LEGACY_COMPOSE_MAPPERS }
         val allMappers = custom + builtInMappers
-        val helpers = DefaultImageWireframeHelper(
-            sdkCore.internalLogger,
-            resourceResolver,
-            DefaultViewIdentifierResolver,
-            ViewUtilsInternal(),
-            ImageTypeResolver()
-        )
         val fallback = ViewWireframeMapper(
             DefaultViewIdentifierResolver,
             DefaultColorStringFormatter,

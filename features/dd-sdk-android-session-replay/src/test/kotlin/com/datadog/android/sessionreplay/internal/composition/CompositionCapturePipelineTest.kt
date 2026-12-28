@@ -12,6 +12,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
+import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -87,6 +88,35 @@ internal class CompositionCapturePipelineTest {
             mockConstructionExecutor,
             mockInternalLogger
         )
+    }
+
+    @Test
+    fun `M stop compatibility image passes W stopRecorders + resumeRecorders + stopProcessingRecords`(
+        @Mock mockImages: DefaultImageWireframeHelper
+    ) {
+        // Given
+        val tested = CompositionCapturePipeline(
+            mockOrchestrator,
+            mockLifecycle,
+            mockCompletionQueue,
+            mockConstructionExecutor,
+            mockInternalLogger,
+            compatibilityImages = mockImages
+        )
+
+        // When
+        tested.stopRecorders()
+        tested.resumeRecorders()
+        tested.stopProcessingRecords()
+
+        // Then
+        inOrder(mockImages, mockOrchestrator) {
+            verify(mockImages).stopImageSnapshots()
+            verify(mockOrchestrator).stop()
+            verify(mockOrchestrator).start()
+            verify(mockImages).stopImageSnapshots()
+            verify(mockOrchestrator).shutdown()
+        }
     }
 
     @Test
