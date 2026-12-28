@@ -52,10 +52,12 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.concurrent.CountDownLatch
@@ -86,9 +88,6 @@ internal class FlagsFeatureTest {
     lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
 
     @Mock
-    lateinit var mockProcessLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor
-
-    @Mock
     lateinit var mockResponseSigningFactory: ResponseSigningFactory
 
     @Mock
@@ -101,7 +100,6 @@ internal class FlagsFeatureTest {
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         whenever(mockSdkCore.timeProvider) doReturn mock()
         whenever(mockSdkCore.createSingleThreadExecutorService(any())) doReturn mockExecutorService
-        whenever(mockProcessLifecycleMonitorProvider.invoke(any())) doReturn mockProcessLifecycleMonitor
         whenever(mockResponseSigningFactory.context()) doReturn mockResponseSigningContext
 
         // Setup mockContext with default release build (flags = 0)
@@ -111,7 +109,7 @@ internal class FlagsFeatureTest {
         testedFeature = FlagsFeature(
             sdkCore = mockSdkCore,
             flagsConfiguration = FlagsConfiguration.Builder().build(),
-            processLifecycleMonitorProvider = mockProcessLifecycleMonitorProvider
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
     }
 
@@ -379,7 +377,6 @@ internal class FlagsFeatureTest {
         callbacks.firstValue.onStarted()
 
         // Then
-        verify(mockProcessLifecycleMonitorProvider).invoke(mockApplication)
         verify(mockClient).checkServedFlags()
     }
 
@@ -394,7 +391,7 @@ internal class FlagsFeatureTest {
         testedFeature.onInitialize(mockApplication)
 
         // Then
-        verifyNoInteractions(mockProcessLifecycleMonitorProvider, mockProcessLifecycleMonitor)
+        verifyNoInteractions(mockProcessLifecycleMonitor)
         verify(mockApplication, never()).registerActivityLifecycleCallbacks(any())
     }
 
@@ -407,7 +404,7 @@ internal class FlagsFeatureTest {
         testedFeature.onInitialize(mockContext)
 
         // Then
-        verifyNoInteractions(mockProcessLifecycleMonitorProvider, mockProcessLifecycleMonitor)
+        verifyNoInteractions(mockProcessLifecycleMonitor)
     }
 
     @Test
@@ -444,13 +441,18 @@ internal class FlagsFeatureTest {
         // When
         testedFeature.onStop()
         testedFeature.onInitialize(mockApplication)
+        testedFeature.onStop()
 
         // Then
         val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
-        verify(mockProcessLifecycleMonitor, times(2)).addCallback(callbacks.capture())
+        inOrder(mockProcessLifecycleMonitor) {
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.secondValue)
+        }
         assertThat(callbacks.secondValue).isNotSameAs(callbacks.firstValue)
-        verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
-        verify(mockProcessLifecycleMonitor, never()).removeCallback(callbacks.secondValue)
+        verifyNoMoreInteractions(mockProcessLifecycleMonitor)
     }
 
     @Test
@@ -893,7 +895,7 @@ internal class FlagsFeatureTest {
             .experimentalResponseSigning(ResponseSigningMode.OBSERVE)
             .build()
             .copy(responseSigningFactory = mockResponseSigningFactory),
-        processLifecycleMonitorProvider = mockProcessLifecycleMonitorProvider
+        providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
     )
 
     companion object {

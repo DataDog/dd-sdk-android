@@ -53,9 +53,7 @@ internal class ProfilingFeature(
     private val sdkCore: FeatureSdkCore,
     private val configuration: ProfilingConfiguration,
     private val profiler: Profiler,
-    private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.getOrRegister(it)
-    }
+    private val providedProcessLifecycleMonitor: ProcessLifecycleMonitor? = null
 ) : StorageBackedFeature,
     FeatureEventReceiver,
     FeatureContextUpdateReceiver,
@@ -185,9 +183,9 @@ internal class ProfilingFeature(
 
         if (appContext is Application) {
             val callback = ProfilingLifecycleCallback(scheduler)
-            processLifecycleMonitor = processLifecycleMonitorProvider(appContext).also {
-                it.addCallback(callback)
-            }
+            val monitor = providedProcessLifecycleMonitor ?: ProcessLifecycleMonitor.getOrRegister(appContext)
+            monitor.addCallback(callback)
+            processLifecycleMonitor = monitor
             processLifecycleCallback = callback
         }
 

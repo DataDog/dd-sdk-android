@@ -493,7 +493,7 @@ internal class RumFeaturePreLaunchStartupTest {
                 reportsAppDisplayInitializedManually = reportsAppDisplayInitializedManually
             ),
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
     }
 
@@ -514,7 +514,7 @@ internal class RumFeaturePreLaunchStartupTest {
                 viewTrackingStrategy = null
             ),
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
     }
 

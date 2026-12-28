@@ -53,9 +53,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration,
-    private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.getOrRegister(it)
-    }
+    private val providedProcessLifecycleMonitor: ProcessLifecycleMonitor? = null
 ) : StorageBackedFeature, TrackingConsentProviderCallback {
 
     @Volatile
@@ -190,7 +188,7 @@ internal class FlagsFeature(
         // Signing off keeps its earlier lifecycle and registers no foreground monitor.
         val signingApplication = if (signingContext != null) appContext as? Application else null
         signingApplication?.let { application ->
-            val monitor = processLifecycleMonitorProvider(application)
+            val monitor = providedProcessLifecycleMonitor ?: ProcessLifecycleMonitor.getOrRegister(application)
             val callback = ForegroundCallback { checkServedFlags() }
             monitor.addCallback(callback)
             processLifecycle = monitor to callback

@@ -187,7 +187,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         GlobalRumMonitor.registerIfAbsent(mockRumMonitor, mockSdkCore)
     }
@@ -242,7 +242,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             configurationWithSlowFramesDisabled,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -266,7 +266,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -292,7 +292,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -317,7 +317,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -343,7 +343,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -364,7 +364,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -386,7 +386,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -447,7 +447,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -468,7 +468,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -496,7 +496,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -519,7 +519,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -544,7 +544,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -568,7 +568,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -601,7 +601,7 @@ internal class RumFeatureTest {
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
             mockBuildSdkVersionProvider,
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -633,7 +633,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration.copy(viewTrackingStrategy = null),
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -653,7 +653,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -673,7 +673,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -692,7 +692,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -733,7 +733,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -771,7 +771,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -797,7 +797,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         val mockFrameStatesAggregator = mock<FrameStatesAggregator>()
         testedFeature.frameStatesAggregator = mockFrameStatesAggregator
@@ -925,7 +925,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -975,7 +975,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         val stubNonApplicationContext = mock<Context>()
         whenever(stubNonApplicationContext.contentResolver) doReturn mock<ContentResolver>()
@@ -1006,7 +1006,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1069,15 +1069,23 @@ internal class RumFeatureTest {
     }
 
     @Test
-    fun `M remove the process lifecycle callback W onStop()`() {
+    fun `M reuse the lifecycle monitor W onStop() + onInitialize()`() {
         // Given
         testedFeature.onInitialize(appContext.mockInstance)
 
         // When
         testedFeature.onStop()
+        testedFeature.onInitialize(appContext.mockInstance)
+        testedFeature.onStop()
 
         // Then
-        verify(mockProcessLifecycleMonitor).removeCallback(testedFeature.processLifecycleCallback)
+        inOrder(mockProcessLifecycleMonitor) {
+            verify(mockProcessLifecycleMonitor).addCallback(testedFeature.processLifecycleCallback)
+            verify(mockProcessLifecycleMonitor).removeCallback(testedFeature.processLifecycleCallback)
+            verify(mockProcessLifecycleMonitor).addCallback(testedFeature.processLifecycleCallback)
+            verify(mockProcessLifecycleMonitor).removeCallback(testedFeature.processLifecycleCallback)
+        }
+        verifyNoMoreInteractions(mockProcessLifecycleMonitor)
         assertThat(testedFeature.processLifecycleMonitor).isNull()
     }
 
@@ -1094,7 +1102,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1167,7 +1175,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1198,7 +1206,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1220,7 +1228,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1242,7 +1250,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1358,7 +1366,7 @@ internal class RumFeatureTest {
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
             handler = mockHandler,
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.enableDebugging(mockRumMonitor)
@@ -1390,7 +1398,7 @@ internal class RumFeatureTest {
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
             handler = mockHandler,
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.enableDebugging(mockRumMonitor)
@@ -1955,7 +1963,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             configWithoutAccessibility,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1976,7 +1984,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             configWithAccessibility,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         // When
@@ -1997,7 +2005,7 @@ internal class RumFeatureTest {
             fakeApplicationId.toString(),
             configWithoutAccessibility,
             lateCrashReporterFactory = { mockLateCrashReporter },
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
 
         testedFeature.onInitialize(appContext.mockInstance)
@@ -2089,7 +2097,7 @@ internal class RumFeatureTest {
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
             handler = mockHandler,
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.rumAppStartupDetector = mockDetector
@@ -2118,7 +2126,7 @@ internal class RumFeatureTest {
             fakeConfiguration,
             lateCrashReporterFactory = { mockLateCrashReporter },
             handler = mockHandler,
-            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+            providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
         )
         testedFeature.onInitialize(appContext.mockInstance)
         testedFeature.rumAppStartupDetector = mockDetector

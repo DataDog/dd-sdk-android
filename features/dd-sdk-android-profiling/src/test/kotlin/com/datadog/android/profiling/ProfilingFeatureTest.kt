@@ -100,6 +100,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.File
@@ -916,19 +917,27 @@ internal class ProfilingFeatureTest {
     }
 
     @Test
-    fun `M remove the profiling lifecycle callback W onStop() { application context }`() {
+    fun `M reuse the lifecycle monitor W onStop() + onInitialize()`() {
         // Given
         testedFeature = createFeatureWithProcessLifecycleMonitor()
-        testedFeature.onInitialize(mockApplicationContext())
+        val mockApplication = mockApplicationContext()
+        testedFeature.onInitialize(mockApplication)
 
         // When
         testedFeature.onStop()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.onStop()
 
         // Then
-        argumentCaptor<ProcessLifecycleMonitor.Callback> {
-            verify(mockProcessLifecycleMonitor).addCallback(capture())
-            verify(mockProcessLifecycleMonitor).removeCallback(firstValue)
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        inOrder(mockProcessLifecycleMonitor) {
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.secondValue)
         }
+        assertThat(callbacks.secondValue).isNotSameAs(callbacks.firstValue)
+        verifyNoMoreInteractions(mockProcessLifecycleMonitor)
     }
 
     @Test
@@ -2612,7 +2621,7 @@ internal class ProfilingFeatureTest {
         mockSdkCore,
         fakeConfiguration,
         mockProfiler,
-        processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
+        providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
     )
 
     private fun mockApplicationContext(): Application = mock {

@@ -165,9 +165,7 @@ internal class RumFeature(
     },
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
     private val handler: Handler = Handler(Looper.getMainLooper()),
-    private val processLifecycleMonitorProvider: (Application) -> ProcessLifecycleMonitor = {
-        ProcessLifecycleMonitor.getOrRegister(it)
-    }
+    private val providedProcessLifecycleMonitor: ProcessLifecycleMonitor? = null
 ) : StorageBackedFeature, FeatureEventReceiver, HeatmapIdentifierRegistryProvider {
 
     internal var dataWriter: DataWriter<Any> = NoOpDataWriter()
@@ -380,9 +378,9 @@ internal class RumFeature(
     }
 
     private fun Application.addProcessLifecycleCallback() {
-        processLifecycleMonitor = processLifecycleMonitorProvider(this).also {
-            it.addCallback(processLifecycleCallback)
-        }
+        val monitor = providedProcessLifecycleMonitor ?: ProcessLifecycleMonitor.getOrRegister(this)
+        monitor.addCallback(processLifecycleCallback)
+        processLifecycleMonitor = monitor
     }
 
     private fun Application.initializeFrameStatesAggregator(listeners: List<FrameStateListener>) {
