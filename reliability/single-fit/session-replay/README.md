@@ -15,5 +15,5 @@ No SDK recording, credentials, network or backend is involved.
 
     CI=true ./gradlew :reliability:single-fit:session-replay:connectedReleaseAndroidTest
 
-CI builds the release application and instrumentation APKs, then runs them
-on API 23, 28 and 37 using the existing core-it emulator job.
+Run this fixture manually on a connected device or emulator when changing the matcher or
+its consumer rules. The fixture is not scheduled by CI.
