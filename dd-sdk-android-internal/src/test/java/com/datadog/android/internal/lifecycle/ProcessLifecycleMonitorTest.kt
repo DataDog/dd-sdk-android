@@ -53,9 +53,6 @@ internal class ProcessLifecycleMonitorTest {
     @Mock
     lateinit var mockApplication: Application
 
-    @Mock
-    lateinit var mockOtherApplication: Application
-
     private val postedRunnables = mutableListOf<Runnable>()
     private val registeredCallbacks = mutableListOf<Application.ActivityLifecycleCallbacks>()
 
@@ -733,7 +730,7 @@ internal class ProcessLifecycleMonitorTest {
     }
 
     @Test
-    fun `M return the installed monitor W getOrRegister() twice {same application}`() {
+    fun `M return the installed monitor W getOrRegister() twice`() {
         // Given
         val monitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
 
@@ -744,21 +741,6 @@ internal class ProcessLifecycleMonitorTest {
         assertThat(result).isSameAs(monitor)
         verify(mockApplication).registerActivityLifecycleCallbacks(monitor)
         verifyNoMoreInteractions(mockApplication)
-    }
-
-    @Test
-    fun `M register a new monitor W getOrRegister() {different application}`() {
-        // Given
-        val previousMonitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
-
-        // When
-        val monitor = ProcessLifecycleMonitor.getOrRegister(mockOtherApplication)
-
-        // Then
-        assertThat(monitor).isNotSameAs(previousMonitor)
-        verify(mockApplication).registerActivityLifecycleCallbacks(previousMonitor)
-        verify(mockOtherApplication).registerActivityLifecycleCallbacks(monitor)
-        verifyNoMoreInteractions(mockApplication, mockOtherApplication)
     }
 
     // endregion
