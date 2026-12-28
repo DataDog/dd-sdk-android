@@ -418,7 +418,6 @@ internal class PixelFallbackSnapshotProcessor(
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
 
-
                 isUnverifiable -> failClosed(isSettled = true)
 
                 failed != null && failed.scope === generation.imageRetryScope && failed.signature == signature ->
@@ -582,7 +581,6 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-
         private fun failDetection(isSettled: Boolean = false) {
             failClosed(isSettled)
             started?.end(resourceId = null)
@@ -692,9 +690,9 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         fun finish(batch: ImageBatch) {
-            val signature = batch.signature()
-            val changed = lastContent != null && signature != null && lastContent != signature
-            if (signature != null) lastContent = signature
+            val signature = batch.signature() ?: return
+            val changed = lastContent != null && lastContent != signature
+            lastContent = signature
             if ((changed || batch.target != null) && batch.skipped) {
                 nextWireId = null
                 complete = false

@@ -548,6 +548,20 @@ internal class ReplayProgressTest {
         tested.assertResourceWrites(65)
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = [1, 65])
+    fun `M resolve after a missed deadline W requestCapture { first pixel stage starts after expiry }`(count: Int) {
+        // Given
+        val tested = Scenario(count, skipsTextDetection = true, firstConstructionDelayNs = 91 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
+    }
+
     private inner class Scenario(
         private var count: Int,
         bitmapWidth: Int = 2,
@@ -557,6 +571,7 @@ internal class ReplayProgressTest {
         resourcePersistenceDelayNs: Long = 0,
         failedResourceWrites: Int = 0,
         encodedResourceBytes: Int = ResourceWriteFixture.ENCODED_BYTES,
+        firstConstructionDelayNs: Long = 0,
         private val encodedByteBudget: Long? = null,
         encodedResourceLimit: Long = 10L * 1024 * 1024,
         detectorSlots: Int = DETECTOR_SLOTS,
@@ -609,6 +624,7 @@ internal class ReplayProgressTest {
         private val identities = owners.map { identityFactory.imageWireframe(it) }
         private val bounds = CapturedBounds(0, 0, bitmapWidth.toLong(), bitmapHeight.toLong())
         private val bitmaps: List<Bitmap>
+        private var constructionDelayNs = firstConstructionDelayNs
         private var captures = 0
         private var activeDetections = 0
         private var successfulDetections = 0
@@ -725,6 +741,12 @@ internal class ReplayProgressTest {
                         style = CapturedShapeStyle(opacity = 0.5),
                         resource = PixelResource.Unresolved
                     )
+                }
+                if (constructionDelayNs > 0) {
+                    loop.elapse(constructionDelayNs - 2 * MS)
+                    check(request.generation.isActive())
+                    loop.elapse(2 * MS)
+                    constructionDelayNs = 0
                 }
                 callback.onProcessed(
                     SnapshotProcessingResult.Completed(
