@@ -1638,7 +1638,11 @@ internal class DatadogLateCrashReporterTest {
 
         whenever(mockRumEventDeserializer.deserialize(fakeViewEventJson)) doReturn fakeViewEvent
 
-        val fakeException = forge.anElementFrom(IOException(), IllegalArgumentException())
+        val fakeException = forge.anElementFrom(
+            IOException(),
+            IllegalArgumentException(),
+            SecurityException()
+        )
         val mockAnrExitInfo = mock<ApplicationExitInfo>().apply {
             whenever(traceInputStream) doThrow fakeException
             whenever(timestamp) doReturn fakeTimestamp
