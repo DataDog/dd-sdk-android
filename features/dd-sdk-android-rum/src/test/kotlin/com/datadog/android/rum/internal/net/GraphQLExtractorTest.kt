@@ -26,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
+import org.mockito.kotlin.verifyNoInteractions
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -153,6 +154,26 @@ internal class GraphQLExtractorTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return null without parsing W extractGraphQLErrors() {truncated body, no errors key}`(
+        forge: Forge,
+        @StringForgery(regex = "[a-z]{8,16}") fakeName: String
+    ) {
+        // Given
+        val body = """{"data":{"user":{"name":"$fakeName"""
+
+        // When
+        val result = testedExtractor.extractGraphQLErrors(
+            forge.anElementFrom(JSON_CONTENT_TYPES),
+            body,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test

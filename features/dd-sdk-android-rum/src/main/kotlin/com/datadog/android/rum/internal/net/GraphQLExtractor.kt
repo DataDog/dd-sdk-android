@@ -46,12 +46,15 @@ class GraphQLExtractor {
      * @param internalLogger the logger for reporting parsing failures
      * @return a JSON array string of normalized errors, or null if none found
      */
+    @Suppress("ReturnCount")
     fun extractGraphQLErrors(
         contentType: String?,
         body: String?,
         internalLogger: InternalLogger
     ): String? {
         if (body == null || contentType == null || JSON_CONTENT_TYPES.none { contentType.startsWith(it) }) return null
+        // Most responses have no errors: skip building the full JSON tree for them.
+        if (!body.contains("\"$ERRORS_KEY\"")) return null
 
         return try {
             val json = JSONObject(body)
