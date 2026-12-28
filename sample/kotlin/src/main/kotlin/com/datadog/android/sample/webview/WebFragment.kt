@@ -36,7 +36,8 @@ internal class WebFragment : Fragment() {
     private var loadedPage: WebPage? = null
 
     private val webViewTrackingHosts = listOf(
-        "datadoghq.dev"
+        "datadoghq.dev",
+        "127.0.0.1"
     )
 
     // region Fragment Lifecycle

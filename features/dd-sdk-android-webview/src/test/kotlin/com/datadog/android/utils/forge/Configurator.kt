@@ -22,5 +22,8 @@ internal class Configurator : BaseConfigurator() {
         // RUM
         forge.useCommonRumFactories()
         forge.addFactory(RumContextForgeryFactory())
+
+        // WebView
+        forge.addFactory(WebViewProfileEventForgeryFactory())
     }
 }
