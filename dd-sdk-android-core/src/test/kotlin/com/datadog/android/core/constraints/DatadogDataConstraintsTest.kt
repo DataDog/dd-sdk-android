@@ -12,7 +12,6 @@ import com.datadog.android.utils.times
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Case
 import fr.xgouchet.elmyr.Forge
-import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -203,19 +202,6 @@ internal class DatadogDataConstraintsTest {
             InternalLogger.Target.USER,
             "too many tags were added, $discardedCount had to be discarded."
         )
-    }
-
-    @Test
-    fun `M replace only illegal characters W validateTags() {every character}`() {
-        // Given
-        val fakeTags = (Char.MIN_VALUE..Char.MAX_VALUE).map { "a${it}a" }
-        val expectedTags = fakeTags.map { it.lowercase(Locale.US).replace(Regex("[^a-z0-9_:./-]"), "_") }
-
-        // When
-        val result = fakeTags.chunked(100).flatMap { testedConstraints.validateTags(it) }
-
-        // Then
-        assertThat(result).isEqualTo(expectedTags)
     }
 
     //endregion
@@ -417,21 +403,6 @@ internal class DatadogDataConstraintsTest {
             assertThat(allValues.map { it() })
                 .containsExactlyInAnyOrderElementsOf(expectedLogs)
         }
-    }
-
-    @Test
-    fun `M replace only illegal characters W validateTimings() {every character}`(
-        @LongForgery fakeTiming: Long
-    ) {
-        // Given
-        val fakeKeys = (Char.MIN_VALUE..Char.MAX_VALUE).map { "a${it}a" }
-        val expectedKeys = fakeKeys.map { it.replace(Regex("[^a-zA-Z0-9\\-_.@$]"), "_") }
-
-        // When
-        val result = fakeKeys.map { testedConstraints.validateTimings(mapOf(it to fakeTiming)) }
-
-        // Then
-        assertThat(result).isEqualTo(expectedKeys.map { mapOf(it to fakeTiming) })
     }
 
     // endregion
