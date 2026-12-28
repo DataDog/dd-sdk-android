@@ -50,6 +50,11 @@ internal class RecordedDataProcessor(
     }
 
     @WorkerThread
+    override fun processResources(item: ResourceRecordedDataQueueItem, onResult: (Boolean) -> Unit) {
+        resourceProcessor.processImage(item.identifier, item.resourceData, item.mimeType, onResult)
+    }
+
+    @WorkerThread
     override fun processScreenSnapshots(
         item: SnapshotRecordedDataQueueItem
     ) {

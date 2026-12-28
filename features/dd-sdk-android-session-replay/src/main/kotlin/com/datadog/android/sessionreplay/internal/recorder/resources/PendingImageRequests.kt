@@ -39,6 +39,7 @@ import java.lang.ref.WeakReference
  * the same work receives its result even when another one's callback throws an exception.
  * Content-based joins also reserve each callback-held source raster through delivery; equal pixels can belong to
  * distinct raster objects.
+ * Admission remains reserved while encoded data waits for registration, after the worker releases its copy.
  */
 internal class PendingImageRequests(
     private val internalLogger: InternalLogger,
@@ -76,6 +77,7 @@ internal class PendingImageRequests(
      * was refused; the [callback] of a capture that used the resource or was refused has already been called.
      */
     @AnyThread
+    @Suppress("CyclomaticComplexMethod") // Admission is atomic; published-resource callbacks run outside the lock.
     fun start(
         key: CaptureKey,
         reservedBytes: Long,
@@ -208,7 +210,21 @@ internal class PendingImageRequests(
         // Guarded by the enclosing lock.
         private val callbacks = mutableListOf(callback)
         private var isCompleted = false
+        private var isDelivered = false
+        private var onCompletion: (() -> Unit)? = null
         private var joinedBytes = 0L
+
+        internal fun whenComplete(callback: () -> Unit) {
+            val delivered = synchronized(lock) {
+                if (isDelivered) {
+                    true
+                } else {
+                    onCompletion = callback
+                    false
+                }
+            }
+            if (delivered) callback()
+        }
 
         /** Called when the worker is about to read the image of a drawable, after which no capture joins it. */
         internal fun begin() {
@@ -261,7 +277,12 @@ internal class PendingImageRequests(
                 waiting.forEach { callback -> deliver { result(callback) } }
             } finally {
                 waiting.clear()
-                synchronized(lock) { pendingBytes -= joinedBytes }
+                val completion = synchronized(lock) {
+                    pendingBytes -= joinedBytes
+                    isDelivered = true
+                    onCompletion.also { onCompletion = null }
+                }
+                completion?.invoke()
             }
         }
 

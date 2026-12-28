@@ -15,22 +15,51 @@ internal fun interface ResourceProcessor {
     fun process(identifier: String, data: ByteArray, mimeType: String?)
 }
 
+internal interface ImageResourceProcessor : ResourceProcessor {
+    fun processImage(identifier: String, data: ByteArray, mimeType: String?, onResult: (Boolean) -> Unit)
+}
+
+internal fun ResourceProcessor.processImage(
+    identifier: String,
+    data: ByteArray,
+    mimeType: String?,
+    onResult: (Boolean) -> Unit
+) {
+    if (this is ImageResourceProcessor) processImage(identifier, data, mimeType, onResult) else onResult(false)
+}
+
 internal class DefaultResourceProcessor(
     private val resourceDataStoreManager: ResourceDataStoreManager,
     private val resourcesWriter: ResourcesWriter
-) : ResourceProcessor {
+) : ImageResourceProcessor {
 
     override fun process(identifier: String, data: ByteArray, mimeType: String?) {
-        if (!resourceDataStoreManager.markResourceAsSentIfNew(identifier)) {
+        process(identifier, data, mimeType, image = false, onResult = {})
+    }
+
+    override fun processImage(identifier: String, data: ByteArray, mimeType: String?, onResult: (Boolean) -> Unit) {
+        process(identifier, data, mimeType, image = true, onResult)
+    }
+
+    private fun process(
+        identifier: String,
+        data: ByteArray,
+        mimeType: String?,
+        image: Boolean,
+        onResult: (Boolean) -> Unit
+    ) {
+        if (resourceDataStoreManager.isPreviouslySentResource(identifier)) {
+            onResult(true)
             return
         }
-
-        resourcesWriter.write(
-            EnrichedResource(
-                resource = data,
-                filename = identifier,
-                mimeType = mimeType
-            )
-        )
+        val resource = EnrichedResource(data, identifier, mimeType)
+        val complete: (Boolean) -> Unit = { success ->
+            try {
+                if (success) resourceDataStoreManager.markResourceAsSentIfNew(identifier)
+            } finally {
+                onResult(success)
+            }
+        }
+        if (image) resourcesWriter.writeImage(resource, complete) else resourcesWriter.write(resource, complete)
     }
 }

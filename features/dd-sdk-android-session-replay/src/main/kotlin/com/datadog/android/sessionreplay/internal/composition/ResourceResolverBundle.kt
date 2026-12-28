@@ -91,13 +91,14 @@ internal fun buildResourceResolver(
         webPImageCompression = WebPImageCompression(internalLogger),
         resourceItemCreationHandler = ResourceItemCreationHandler(
             recordedDataQueueHandler = recordedDataQueueHandler,
-            registerResource = { identifier, data ->
+            registerResource = { identifier, data, onResult ->
                 @Suppress("ThreadSafety") // Invoked by the serial image worker.
-                recordedDataQueueHandler.addResourceItemFromImageWorker(identifier, data)
+                recordedDataQueueHandler.addResourceItemFromImageWorker(identifier, data, onResult)
             },
             resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
         ),
-        resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
+        resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) },
+        registrationIsActive = { recordedDataQueueHandler.isResourceAdmissionOpen }
     )
 
     return ResourceResolverBundle(resourceResolver, recordedDataQueueHandler)

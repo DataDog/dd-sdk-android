@@ -1272,7 +1272,7 @@ internal class RecordedDataProcessorTest {
 
         // Then
         val captor = argumentCaptor<EnrichedResource>()
-        verify(mockResourcesWriter, times(1)).write(captor.capture())
+        verify(mockResourcesWriter, times(1)).write(captor.capture(), any())
         val capturedResource = captor.allValues[0]
 
         assertThat(capturedResource.resource).isEqualTo(fakeByteArray)
@@ -1291,8 +1291,7 @@ internal class RecordedDataProcessorTest {
         // Given
         val fakeByteArray = fakeString.toByteArray()
         val fakeResourceItem = createResourceItem(fakeByteArray, usedContext = initialRecordedQueuedItemContext)
-        whenever(mockResourceDataStoreManager.markResourceAsSentIfNew(fakeIdentifier))
-            .thenReturn(false)
+        whenever(mockResourceDataStoreManager.isPreviouslySentResource(fakeIdentifier)).thenReturn(true)
 
         // When
         testedProcessor.processResources(fakeResourceItem)

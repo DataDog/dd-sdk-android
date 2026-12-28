@@ -40,6 +40,8 @@ internal class RecordedDataQueueHandler(
     private val resourceAdmissionLock = Any()
     private var isStopped = false
 
+    internal val isResourceAdmissionOpen: Boolean get() = synchronized(resourceAdmissionLock) { !isStopped }
+
     @Synchronized
     override fun clearAndStopProcessingQueue() {
         synchronized(resourceAdmissionLock) {
@@ -100,6 +102,7 @@ internal class RecordedDataQueueHandler(
      * If neither of the previous conditions occurs, the loop breaks.
      */
     override fun tryToConsumeItems() {
+        if (!isResourceAdmissionOpen) return
         // no need to create a thread if the queue is empty
         if (recordedDataQueue.isEmpty()) {
             return
@@ -113,18 +116,22 @@ internal class RecordedDataQueueHandler(
     @WorkerThread
     internal fun addResourceItemFromImageWorker(
         identifier: String,
-        resourceData: ByteArray
+        resourceData: ByteArray,
+        onResult: (Boolean) -> Unit = {}
     ): ResourceRecordedDataQueueItem? =
-        registerResourceItem(identifier, resourceData, mimeType = null, processSynchronously = true)
+        registerResourceItem(identifier, resourceData, mimeType = null, processSynchronously = true, onResult)
 
     private fun registerResourceItem(
         identifier: String,
         resourceData: ByteArray,
         mimeType: String?,
-        processSynchronously: Boolean
+        processSynchronously: Boolean,
+        onResult: ((Boolean) -> Unit)? = null
     ): ResourceRecordedDataQueueItem? {
-        val rumContextData = rumContextDataHandler.createRumContextData()
-            ?: return null
+        val rumContextData = rumContextDataHandler.createRumContextData() ?: run {
+            onResult?.invoke(false)
+            return null
+        }
 
         val item = ResourceRecordedDataQueueItem(
             recordedQueuedItemContext = rumContextData,
@@ -145,8 +152,9 @@ internal class RecordedDataQueueHandler(
         if (isAdmitted && processSynchronously) {
             // An admitted image can finish during stop; never hold up main-thread custom submissions.
             @Suppress("ThreadSafety") // Enabled only by addResourceItemFromImageWorker().
-            processResourceEvent(item)
+            processor.processResources(item) { onResult?.invoke(it) }
         }
+        if (!isAdmitted) onResult?.invoke(false)
         return item.takeIf { isAdmitted }
     }
 

@@ -14,6 +14,11 @@ internal interface Processor {
 
     fun processResources(item: ResourceRecordedDataQueueItem)
 
+    fun processResources(item: ResourceRecordedDataQueueItem, onResult: (Boolean) -> Unit) {
+        processResources(item)
+        onResult(true)
+    }
+
     fun processScreenSnapshots(item: SnapshotRecordedDataQueueItem)
 
     fun processTouchEventsRecords(item: TouchEventRecordedDataQueueItem)

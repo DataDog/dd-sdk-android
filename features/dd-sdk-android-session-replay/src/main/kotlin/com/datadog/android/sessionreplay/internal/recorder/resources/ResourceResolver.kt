@@ -30,17 +30,14 @@ import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass") // Preserve capture ownership through asynchronous resource registration.
 internal class ResourceResolver(
     private val applicationContext: Context,
     private val bitmapCachesManager: BitmapCachesManager,
     private val pathUtils: PathUtils,
-    internal val threadPoolExecutor: ExecutorService = THREADPOOL_EXECUTOR,
+    internal val threadPoolExecutor: ExecutorService = ImageWorkExecutor.DEFAULT,
     private val drawableUtils: DrawableUtils,
     private val webPImageCompression: ImageCompression,
     private val logger: InternalLogger,
@@ -60,12 +57,14 @@ internal class ResourceResolver(
         ImageReservationEstimator(buildSdkVersionProvider, pendingImageRequests.maxPendingBytes),
     private val bitmapCopier: BitmapCopier =
         BitmapCopier(logger, drawableUtils, BitmapWrapper(logger), reservationEstimator, buildSdkVersionProvider),
-    private val resourceIdIsCurrent: (String) -> Boolean = { true }
+    private val resourceIdIsCurrent: (String) -> Boolean = { true },
+    private val registrationIsActive: () -> Boolean = { true }
 ) {
     private val imageWorkExecutor = threadPoolExecutor as? ImageWorkExecutor ?: ImageWorkExecutor(threadPoolExecutor)
     private val imageWorkOwner = imageWorkExecutor.owner()
 
     internal val imageWorkCompletionVersion: Long get() = imageWorkExecutor.completionVersion
+    internal val hasImageWorkCapacity: Boolean get() = imageWorkOwner.hasCapacity()
 
     internal fun whenImageWorkCompletes(observedVersion: Long, callback: () -> Unit) {
         imageWorkOwner.awaitCompletion(observedVersion, callback)
@@ -73,7 +72,7 @@ internal class ResourceResolver(
 
     internal fun resumeImageWork() { imageWorkOwner.open() }
 
-    internal fun stopImageWork() { imageWorkOwner.close() }
+    internal fun stopImageWork(cancelQueued: Boolean = false) { imageWorkOwner.close(cancelQueued) }
 
     internal fun registerCallbacks() {
         imageWorkOwner.open()
@@ -82,7 +81,7 @@ internal class ResourceResolver(
     }
 
     internal fun unregisterCallbacks() {
-        stopImageWork()
+        stopImageWork(cancelQueued = true)
         applicationContext.unregisterComponentCallbacks(alpha8ResourceCache)
         bitmapCachesManager.unregisterCallbacks(applicationContext)
     }
@@ -112,7 +111,7 @@ internal class ResourceResolver(
         resourceResolverCallback: ResourceResolverCallback,
         contentSignature: Long?
     ) {
-        if (bitmap.isRecycled) {
+        if (!registrationIsActive() || bitmap.isRecycled) {
             resourceResolverCallback.onFailure()
             return
         }
@@ -166,6 +165,28 @@ internal class ResourceResolver(
         }
     }
 
+    private fun registerBitmap(resolved: BitmapResource?, resourceKey: String, request: PendingImageRequests.Request) {
+        if (resolved == null) {
+            request.onFailure()
+        } else {
+            val resourceId = resolved.identifier
+            val onResult: (Boolean) -> Unit = { success ->
+                if (success) {
+                    bitmapCachesManager.putInResourceCache(resourceKey, resourceId)
+                    request.onSuccess(resourceId)
+                } else {
+                    request.onFailure()
+                }
+            }
+            val data = resolved.data
+            if (data == null) {
+                onResult(true)
+            } else {
+                resourceItemCreationHandler.queueItem(resourceId, data, onResult)
+            }
+        }
+    }
+
     @MainThread
     internal fun resolveResourceIdFromPath(
         path: Path,
@@ -210,6 +231,7 @@ internal class ResourceResolver(
 
             // Without a custom key, the drawn image is the key: drawing is cheap next to encoding, and a resource is
             // reused only for the same pixels, whatever the path geometry, color, stroke or size.
+            @Suppress("ThreadSafety") // executeImageTask runs this block on the resource executor.
             val key = customResourceIdCacheKey ?: generatePixelsKey(bitmap)
             if (customResourceIdCacheKey == null && key != null) {
                 val resourceId = getCurrentResourceFromCache(key)
@@ -227,8 +249,9 @@ internal class ResourceResolver(
                 customResourceIdCacheKey = key,
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
-                        resourceItemCreationHandler.queueItem(resourceId, resourceData)
-                        request.onSuccess(resourceId)
+                        resourceItemCreationHandler.queueItem(resourceId, resourceData) { success ->
+                            if (success) request.onSuccess(resourceId) else request.onFailure()
+                        }
                     }
 
                     override fun onFailed() {
@@ -322,8 +345,9 @@ internal class ResourceResolver(
                 customResourceIdCacheKey = customResourceIdCacheKey,
                 resolveResourceCallback = object : ResolveResourceCallback {
                     override fun onResolved(resourceId: String, resourceData: ByteArray) {
-                        resourceItemCreationHandler.queueItem(resourceId, resourceData)
-                        request.onSuccess(resourceId)
+                        resourceItemCreationHandler.queueItem(resourceId, resourceData) { success ->
+                            if (success) request.onSuccess(resourceId) else request.onFailure()
+                        }
                     }
 
                     override fun onFailed() {
@@ -377,26 +401,15 @@ internal class ResourceResolver(
     }
 
     @WorkerThread
-    private fun resolveBitmapHash(
-        compressedBitmapBytes: ByteArray,
-        resolveResourceCallback: ResolveResourceCallback
-    ) {
+    private fun resolveBitmapHash(compressedBitmapBytes: ByteArray): BitmapResource? {
         // failed to get image data
         if (compressedBitmapBytes.isEmpty()) {
             // we are already logging the failure in webpImageCompression
-            resolveResourceCallback.onFailed()
-            return
+            return null
         }
 
-        val resourceId = md5HashGenerator.generate(compressedBitmapBytes)
-
-        // failed to resolve bitmap identifier
-        if (resourceId == null) {
-            // logging md5 generation failures inside md5HashGenerator
-            resolveResourceCallback.onFailed()
-            return
-        }
-        resolveResourceCallback.onResolved(resourceId, compressedBitmapBytes)
+        // MD5HashGenerator logs any hashing failure.
+        return md5HashGenerator.generate(compressedBitmapBytes)?.let { BitmapResource(it, compressedBitmapBytes) }
     }
 
     @Suppress("ReturnCount")
@@ -504,88 +517,40 @@ internal class ResourceResolver(
     }
 
     @WorkerThread
-    private fun getResourceIdFromBitmap(bitmap: Bitmap, resourceResolverCallback: ResourceResolverCallback) {
+    private fun getResourceIdFromBitmap(bitmap: Bitmap): BitmapResource? =
         if (bitmap.config == Bitmap.Config.ALPHA_8) {
-            getResourceIdFromAlpha8Bitmap(bitmap, resourceResolverCallback)
+            getResourceIdFromAlpha8Bitmap(bitmap)
         } else {
-            getResourceIdFromRegularBitmap(bitmap, resourceResolverCallback)
+            resolveBitmapHash(webPImageCompression.compressBitmap(bitmap))
         }
-    }
 
     @WorkerThread
     @Suppress("ReturnCount")
-    private fun getResourceIdFromAlpha8Bitmap(
-        bitmap: Bitmap,
-        resourceResolverCallback: ResourceResolverCallback
-    ) {
+    private fun getResourceIdFromAlpha8Bitmap(bitmap: Bitmap): BitmapResource? {
         // Generate cache key once and reuse for both lookup and storage
         val cacheKey = alpha8ResourceCache.generateKey(bitmap)
 
         if (cacheKey != null) {
             val cachedResourceId = alpha8ResourceCache.get(cacheKey)
             if (cachedResourceId != null && isResourceIdCurrent(cachedResourceId)) {
-                resourceResolverCallback.onSuccess(cachedResourceId)
-                return
+                return BitmapResource(cachedResourceId, data = null)
             }
         }
 
         val convertedBitmap = alpha8BitmapConverter.convertAlpha8BitmapToArgb8888(bitmap)
         if (convertedBitmap == null) {
-            resourceResolverCallback.onFailure()
-            return
+            return null
         }
 
-        val compressedBitmapBytes = webPImageCompression.compressBitmap(convertedBitmap)
-        convertedBitmap.recycle()
-
-        if (compressedBitmapBytes.isEmpty()) {
-            resourceResolverCallback.onFailure()
-            return
+        val resolved = try {
+            resolveBitmapHash(webPImageCompression.compressBitmap(convertedBitmap))
+        } finally {
+            convertedBitmap.recycle()
         }
-
-        resolveBitmapHash(
-            compressedBitmapBytes = compressedBitmapBytes,
-            resolveResourceCallback = object : ResolveResourceCallback {
-                override fun onResolved(resourceId: String, resourceData: ByteArray) {
-                    if (cacheKey != null) {
-                        alpha8ResourceCache.put(cacheKey, resourceId)
-                    }
-                    resourceItemCreationHandler.queueItem(resourceId, resourceData)
-                    resourceResolverCallback.onSuccess(resourceId)
-                }
-
-                override fun onFailed() {
-                    resourceResolverCallback.onFailure()
-                }
-            }
-        )
-    }
-
-    @WorkerThread
-    private fun getResourceIdFromRegularBitmap(
-        bitmap: Bitmap,
-        resourceResolverCallback: ResourceResolverCallback
-    ) {
-        val compressedBitmapBytes = webPImageCompression.compressBitmap(bitmap)
-
-        if (compressedBitmapBytes.isEmpty()) {
-            resourceResolverCallback.onFailure()
-            return
+        if (cacheKey != null && resolved != null) {
+            alpha8ResourceCache.put(cacheKey, resolved.identifier)
         }
-
-        resolveBitmapHash(
-            compressedBitmapBytes = compressedBitmapBytes,
-            resolveResourceCallback = object : ResolveResourceCallback {
-                override fun onResolved(resourceId: String, resourceData: ByteArray) {
-                    resourceItemCreationHandler.queueItem(resourceId, resourceData)
-                    resourceResolverCallback.onSuccess(resourceId)
-                }
-
-                override fun onFailed() {
-                    resourceResolverCallback.onFailure()
-                }
-            }
-        )
+        return resolved
     }
 
     @WorkerThread
@@ -678,10 +643,11 @@ internal class ResourceResolver(
         action: () -> Unit
     ) {
         val admitted = reservation ?: reserveImageWork(request) ?: return
+        admitted.awaitCompletion { request.whenComplete(it) }
         try {
             admitted.execute(
                 action = task@{
-                    if (request.stopJoiningIfObsolete()) {
+                    if (!registrationIsActive() || request.stopJoiningIfObsolete()) {
                         try { onCancelled() } finally { request.onFailure() }
                         return@task
                     }
@@ -706,46 +672,6 @@ internal class ResourceResolver(
                 e
             )
         }
-    }
-
-    // A copier can be application code, whose exceptions are unknown, so one that throws fails the capture.
-    @Suppress("TooGenericExceptionCaught")
-    private fun copyDrawable(drawableCopier: DrawableCopier, drawable: Drawable, resources: Resources): Drawable? {
-        return try {
-            drawableCopier.copy(drawable, resources)
-        } catch (e: Exception) {
-            logger.log(
-                InternalLogger.Level.ERROR,
-                InternalLogger.Target.USER,
-                { DRAWABLE_COPY_FAILED },
-                e,
-                onlyOnce = true
-            )
-            null
-        }
-    }
-
-    private fun copyBitmap(bitmap: Bitmap, config: Bitmap.Config): Bitmap? {
-        return try {
-            bitmap.copy(config, false)
-        } catch (e: IllegalArgumentException) {
-            logCopyFailure(e)
-            null
-        } catch (e: IllegalStateException) {
-            // The application can recycle its bitmap from another thread.
-            logCopyFailure(e)
-            null
-        }
-    }
-
-    private fun logCopyFailure(error: RuntimeException) {
-        logger.log(
-            InternalLogger.Level.ERROR,
-            InternalLogger.Target.MAINTAINER,
-            { BITMAP_COPY_FAILED },
-            error,
-            onlyOnce = true
-        )
     }
 
     // Every pixel is hashed, with the size, since two sizes with the same pixel count can hold the same bytes.
@@ -781,35 +707,17 @@ internal class ResourceResolver(
     // Every bitmap the SDK owns for the capture is released before the request completes and returns its budget.
     @WorkerThread
     private fun processCapturedBitmap(
-        capturedBitmap: CapturedBitmap,
+        captured: CapturedBitmap,
         resourceKey: String,
-        request: ResourceResolverCallback
+        request: PendingImageRequests.Request
     ) {
-        var resolvedResourceId: String? = null
-        val preparedBitmap = capturedBitmap.prepare()
-        try {
-            preparedBitmap?.let { bitmap ->
-                getResourceIdFromBitmap(
-                    bitmap,
-                    object : ResourceResolverCallback {
-                        override fun onSuccess(resourceId: String) {
-                            resolvedResourceId = resourceId
-                        }
-
-                        override fun onFailure() {}
-                    }
-                )
-            }
+        val preparedBitmap = captured.prepare()
+        val resolved = try {
+            preparedBitmap?.let { getResourceIdFromBitmap(it) }
         } finally {
             preparedBitmap?.recycle()
         }
-        val resourceId = resolvedResourceId
-        if (resourceId == null) {
-            request.onFailure()
-        } else {
-            bitmapCachesManager.putInResourceCache(resourceKey, resourceId)
-            request.onSuccess(resourceId)
-        }
+        registerBitmap(resolved, resourceKey, request)
     }
 
     // Changing the pixels of a bitmap changes its generation, but changing its alpha flags or color space, which affect
@@ -923,15 +831,14 @@ internal class ResourceResolver(
         fun onFailure()
     }
 
+    private class BitmapResource(val identifier: String, val data: ByteArray?)
+
     // endregion
 
     internal companion object {
         // The walk for the bitmaps a detached drawable holds enters at most this many drawables, so that one that holds
         // itself, or shares drawables between its layers, which are entered again for each of them, ends the walk.
         internal const val MAX_WALKED_DRAWABLES = 256
-
-        private const val THREAD_POOL_MAX_KEEP_ALIVE_MS = 5000L
-        private const val CORE_DEFAULT_POOL_SIZE = 1
         private const val RESOURCE_RESOLVER_ALIAS = "resolveResourceId"
         private const val RESOURCE_TASK_REJECTED = "Unable to schedule $RESOURCE_RESOLVER_ALIAS task on the executor"
         private const val DRAWABLE_COPY_FAILED = "Unable to copy a drawable for Session Replay"
@@ -943,20 +850,7 @@ internal class ResourceResolver(
         // and only a custom key made to imitate a bitmap key could.
         private const val BITMAP_KEY_PREFIX = "bitmap-"
 
-        // Keeps the keys of drawn paths apart from drawable and bitmap keys in the shared resource cache.
+        // Keeps drawn-path keys apart from drawable and bitmap keys in the shared resource cache.
         private const val PATH_KEY_PREFIX = "path-"
-
-        // With an unbounded queue only the core thread ever runs, so captures are processed one at a time, which the
-        // reservations in PendingImageRequests rely on.
-        @Suppress("UnsafeThirdPartyFunctionCall") // all parameters are non-negative and queue is not null
-        private val THREADPOOL_EXECUTOR = ImageWorkExecutor(
-            ThreadPoolExecutor(
-                CORE_DEFAULT_POOL_SIZE,
-                CORE_DEFAULT_POOL_SIZE,
-                THREAD_POOL_MAX_KEEP_ALIVE_MS,
-                TimeUnit.MILLISECONDS,
-                LinkedBlockingDeque(ImageWorkExecutor.MAX_IMAGE_WORK)
-            )
-        )
     }
 }

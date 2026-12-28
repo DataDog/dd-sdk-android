@@ -194,13 +194,14 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
             webPImageCompression = WebPImageCompression(internalLogger),
             resourceItemCreationHandler = ResourceItemCreationHandler(
                 recordedDataQueueHandler = imageResourceQueue,
-                registerResource = { identifier, data ->
+                registerResource = { identifier, data, onResult ->
                     @Suppress("ThreadSafety") // Invoked by the serial image worker.
-                    imageResourceQueue.addResourceItemFromImageWorker(identifier, data)
+                    imageResourceQueue.addResourceItemFromImageWorker(identifier, data, onResult)
                 },
                 resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
             ),
-            resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) }
+            resourceIdIsCurrent = { resourceDataStoreManager.isPreviouslySentResource(it) },
+            registrationIsActive = { imageResourceQueue.isResourceAdmissionOpen }
         )
 
         this.adaptiveCaptureSchedulingEnabled = adaptiveCaptureSchedulingEnabled
@@ -318,6 +319,7 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
 
     override fun stopProcessingRecords() {
         recordedDataQueueHandler.clearAndStopProcessingQueue()
+        resourceResolver.stopImageWork(cancelQueued = true)
     }
 
     override fun registerCallbacks() {

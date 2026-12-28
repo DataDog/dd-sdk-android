@@ -196,6 +196,9 @@ internal class ResourceResolverTest {
 
     @BeforeEach
     fun setup(forge: Forge) {
+        whenever(mockResourceItemCreationHandler.queueItem(any(), any(), any())).thenAnswer {
+            it.getArgument<(Boolean) -> Unit>(2)(true)
+        }
         fakeImageCompressionByteArray = forge.aString().toByteArray()
         fakeBitmapWidth = forge.anInt(min = 1, max = 1000)
         fakeBitmapHeight = forge.anInt(min = 1, max = 1000)
@@ -2160,7 +2163,7 @@ internal class ResourceResolverTest {
 
         // Then
         verify(mockBitmap).copy(Bitmap.Config.ARGB_8888, false)
-        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockResourceItemCreationHandler).queueItem(eq(fakeResourceId), eq(fakeImageCompressionByteArray), any())
         verify(mockImageRequest).onSuccess(fakeResourceId)
         verifyNoInteractions(mockSerializerCallback)
     }
@@ -2184,7 +2187,7 @@ internal class ResourceResolverTest {
         )
 
         // Then
-        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockResourceItemCreationHandler).queueItem(eq(fakeResourceId), eq(fakeImageCompressionByteArray), any())
         verify(mockImageRequest).onSuccess(fakeResourceId)
         verifyNoInteractions(mockSerializerCallback)
     }
@@ -2208,7 +2211,7 @@ internal class ResourceResolverTest {
         )
 
         // Then
-        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockResourceItemCreationHandler).queueItem(eq(fakeResourceId), eq(fakeImageCompressionByteArray), any())
         verify(mockImageRequest).onSuccess(fakeResourceId)
     }
 
@@ -2229,7 +2232,7 @@ internal class ResourceResolverTest {
 
         // Then
         verify(mockAlpha8BitmapConverter).convertAlpha8BitmapToArgb8888(mockAlpha8Copy)
-        verify(mockResourceItemCreationHandler).queueItem(fakeResourceId, fakeImageCompressionByteArray)
+        verify(mockResourceItemCreationHandler).queueItem(eq(fakeResourceId), eq(fakeImageCompressionByteArray), any())
         verify(mockImageRequest).onSuccess(fakeResourceId)
     }
 

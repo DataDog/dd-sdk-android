@@ -19,7 +19,10 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
@@ -43,6 +46,9 @@ internal class ResourceProcessorTest {
 
     @BeforeEach
     fun `set up`() {
+        whenever(mockResourcesWriter.write(any(), any())) doAnswer {
+            it.getArgument<(Boolean) -> Unit>(1)(true)
+        }
         testedProcessor = DefaultResourceProcessor(
             resourceDataStoreManager = mockResourceDataStoreManager,
             resourcesWriter = mockResourcesWriter
@@ -52,14 +58,13 @@ internal class ResourceProcessorTest {
     @Test
     fun `M drop resource W process { resource was previously sent }`() {
         // Given
-        whenever(mockResourceDataStoreManager.markResourceAsSentIfNew(FAKE_RESOURCE_ID))
-            .thenReturn(false)
+        whenever(mockResourceDataStoreManager.isPreviouslySentResource(FAKE_RESOURCE_ID)).thenReturn(true)
 
         // When
         testedProcessor.process(FAKE_RESOURCE_ID, byteArrayOf(1, 2, 3), FAKE_MIME_TYPE)
 
         // Then
-        verify(mockResourceDataStoreManager).markResourceAsSentIfNew(FAKE_RESOURCE_ID)
+        verify(mockResourceDataStoreManager).isPreviouslySentResource(FAKE_RESOURCE_ID)
         verifyNoInteractions(mockResourcesWriter)
     }
 
@@ -76,7 +81,7 @@ internal class ResourceProcessorTest {
         // Then
         verify(mockResourceDataStoreManager).markResourceAsSentIfNew(FAKE_RESOURCE_ID)
         argumentCaptor<EnrichedResource> {
-            verify(mockResourcesWriter).write(capture())
+            verify(mockResourcesWriter).write(capture(), any())
             assertThat(firstValue.resource).isEqualTo(resourceData)
             assertThat(firstValue.filename).isEqualTo(FAKE_RESOURCE_ID)
             assertThat(firstValue.mimeType).isEqualTo(FAKE_MIME_TYPE)
@@ -95,9 +100,55 @@ internal class ResourceProcessorTest {
 
         // Then
         argumentCaptor<EnrichedResource> {
-            verify(mockResourcesWriter).write(capture())
+            verify(mockResourcesWriter).write(capture(), any())
             assertThat(firstValue.mimeType).isNull()
         }
+    }
+
+    @Test
+    fun `M mark only persisted resources W process() { callback delayed then succeeds }`() {
+        // Given
+        var complete: (Boolean) -> Unit = {}
+        whenever(mockResourcesWriter.write(any(), any())) doAnswer { complete = it.getArgument(1) }
+
+        // When
+        testedProcessor.process(FAKE_RESOURCE_ID, byteArrayOf(1), null)
+
+        // Then
+        verify(mockResourceDataStoreManager, never()).markResourceAsSentIfNew(any())
+
+        // When
+        complete(true)
+
+        // Then
+        verify(mockResourceDataStoreManager).markResourceAsSentIfNew(FAKE_RESOURCE_ID)
+    }
+
+    @Test
+    fun `M keep failed resources eligible W process() { write fails }`() {
+        // Given
+        whenever(mockResourcesWriter.write(any(), any())) doAnswer {
+            it.getArgument<(Boolean) -> Unit>(1)(false)
+        }
+
+        // When
+        testedProcessor.process(FAKE_RESOURCE_ID, byteArrayOf(1), null)
+
+        // Then
+        verify(mockResourceDataStoreManager, never()).markResourceAsSentIfNew(any())
+    }
+
+    @Test
+    fun `M fail image completion W processImage() { processor is a no-op }`() {
+        // Given
+        val testedNoOp: ResourceProcessor = NoOpResourceProcessor()
+        var result: Boolean? = null
+
+        // When
+        testedNoOp.processImage(FAKE_RESOURCE_ID, byteArrayOf(1), null) { result = it }
+
+        // Then
+        assertThat(result).isFalse()
     }
 
     private companion object {

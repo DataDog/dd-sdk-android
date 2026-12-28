@@ -51,6 +51,34 @@ internal class ResourceItemCreationHandlerTest {
     }
 
     @Test
+    fun `M remember only successful registration W queueItem { delayed result }`() {
+        // Given
+        var complete: (Boolean) -> Unit = {}
+        testedHandler = ResourceItemCreationHandler(mockDataQueueHandler, registerResource = { _, _, result ->
+            complete = result
+        })
+
+        // When
+        testedHandler.queueItem(fakeResourceId, byteArrayOf())
+
+        // Then
+        assertThat(testedHandler.resourceIdsSeen).isEmpty()
+
+        // When
+        complete(false)
+
+        // Then
+        assertThat(testedHandler.resourceIdsSeen).isEmpty()
+
+        // When
+        testedHandler.queueItem(fakeResourceId, byteArrayOf())
+        complete(true)
+
+        // Then
+        assertThat(testedHandler.resourceIdsSeen).containsExactly(fakeResourceId)
+    }
+
+    @Test
     fun `M queue item W queueItem() { not previously seen }`() {
         // Given
         val fakeByteArray = fakeResourceId.toByteArray()
@@ -181,7 +209,10 @@ internal class ResourceItemCreationHandlerTest {
         val fakeRegistrations = mutableListOf<Pair<String, ByteArray>>()
         testedHandler = ResourceItemCreationHandler(
             mockDataQueueHandler,
-            registerResource = { identifier, bytes -> fakeRegistrations += identifier to bytes }
+            registerResource = { identifier, bytes, result ->
+                fakeRegistrations += identifier to bytes
+                result(true)
+            }
         )
 
         // When

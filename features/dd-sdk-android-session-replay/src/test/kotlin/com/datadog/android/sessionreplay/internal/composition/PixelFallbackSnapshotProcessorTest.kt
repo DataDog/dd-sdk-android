@@ -104,6 +104,7 @@ internal class PixelFallbackSnapshotProcessorTest {
     @BeforeEach
     fun setUp() {
         whenever(mockResourceResolver.isResourceIdCurrent(any())) doReturn true
+        whenever(mockResourceResolver.hasImageWorkCapacity) doReturn true
         whenever(mockCanvasWrapper.createCanvas(any())).thenReturn(mockCanvas)
         whenever(mockSignatureGenerator.generateSignature(any())).thenReturn(null)
         whenever(mockDetectionAdmission.admits(any())) doReturn true
@@ -1289,6 +1290,8 @@ internal class PixelFallbackSnapshotProcessorTest {
         process(fixture, detector, testedProcessor = testedProcessor)
         whenever(mockDetectionAdmission.admits(fakeSignature)) doReturn false
 
+        whenever(mockResourceResolver.hasImageWorkCapacity) doReturn false
+
         // When
         val processed = process(fixture, detector, testedProcessor = testedProcessor)
 
@@ -2040,7 +2043,7 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // Then
         verify(mockRecaptureTrigger).requestRecapture()
-        verifyNoInteractions(mockResourceResolver)
+        verifyNoEncoding()
     }
 
     @Test
@@ -2127,7 +2130,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         )
 
         // Then
-        verifyNoInteractions(mockResourceResolver)
+        verifyNoEncoding()
         verifyNoInteractions(mockRecaptureTrigger)
     }
 
@@ -2521,7 +2524,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         )
 
         // Then
-        verifyNoInteractions(mockResourceResolver)
+        verifyNoEncoding()
     }
 
     @Test
@@ -3099,6 +3102,11 @@ internal class PixelFallbackSnapshotProcessorTest {
     private fun assertPlaceholderWithoutUpload(snapshot: CapturedFullSnapshot) {
         assertThat(snapshot.wireframes.single()).isInstanceOf(CapturedWireframe.PrivacyPlaceholder::class.java)
         verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
+    }
+
+    private fun verifyNoEncoding() {
+        verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any())
+        verify(mockResourceResolver, never()).resolveResourceIdFromBitmap(any(), any(), any())
     }
 
     private companion object {

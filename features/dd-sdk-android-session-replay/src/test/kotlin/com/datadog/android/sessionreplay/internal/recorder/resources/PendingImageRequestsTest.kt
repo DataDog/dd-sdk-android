@@ -110,6 +110,55 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
+    fun `M notify after callback cleanup W onSuccess() { completion observer }`() {
+        // Given
+        val request =
+            requireNotNull(testedRequests.start(CaptureKey.OfBitmap(fakeKey), 0L, emptySet(), mockCallback, { null }))
+        val order = mutableListOf<String>()
+        whenever(mockCallback.onSuccess(fakeResourceId)) doAnswer {
+            order.add("receiver")
+            Unit
+        }
+        request.whenComplete { order.add("released") }
+
+        // When
+        request.onSuccess(fakeResourceId)
+        request.onSuccess(fakeResourceId)
+
+        // Then
+        assertThat(order).containsExactly("receiver", "released")
+    }
+
+    @Test
+    fun `M notify a late observer W whenComplete() { delivery already finished }`(@Mock mockComplete: () -> Unit) {
+        // Given
+        val request =
+            requireNotNull(testedRequests.start(CaptureKey.OfBitmap(fakeKey), 0L, emptySet(), mockCallback, { null }))
+        request.onFailure()
+
+        // When
+        request.whenComplete(mockComplete)
+
+        // Then
+        verify(mockComplete).invoke()
+    }
+
+    @Test
+    fun `M notify despite callback failure W onSuccess() { receiver throws }`(@Mock mockComplete: () -> Unit) {
+        // Given
+        val request =
+            requireNotNull(testedRequests.start(CaptureKey.OfBitmap(fakeKey), 0L, emptySet(), mockCallback, { null }))
+        whenever(mockCallback.onSuccess(fakeResourceId)) doThrow IllegalArgumentException()
+        request.whenComplete(mockComplete)
+
+        // When
+        assertDoesNotThrow { request.onSuccess(fakeResourceId) }
+
+        // Then
+        verify(mockComplete).invoke()
+    }
+
+    @Test
     fun `M return a request W start() { nothing in flight }`() {
         // When
         val request = testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockCallback) { null }
@@ -149,10 +198,10 @@ internal class PendingImageRequestsTest {
         val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
         val fakeRasterBytes = MAX_PENDING_BYTES / 8
         val request = startRequest(fakeContentKey, fakeRasterBytes, mockCallback)
-        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, mockCallback) }
+        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, emptySet(), mockCallback, { null }) }
 
         // When
-        testedRequests.start(fakeContentKey, fakeRasterBytes, mockOtherCallback)
+        testedRequests.start(fakeContentKey, fakeRasterBytes, emptySet(), mockOtherCallback, { null })
         request.onSuccess(fakeResourceId)
 
         // Then
@@ -169,16 +218,17 @@ internal class PendingImageRequestsTest {
         val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
         val fakeRasterBytes = MAX_PENDING_BYTES / 8
         val request = startRequest(fakeContentKey, fakeRasterBytes, mockCallback)
-        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, mockOtherCallback) }
+        repeat(7) { testedRequests.start(fakeContentKey, fakeRasterBytes, emptySet(), mockOtherCallback, { null }) }
         doAnswer {
             request.onFailure()
-            testedRequests.start(bitmapKey(fakeOtherKey), fakeRasterBytes * 2, mockDuringCallback)
+            testedRequests.start(bitmapKey(fakeOtherKey), fakeRasterBytes * 2, emptySet(), mockDuringCallback, { null })
             null
         }.whenever(mockCallback).onSuccess(fakeResourceId)
 
         // When
         request.onSuccess(fakeResourceId)
-        val next = testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, mockOtherCallback)
+        val next =
+            testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, emptySet(), mockOtherCallback, { null })
 
         // Then
         verify(mockDuringCallback).onFailure()
@@ -195,14 +245,15 @@ internal class PendingImageRequestsTest {
         // Given
         val fakeContentKey = CaptureKey.OfBitmapContent(fakeKey)
         val request = startRequest(fakeContentKey, MAX_PENDING_BYTES / 8, mockCallback)
-        repeat(7) { testedRequests.start(fakeContentKey, MAX_PENDING_BYTES / 8, mockCallback) }
+        repeat(7) { testedRequests.start(fakeContentKey, MAX_PENDING_BYTES / 8, emptySet(), mockCallback, { null }) }
 
         // When
         if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
         request.onFailure()
         request.onSuccess(fakeResourceId)
-        val next = testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, mockOtherCallback)
-        testedRequests.start(bitmapKey(fakeKey), 1L, mockExcessCallback)
+        val next =
+            testedRequests.start(bitmapKey(fakeOtherKey), MAX_PENDING_BYTES, emptySet(), mockOtherCallback, { null })
+        testedRequests.start(bitmapKey(fakeKey), 1L, emptySet(), mockExcessCallback, { null })
 
         // Then
         assertThat(next).isNotNull
@@ -888,7 +939,9 @@ internal class PendingImageRequestsTest {
         val fakeCount = PendingImageRequests.MAX_PENDING_CALLBACKS
 
         // When
-        repeat(fakeCount * 10) { testedRequests.start(mockUnreservedCaptureKey, 0L, mockOtherCallback) }
+        repeat(fakeCount * 10) {
+            testedRequests.start(mockUnreservedCaptureKey, 0L, emptySet(), mockOtherCallback, { null })
+        }
         request.onSuccess(fakeResourceId)
         request.onFailure()
 
@@ -897,7 +950,7 @@ internal class PendingImageRequestsTest {
         verify(mockOtherCallback, times(fakeCount - 1)).onSuccess(fakeResourceId)
         verify(mockCallback).onSuccess(fakeResourceId)
         verify(mockCallback, never()).onFailure()
-        assertThat(testedRequests.start(mockUnreservedCaptureKey, 0L, mockCallback)).isNotNull()
+        assertThat(testedRequests.start(mockUnreservedCaptureKey, 0L, emptySet(), mockCallback, { null })).isNotNull()
     }
 
     @Test
@@ -914,10 +967,12 @@ internal class PendingImageRequestsTest {
         // When
         repeat(3) { _ ->
             val requests = (0..fakeCapacity).mapNotNull {
-                testedRequests.start(bitmapKey("$fakeKey-$it"), 0L, fakeCallback)
+                testedRequests.start(bitmapKey("$fakeKey-$it"), 0L, emptySet(), fakeCallback, { null })
             }
             requests.forEach { it.onSuccess(fakeResourceId) }
-            testedRequests.start(bitmapKey("$fakeKey-$fakeCapacity"), 0L, fakeCallback)?.onSuccess(fakeResourceId)
+            testedRequests.start(bitmapKey("$fakeKey-$fakeCapacity"), 0L, emptySet(), fakeCallback, {
+                null
+            })?.onSuccess(fakeResourceId)
         }
 
         // Then
@@ -942,7 +997,7 @@ internal class PendingImageRequestsTest {
             val work = (0 until 4).map { _ ->
                 executor.submit {
                     check(fakeStart.await(5, TimeUnit.SECONDS))
-                    repeat(1024) { testedRequests.start(fakeCaptureKey, 0L, fakeCallback) }
+                    repeat(1024) { testedRequests.start(fakeCaptureKey, 0L, emptySet(), fakeCallback, { null }) }
                 }
             }
 
@@ -966,10 +1021,10 @@ internal class PendingImageRequestsTest {
         @Mock mockConsumer: ConsumerCallback
     ) {
         // Given
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockConsumer)
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockConsumer)
 
         // When
-        testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockCallback)
+        testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockCallback, { null })
         val joined = request.stopJoiningIfObsolete()
         request.onFailure()
 
@@ -990,9 +1045,9 @@ internal class PendingImageRequestsTest {
 
         // When
         val cancelled = obsolete.stopJoiningIfObsolete()
-        val fresh = testedRequests.start(key, 16L, mockCallback)
+        val fresh = testedRequests.start(key, 16L, emptySet(), mockCallback, { null })
         obsolete.onFailure()
-        val joined = testedRequests.start(key, 16L, mockOtherCallback)
+        val joined = testedRequests.start(key, 16L, emptySet(), mockOtherCallback, { null })
         fresh?.onSuccess(fakeResourceId)
 
         // Then

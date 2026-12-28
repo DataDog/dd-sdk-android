@@ -5,9 +5,12 @@ Run `CI=true ./gradlew :reliability:single-fit:session-replay:testReleaseUnitTes
 The suite connects the real capture orchestrator, pixel processor, admission,
 in-flight index, resource resolver, and pending-image budget. A deterministic
 clock/event loop replaces Android scheduling. Capture/construction, signatures,
-compression, and the optional detector are controlled ports. Resource registration
-and snapshot acceptance use in-memory sinks; disk persistence and backend delivery
-are outside this suite. No native inference or device rendering is claimed. Each
+compression, and the optional detector are controlled ports. Snapshot acceptance uses
+an in-memory sink. The slow-storage cases also connect the real resource queue,
+processor, hash-retention manager, and resource writer. Controlled context and
+persistence queues check the 64-job bound through write completion, failure, and
+quiet-screen recovery. Filesystem persistence and backend delivery are outside this
+suite. No native inference or device rendering is claimed. Each
 stable-content phase starts with one external capture request. Further captures
 must come from the production recapture path, and the loop must become idle. The
 resize test starts a new phase when its input changes.

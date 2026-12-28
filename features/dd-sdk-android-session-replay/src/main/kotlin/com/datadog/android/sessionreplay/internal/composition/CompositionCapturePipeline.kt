@@ -42,7 +42,7 @@ internal class CompositionCapturePipeline(
     }
 
     override fun stopProcessingRecords() {
-        resourceResolver?.stopImageWork()
+        resourceResolver?.stopImageWork(cancelQueued = true)
         sourceImageResources?.stop()
         textResources?.stop()
         orchestrator.shutdown()

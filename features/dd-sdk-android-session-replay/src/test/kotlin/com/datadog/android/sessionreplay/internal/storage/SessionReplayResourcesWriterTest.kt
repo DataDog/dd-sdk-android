@@ -11,6 +11,7 @@ import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.feature.RejectionAwareCallback
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
@@ -18,10 +19,12 @@ import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.processor.EnrichedResource
 import com.datadog.android.sessionreplay.internal.processor.asBinaryMetadata
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
 import com.datadog.android.utils.withRumContext
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -31,9 +34,13 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
@@ -58,6 +65,18 @@ internal class SessionReplayResourcesWriterTest {
     @Mock
     lateinit var mockEventWriteScope: EventWriteScope
 
+    @Mock lateinit var mockImageWorkExecutor: ImageWorkExecutor
+
+    @Mock lateinit var mockOwner: ImageWorkExecutor.Owner
+
+    @Mock lateinit var mockReservation: ImageWorkExecutor.Reservation
+
+    @Mock lateinit var mockEncodedReservation: ImageWorkExecutor.EncodedReservation
+
+    @Mock lateinit var mockResult: (Boolean) -> Unit
+
+    @Mock lateinit var mockOtherResult: (Boolean) -> Unit
+
     @Forgery
     lateinit var fakeEnrichedResource: EnrichedResource
 
@@ -66,6 +85,9 @@ internal class SessionReplayResourcesWriterTest {
 
     @BeforeEach
     fun setup() {
+        whenever(mockImageWorkExecutor.owner()).thenReturn(mockOwner)
+        whenever(mockOwner.reserve()).thenReturn(mockReservation)
+        whenever(mockImageWorkExecutor.reserveEncodedResource(any(), any())).thenReturn(mockEncodedReservation)
         whenever(mockEventBatchWriter.write(anyOrNull(), anyOrNull(), any()))
             .thenReturn(true)
 
@@ -73,8 +95,201 @@ internal class SessionReplayResourcesWriterTest {
             .thenReturn(mockResourcesFeature)
 
         testedWriter = SessionReplayResourcesWriter(
-            sdkCore = mockFeatureSdkCore
+            sdkCore = mockFeatureSdkCore,
+            imageWorkExecutor = mockImageWorkExecutor
         )
+    }
+
+    @AfterEach
+    fun tearDown() { testedWriter.stop() }
+
+    @Test
+    fun `M finish an active write W invoke { stop during storage write }`() {
+        // Given
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+        whenever(mockEventBatchWriter.write(any(), anyOrNull(), any())) doAnswer {
+            testedWriter.stop()
+            verifyNoInteractions(mockResult)
+            true
+        }
+
+        // When
+        write.firstValue(mockEventBatchWriter)
+
+        // Then
+        verify(mockResult).invoke(true)
+        verify(mockReservation).release()
+        verify(mockEncodedReservation).release()
+    }
+
+    @Test
+    fun `M refuse without queueing W write { encoded byte capacity unavailable }`() {
+        // Given
+        whenever(mockImageWorkExecutor.reserveEncodedResource(any(), any())).thenReturn(null)
+
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockReservation).release()
+        verifyNoInteractions(mockResourcesFeature)
+    }
+
+    @Test
+    fun `M wait for persistence W write() { context and persistence delayed }`() {
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+
+        // Then
+        verifyNoInteractions(mockResult)
+
+        // When
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+
+        // Then
+        verifyNoInteractions(mockResult)
+
+        // When
+        write.firstValue(mockEventBatchWriter)
+        (write.firstValue as RejectionAwareCallback).onRejected()
+        (context.firstValue as RejectionAwareCallback).onRejected()
+
+        // Then
+        verify(mockResult).invoke(true)
+        verify(mockReservation).release()
+    }
+
+    @Test
+    fun `M release rejected context once W onRejected() + invoke() { context callback }`() {
+        // Given
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+
+        // When
+        (context.firstValue as RejectionAwareCallback).onRejected()
+        (context.firstValue as RejectionAwareCallback).onRejected()
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockReservation).release()
+        verifyNoInteractions(mockEventWriteScope, mockEventBatchWriter)
+    }
+
+    @Test
+    fun `M release rejected persistence once W onRejected() + invoke() { persistence callback }`() {
+        // Given
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+
+        // When
+        (write.firstValue as RejectionAwareCallback).onRejected()
+        write.firstValue(mockEventBatchWriter)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockReservation).release()
+        verifyNoInteractions(mockEventBatchWriter)
+    }
+
+    @Test
+    fun `M join pending IDs W write() { resource still pending }`() {
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        testedWriter.write(fakeEnrichedResource, mockOtherResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+        write.firstValue(mockEventBatchWriter)
+
+        // Then
+        verify(mockEventBatchWriter).write(any(), anyOrNull(), any())
+        verify(mockResult).invoke(true)
+        verify(mockOtherResult).invoke(true)
+        verify(mockReservation, times(2)).release()
+    }
+
+    @Test
+    fun `M keep successful ID joinable during delivery W writeImage() { callback registers the same ID }`() {
+        // When
+        testedWriter.writeImage(fakeEnrichedResource) {
+            testedWriter.writeImage(fakeEnrichedResource, mockResult)
+        }
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+        write.firstValue(mockEventBatchWriter)
+
+        // Then
+        verify(mockResourcesFeature).withWriteContext(any(), any())
+        verify(mockResult).invoke(true)
+        verify(mockOwner, never()).reserve()
+    }
+
+    @Test
+    fun `M refuse when admission is full W write()`() {
+        // Given
+        whenever(mockOwner.reserve()).thenReturn(null)
+
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verifyNoInteractions(mockResourcesFeature)
+    }
+
+    @Test
+    fun `M release queued payload W stop() { context is pending }`() {
+        // Given
+        testedWriter.write(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+
+        // When
+        testedWriter.stop()
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockReservation).release()
+        verifyNoInteractions(mockEventWriteScope)
+    }
+
+    @Test
+    fun `M reject queued write W write() { stop during submission }`() {
+        // Given
+        whenever(mockResourcesFeature.withWriteContext(any(), any())) doAnswer {
+            testedWriter.stop()
+            it.getArgument<(DatadogContext, EventWriteScope) -> Unit>(1)(fakeDatadogContext, mockEventWriteScope)
+        }
+
+        // When
+        testedWriter.write(fakeEnrichedResource, mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verify(mockReservation).release()
+        verifyNoInteractions(mockEventWriteScope)
     }
 
     @Test

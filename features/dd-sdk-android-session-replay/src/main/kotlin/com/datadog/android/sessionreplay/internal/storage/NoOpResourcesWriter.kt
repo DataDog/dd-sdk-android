@@ -12,4 +12,8 @@ internal class NoOpResourcesWriter : ResourcesWriter {
     override fun write(enrichedResource: EnrichedResource) {
         // no-op
     }
+
+    override fun write(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
+        onResult(false)
+    }
 }

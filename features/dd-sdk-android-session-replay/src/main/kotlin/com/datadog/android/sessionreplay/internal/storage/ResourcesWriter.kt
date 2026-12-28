@@ -14,4 +14,15 @@ internal interface ResourcesWriter {
      * @param enrichedResource to write
      */
     fun write(enrichedResource: EnrichedResource)
+
+    /** Reports whether the resource was persisted, including rejection and stop. */
+    fun write(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
+        write(enrichedResource)
+        onResult(true)
+    }
+
+    /** The caller already owns an image-work slot through [onResult]. */
+    fun writeImage(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
+        write(enrichedResource, onResult)
+    }
 }

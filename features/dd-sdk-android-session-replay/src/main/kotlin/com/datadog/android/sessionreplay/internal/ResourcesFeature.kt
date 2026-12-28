@@ -47,6 +47,7 @@ internal class ResourcesFeature(
         STORAGE_CONFIGURATION
 
     override fun onStop() {
+        (dataWriter as? SessionReplayResourcesWriter)?.stop()
         dataWriter = NoOpResourcesWriter()
         initialized.set(false)
     }

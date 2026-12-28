@@ -42,6 +42,180 @@ internal class ImageWorkExecutorTest {
     }
 
     @Test
+    fun `M park encoding until bytes return W execute + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 16, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val owner = tested.owner()
+        val bytes = mutableListOf<ImageWorkExecutor.EncodedReservation>()
+        val done = mutableListOf<() -> Unit>()
+        var encodings = 0
+        repeat(3) {
+            val job = requireNotNull(owner.reserve())
+            job.awaitCompletion { completion -> done.add(completion) }
+            job.execute({
+                encodings++
+                bytes.add(requireNotNull(tested.reserveEncodedResource(8, fromImage = true)))
+            }, { mockCancelled.run() })
+        }
+        assertThat(encodings).isEqualTo(2)
+
+        // When
+        done.first()()
+        owner.awaitCompletion(tested.completionVersion) { mockAction.run() }
+        bytes.first().release()
+        bytes.first().release()
+
+        // Then
+        assertThat(encodings).isEqualTo(3)
+        verify(mockAction).run()
+        bytes.drop(1).forEach { it.release() }
+        done.drop(1).forEach { it() }
+        assertThat(owner.hasCapacity()).isTrue()
+    }
+
+    @Test
+    fun `M allow one valid oversized resource alone W execute + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 4, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val bytes = mutableListOf<ImageWorkExecutor.EncodedReservation>()
+        repeat(2) {
+            requireNotNull(tested.owner().reserve()).execute({
+                bytes.add(requireNotNull(tested.reserveEncodedResource(8, fromImage = true)))
+            }, { mockCancelled.run() })
+        }
+        assertThat(bytes).hasSize(1)
+
+        // When
+        bytes.first().release()
+
+        // Then
+        assertThat(bytes).hasSize(2)
+        bytes.last().release()
+    }
+
+    @Test
+    fun `M discard parked work W close { owner stops }`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 8, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val bytes = requireNotNull(tested.reserveEncodedResource(8, fromImage = false))
+        val owner = tested.owner()
+        requireNotNull(owner.reserve()).execute({ mockAction.run() }, { mockCancelled.run() })
+
+        // When
+        owner.close(cancelQueued = true)
+        bytes.release()
+
+        // Then
+        verify(mockCancelled).run()
+        verify(mockAction, never()).run()
+    }
+
+    @Test
+    fun `M drain parked work W shutdown + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 8, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val bytes = requireNotNull(tested.reserveEncodedResource(8, fromImage = false))
+        requireNotNull(tested.owner().reserve()).execute({ mockAction.run() }, { mockCancelled.run() })
+
+        // When
+        tested.shutdown()
+        verify(mockDelegate, never()).shutdown()
+        bytes.release()
+
+        // Then
+        verify(mockAction).run()
+        verify(mockDelegate).shutdown()
+        verify(mockCancelled, never()).run()
+    }
+
+    @Test
+    fun `M cancel parked work W shutdownNow + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 8, maxResourceBytes = 8)
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+        val bytes = requireNotNull(tested.reserveEncodedResource(8, fromImage = false))
+        requireNotNull(tested.owner().reserve()).execute({ mockAction.run() }, { mockCancelled.run() })
+
+        // When
+        tested.shutdownNow()
+        bytes.release()
+
+        // Then
+        verify(mockAction, never()).run()
+        verify(mockCancelled).run()
+        verify(mockDelegate).shutdownNow()
+    }
+
+    @Test
+    fun `M retain slot through downstream completion W execute() + awaitCompletion()`() {
+        // Given
+        val owner = tested.owner()
+        val reservations = List(64) { requireNotNull(owner.reserve()) }
+        var complete: () -> Unit = {}
+        reservations.first().awaitCompletion { complete = it }
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+
+        // When
+        reservations.first().execute({ mockAction.run() }, { mockCancelled.run() })
+
+        // Then
+        assertThat(owner.hasCapacity()).isFalse()
+        assertThat(owner.reserve()).isNull()
+        assertThat(tested.completionVersion).isZero()
+
+        // When
+        complete()
+        complete()
+
+        // Then
+        assertThat(owner.hasCapacity()).isTrue()
+        assertThat(tested.completionVersion).isEqualTo(1)
+    }
+
+    @Test
+    fun `M retain slot through worker cleanup W execute() { downstream finishes inline }`() {
+        // Given
+        val owner = tested.owner()
+        val reservations = List(64) { requireNotNull(owner.reserve()) }
+        var complete: () -> Unit = {}
+        reservations.first().awaitCompletion { complete = it }
+        whenever(mockDelegate.execute(any())) doAnswer { it.getArgument<Runnable>(0).run() }
+
+        // When
+        reservations.first().execute({
+            complete()
+            assertThat(owner.reserve()).isNull()
+        }, { mockCancelled.run() })
+
+        // Then
+        assertThat(owner.hasCapacity()).isTrue()
+        assertThat(tested.completionVersion).isEqualTo(1)
+    }
+
+    @Test
+    fun `M release delayed completion on rejection W execute() { executor rejects }`() {
+        // Given
+        val reservation = requireNotNull(tested.owner().reserve())
+        var complete: () -> Unit = {}
+        reservation.awaitCompletion { complete = it }
+        whenever(mockDelegate.execute(any())) doThrow RejectedExecutionException()
+
+        // When
+        assertThrows<RejectedExecutionException> {
+            reservation.execute({ mockAction.run() }, { complete(); mockCancelled.run() })
+        }
+        complete()
+
+        // Then
+        assertThat(tested.completionVersion).isEqualTo(1)
+        verify(mockCancelled).run()
+    }
+
+    @Test
     fun `M share a finite budget across owners W reserve()`() {
         // Given
         val first = tested.owner()

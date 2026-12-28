@@ -57,12 +57,14 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
+import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -91,6 +93,11 @@ internal class ReplayProgressTest {
 
     @StringForgery(regex = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
     lateinit var fakeScope: String
+
+    @AfterEach
+    fun releaseInlineMockState() {
+        Mockito.framework().clearInlineMocks()
+    }
 
     @ParameterizedTest
     @ValueSource(ints = [201, 501, 1025]) // Remembered, admission, and recent-registration history capacity + 1.
@@ -427,11 +434,131 @@ internal class ReplayProgressTest {
         tested.assertRefreshedOnce(64)
     }
 
+    @Test
+    fun `M bound downstream writes and become idle W requestCapture { raw images and context stalled }`() {
+        // Given
+        val tested = Scenario(1025, skipsTextDetection = true, resourceContextDelayNs = 2000 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+        tested.assertResourceWrites(1025)
+    }
+
+    @Test
+    fun `M bound downstream writes and become idle W requestCapture { detected images and persistence stalled }`() {
+        // Given
+        val tested = Scenario(1025, resourcePersistenceDelayNs = 2000 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+        tested.assertResourceWrites(1025)
+    }
+
+    @Test
+    fun `M reach the tail and become idle W requestCapture { downstream writes fail }`() {
+        // Given
+        val tested = Scenario(65, skipsTextDetection = true, failedResourceWrites = 64)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedPrefixAndIdle(64)
+        tested.assertResourceWrites(1)
+    }
+
+    @Test
+    fun `M reach the detected tail and become idle W requestCapture { downstream prefix fails }`() {
+        // Given
+        val tested = Scenario(65, failedResourceWrites = 8)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedPrefixAndIdle(8)
+        tested.assertEachInputEncodedOnce()
+        tested.assertResourceWrites(57)
+
+        // When
+        tested.changeInputAndDrain(65)
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertResourceWrites(65)
+    }
+
+    @Test
+    fun `M finish a finite detected pass W requestCapture { downstream writes all fail }`() {
+        // Given
+        val tested = Scenario(65, failedResourceWrites = Int.MAX_VALUE)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertFailedPrefixAndIdle(65)
+        tested.assertEachInputEncodedOnce()
+        tested.assertResourceWrites(0)
+    }
+
+    @Test
+    fun `M bound encoded bytes and become idle W requestCapture { byte-limited resources and persistence stalled }`() {
+        // Given
+        val tested = Scenario(
+            65,
+            bitmapWidth = 1024,
+            bitmapHeight = 1024,
+            skipsTextDetection = true,
+            resourcePersistenceDelayNs = 2000 * MS,
+            encodedResourceBytes = 64 * 1024,
+            encodedByteBudget = 256L * 1024,
+            encodedResourceLimit = 128L * 1024
+        )
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEachInputEncodedOnce()
+        tested.assertResourceWrites(65)
+    }
+
+    @Test
+    fun `M refresh expired storage membership and become idle W requestCapture { pending storage batch }`() {
+        // Given
+        val loop = ReplayTestScheduler()
+        val tested = Scenario(65, skipsTextDetection = true, resourcePersistenceDelayNs = 2000 * MS, loop = loop)
+        loop.schedule(2070 * MS) { tested.expireResources() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertResourceWrites(65)
+    }
+
     private inner class Scenario(
         private var count: Int,
         bitmapWidth: Int = 2,
         bitmapHeight: Int = 2,
         workerStallNs: Long = 0,
+        resourceContextDelayNs: Long = 0,
+        resourcePersistenceDelayNs: Long = 0,
+        failedResourceWrites: Int = 0,
+        encodedResourceBytes: Int = ResourceWriteFixture.ENCODED_BYTES,
+        private val encodedByteBudget: Long? = null,
+        encodedResourceLimit: Long = 10L * 1024 * 1024,
         detectorSlots: Int = DETECTOR_SLOTS,
         private val permanentDetectionFailure: Boolean = false,
         private val stopAtNs: Long? = null,
@@ -447,6 +574,34 @@ internal class ReplayProgressTest {
         private val resolver: ResourceResolver
         private val registered = mutableSetOf<String>()
         private val contentResources = mutableMapOf<Int, String>()
+        private val resourceExecutor = imageExecutor as? ImageWorkExecutor ?: if (encodedByteBudget == null) {
+            ImageWorkExecutor(imageExecutor)
+        } else {
+            ImageWorkExecutor(
+                imageExecutor,
+                maxEncodedBytes = encodedByteBudget,
+                maxResourceBytes = encodedResourceLimit
+            )
+        }
+        private val storedResources = if (resourceContextDelayNs > 0 || resourcePersistenceDelayNs > 0 ||
+            failedResourceWrites > 0
+        ) {
+            ResourceWriteFixture(
+                loop,
+                mockLogger,
+                resourceExecutor,
+                resourceContextDelayNs,
+                resourcePersistenceDelayNs,
+                failedResourceWrites
+            ) {
+                    id,
+                    resourceId
+                ->
+                contentResources[id] = resourceId; registered.add(resourceId)
+            }
+        } else {
+            null
+        }
         private val contentIds = IdentityHashMap<Bitmap, Int>()
         private val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeScope))
         private val windowIdentity = identityFactory.window("window")
@@ -475,7 +630,9 @@ internal class ReplayProgressTest {
                     failedEncodings--
                     byteArrayOf()
                 } else {
-                    checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString().toByteArray()
+                    val content = checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString()
+                    (if (storedResources == null) content else content.padEnd(encodedResourceBytes, ' '))
+                        .toByteArray()
                 }
             }
             val caches =
@@ -484,7 +641,7 @@ internal class ReplayProgressTest {
                 applicationContext = mockContext,
                 bitmapCachesManager = caches,
                 pathUtils = PathUtils(mockLogger, caches),
-                threadPoolExecutor = imageExecutor,
+                threadPoolExecutor = resourceExecutor,
                 drawableUtils = DrawableUtils(mockLogger, caches),
                 webPImageCompression = compression,
                 logger = mockLogger,
@@ -492,15 +649,21 @@ internal class ReplayProgressTest {
                 recordedDataQueueHandler = mockQueue,
                 resourceItemCreationHandler = ResourceItemCreationHandler(
                     mockQueue,
-                    registerResource = { id, data ->
-                        registered += id
-                        contentResources[String(data).toInt()] = id
+                    registerResource = { id, data, result ->
+                        val storage = storedResources
+                        if (storage == null) {
+                            registered += id
+                            contentResources[String(data).toInt()] = id
+                            result(true)
+                        } else {
+                            storage.register(id, data, result)
+                        }
                     },
-                    resourceIdIsCurrent = { it in registered }
+                    resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered) }
                 ),
                 pendingImageRequests = PendingImageRequests(mockLogger, mockSdkVersion),
                 buildSdkVersionProvider = mockSdkVersion,
-                resourceIdIsCurrent = { it in registered }
+                resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered) }
             )
             lateinit var capture: SnapshotCaptureOrchestrator
             val retry = RecaptureTrigger { resourceRecaptures++; capture.requestRecapture() }
@@ -618,7 +781,11 @@ internal class ReplayProgressTest {
             stopAtNs?.let { loop.schedule(it) { resolver.stopImageWork(); orchestrator.stop() } }
         }
 
-        fun expireResources(failures: Int = 0) { registered.clear(); failedEncodings = failures }
+        fun expireResources(failures: Int = 0) {
+            registered.clear()
+            storedResources?.expireWindow()
+            failedEncodings = failures
+        }
 
         fun assertRefreshedOnce(refreshedCount: Int) {
             assertThat(encodingAttempts).isEqualTo(
@@ -630,12 +797,16 @@ internal class ReplayProgressTest {
 
         fun assertQuiescent() { assertIdle() }
 
+        fun assertResourceWrites(expectedCount: Int) {
+            checkNotNull(storedResources).assertBoundedAndIdle(expectedCount)
+        }
+
         fun startAndDrain() {
             start()
             loop.drain()
             println(
                 "progress inputs=$count captures=$captures detections=$successfulDetections " +
-                    "registered=${registered.size} encodings=${worker.submitted} " +
+                    "registered=${registered.size} dispatches=${worker.submitted} " +
                     "copies=$bitmapCopies compressions=$compressions " +
                     "workerPeak=${worker.peakPending} events=${loop.executed}"
             )
@@ -709,7 +880,11 @@ internal class ReplayProgressTest {
             assertThat(bitmapCopies).isEqualTo(count)
             assertThat(compressions).isEqualTo(count)
             assertThat(encodingAttempts).isEqualTo((0 until count).associateWith { 1 })
-            assertThat(worker.submitted).isEqualTo(count)
+            if (encodedByteBudget == null) {
+                assertThat(worker.submitted).isEqualTo(count)
+            } else {
+                assertThat(worker.submitted).isBetween(count, count * 2)
+            }
             assertThat(worker.peakPending).isLessThanOrEqualTo(64)
         }
 

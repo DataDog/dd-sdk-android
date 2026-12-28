@@ -152,6 +152,47 @@ internal class RecordedDataQueueHandlerTest {
     }
 
     @Test
+    fun `M report closed admission W addResourceItemFromImageWorker`(@Mock mockResult: (Boolean) -> Unit) {
+        // Given
+        testedHandler.clearAndStopProcessingQueue()
+
+        // When
+        testedHandler.addResourceItemFromImageWorker(fakeIdentifier.toString(), byteArrayOf(1), mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M report missing context W addResourceItemFromImageWorker`(@Mock mockResult: (Boolean) -> Unit) {
+        // Given
+        whenever(mockRumContextDataHandler.createRumContextData()).thenReturn(null)
+
+        // When
+        testedHandler.addResourceItemFromImageWorker(fakeIdentifier.toString(), byteArrayOf(1), mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        verifyNoInteractions(mockProcessor)
+    }
+
+    @Test
+    fun `M forward terminal storage result W addResourceItemFromImageWorker`(@Mock mockResult: (Boolean) -> Unit) {
+        // Given
+        whenever(mockProcessor.processResources(any(), any())).thenAnswer {
+            it.getArgument<(Boolean) -> Unit>(1)(false)
+        }
+
+        // When
+        testedHandler.addResourceItemFromImageWorker(fakeIdentifier.toString(), byteArrayOf(1), mockResult)
+
+        // Then
+        verify(mockResult).invoke(false)
+        assertThat(fakeRecordedDataQueue).isEmpty()
+    }
+
+    @Test
     fun `M register without a downstream queue W addResourceItemFromImageWorker()`() {
         // Given
         val fakeBytes = byteArrayOf(1)
@@ -161,7 +202,7 @@ internal class RecordedDataQueueHandlerTest {
 
         // Then
         assertThat(fakeRecordedDataQueue).isEmpty()
-        verify(mockProcessor, times(1024)).processResources(any())
+        verify(mockProcessor, times(1024)).processResources(any(), any())
         verifyNoInteractions(spyExecutorService)
     }
 
@@ -222,7 +263,7 @@ internal class RecordedDataQueueHandlerTest {
 
         // Then
         assertThat(fakeRecordedDataQueue).containsExactly(mockBlockedSnapshot)
-        verify(mockProcessor, times(3075)).processResources(any())
+        verify(mockProcessor, times(3075)).processResources(any(), any())
         verify(mockProcessor, never()).processScreenSnapshots(any())
         verifyNoInteractions(spyExecutorService)
     }
@@ -246,7 +287,7 @@ internal class RecordedDataQueueHandlerTest {
             fakeStarted.countDown()
             check(fakeContinue.await(10, TimeUnit.SECONDS))
             null
-        }.whenever(mockProcessor).processResources(any())
+        }.whenever(mockProcessor).processResources(any(), any())
         val executor = Executors.newFixedThreadPool(2)
         val fakeBytes = byteArrayOf(1)
         try {
@@ -268,7 +309,7 @@ internal class RecordedDataQueueHandlerTest {
             assertThat(late).isNull()
             assertThat(image.get(5, TimeUnit.SECONDS)).isNotNull()
             assertThat(fakeRecordedDataQueue).isEmpty()
-            verify(mockProcessor).processResources(resourceEventItemCaptor.capture())
+            verify(mockProcessor).processResources(resourceEventItemCaptor.capture(), any())
             assertThat(resourceEventItemCaptor.firstValue.identifier).isEqualTo(fakeIdentifier.toString())
         } finally {
             fakeContinue.countDown()

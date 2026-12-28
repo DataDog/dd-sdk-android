@@ -66,12 +66,14 @@ import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.Mock
+import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -102,6 +104,11 @@ internal class LegacyProgressTest {
 
     @StringForgery(regex = UUID_PATTERN)
     lateinit var fakeViewId: String
+
+    @AfterEach
+    fun releaseInlineMockState() {
+        Mockito.framework().clearInlineMocks()
+    }
 
     @Test
     fun `M resolve stable overload and become idle W onDraw { bitmap drawable and unkeyed path }`() {
@@ -359,6 +366,73 @@ internal class LegacyProgressTest {
         tested.assertResolvedAndIdle()
     }
 
+    @Test
+    fun `M bound downstream writes and become idle W onDraw { context and persistence are stalled }`() {
+        // Given
+        val tested = Scenario(1025, resourceContextDelayNs = 1000 * MS, resourcePersistenceDelayNs = 1000 * MS)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce()
+        tested.assertResourceWrites(1025)
+    }
+
+    @Test
+    fun `M reach the tail and become idle W onDraw { downstream writes fail }`() {
+        // Given
+        val tested = Scenario(65, failedResourceWrites = 64)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle(failedCount = 64)
+        tested.assertEncodedOnce()
+        tested.assertResourceWrites(1)
+    }
+
+    @Test
+    fun `M bound encoded bytes and become idle W onDraw { byte-limited resources and persistence stalled }`() {
+        // Given
+        val loop = ReplayTestScheduler()
+        val worker = ReplayImageWorker(loop, 0)
+        val executor = ImageWorkExecutor(worker, maxEncodedBytes = 256L * 1024, maxResourceBytes = 128L * 1024)
+        val tested = Scenario(
+            65,
+            resourcePersistenceDelayNs = 2000 * MS,
+            encodedResourceBytes = 64 * 1024,
+            loop = loop,
+            worker = worker,
+            executor = executor
+        )
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertEncodedOnce(parked = true)
+        tested.assertResourceWrites(65)
+    }
+
+    @Test
+    fun `M refresh expired storage membership and become idle W onDraw { pending storage batch }`() {
+        // Given
+        val loop = ReplayTestScheduler()
+        val tested = Scenario(65, resourcePersistenceDelayNs = 2000 * MS, loop = loop)
+        loop.schedule(2070 * MS) { tested.expireResources() }
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertResourceWrites(65)
+    }
+
     private inner class Scenario(
         private val count: Int,
         private var failures: Int = 0,
@@ -367,6 +441,10 @@ internal class LegacyProgressTest {
         private val dynamicOptimization: Boolean = false,
         workerStallNs: Long = 0,
         workerStepNs: Long = MS,
+        resourceContextDelayNs: Long = 0,
+        resourcePersistenceDelayNs: Long = 0,
+        failedResourceWrites: Int = 0,
+        encodedResourceBytes: Int = ResourceWriteFixture.ENCODED_BYTES,
         val loop: ReplayTestScheduler = ReplayTestScheduler(),
         private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs, workerStepNs),
         executor: ImageWorkExecutor = ImageWorkExecutor(worker)
@@ -377,6 +455,26 @@ internal class LegacyProgressTest {
         private val attempts = mutableMapOf<Int, Int>()
         private val recycled = mutableSetOf<Int>()
         private val registered = mutableMapOf<Int, String>()
+        private val sourceBitmaps = mutableMapOf<Int, Bitmap>()
+        private val storedResources = if (resourceContextDelayNs > 0 || resourcePersistenceDelayNs > 0 ||
+            failedResourceWrites > 0
+        ) {
+            ResourceWriteFixture(
+                loop,
+                mockLogger,
+                executor,
+                resourceContextDelayNs,
+                resourcePersistenceDelayNs,
+                failedResourceWrites
+            ) {
+                    id,
+                    resourceId
+                ->
+                registered[id] = resourceId
+            }
+        } else {
+            null
+        }
         private val handler: Handler = mock()
         private val handlerCallbacks = IdentityHashMap<Runnable, MutableList<() -> Unit>>()
         private val root: View = mock()
@@ -429,7 +527,14 @@ internal class LegacyProgressTest {
             whenever(compression.compressBitmap(any())) doAnswer {
                 val id = checkNotNull(contentIds[it.getArgument<Bitmap>(0)])
                 attempts[id] = (attempts[id] ?: 0) + 1
-                if (failures > 0) { failures--; byteArrayOf() } else id.toString().toByteArray()
+                if (failures > 0) {
+                    failures--
+                    byteArrayOf()
+                } else {
+                    val content = id.toString()
+                    (if (storedResources == null) content else content.padEnd(encodedResourceBytes, ' '))
+                        .toByteArray()
+                }
             }
             val rum = SessionReplayRumContext(fakeApplicationId, fakeSessionId, fakeViewId)
             val rumProvider = object : RumContextProvider {
@@ -466,10 +571,18 @@ internal class LegacyProgressTest {
                 buildSdkVersionProvider = sdkVersion,
                 resourceItemCreationHandler = ResourceItemCreationHandler(
                     queue,
-                    registerResource = { id, bytes -> registered[String(bytes).toInt()] = id },
-                    resourceIdIsCurrent = { it in registered.values }
+                    registerResource = { id, bytes, result ->
+                        val storage = storedResources
+                        if (storage == null) {
+                            registered[String(bytes).toInt()] = id
+                            result(true)
+                        } else {
+                            storage.register(id, bytes, result)
+                        }
+                    },
+                    resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered.values) }
                 ),
-                resourceIdIsCurrent = { it in registered.values }
+                resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered.values) }
             )
             val viewUtils = ViewUtilsInternal()
             val helper = DefaultImageWireframeHelper(mockLogger, resolver, viewIds, viewUtils, ImageTypeResolver())
@@ -487,7 +600,7 @@ internal class LegacyProgressTest {
                         val bounds = GlobalBounds(index.toLong() * 2, 0, 2, 2)
                         when (index % 3) {
                             0 -> helper.createImageWireframeByBitmap(
-                                id, bounds, bitmap(index + contentOffset), 1f, false,
+                                id, bounds, sourceBitmap(index + contentOffset), 1f, false,
                                 mappingContext.imagePrivacy, asyncJobStatusCallback, null, null, null
                             )
                             1 -> helper.createImageWireframeByPath(
@@ -550,7 +663,14 @@ internal class LegacyProgressTest {
 
         fun start() { listener.onDraw() }
 
-        fun expireResources() { registered.clear() }
+        fun assertResourceWrites(expectedCount: Int) {
+            checkNotNull(storedResources).assertBoundedAndIdle(expectedCount)
+        }
+
+        fun expireResources() {
+            registered.clear()
+            storedResources?.expireWindow()
+        }
 
         fun assertQuiescent() { assertIdle() }
 
@@ -599,9 +719,13 @@ internal class LegacyProgressTest {
             assertIdle()
         }
 
-        fun assertEncodedOnce() {
+        fun assertEncodedOnce(parked: Boolean = false) {
             assertThat(attempts).isEqualTo((0 until count).associateWith { 1 })
-            assertThat(worker.submitted).isEqualTo(count)
+            if (parked) {
+                assertThat(worker.submitted).isBetween(count, count * 2)
+            } else {
+                assertThat(worker.submitted).isEqualTo(count)
+            }
         }
 
         fun assertObsoleteWorkCancelled() {
@@ -657,6 +781,12 @@ internal class LegacyProgressTest {
             contentIds[it] = id
             whenever(it.recycle()) doAnswer { recycled.add(id); Unit }
             whenever(it.copy(Bitmap.Config.ARGB_8888, false)) doAnswer { bitmap(id) }
+        }
+
+        private fun sourceBitmap(id: Int): Bitmap = if (storedResources == null) {
+            bitmap(id)
+        } else {
+            sourceBitmaps.getOrPut(id) { bitmap(id) }
         }
     }
 

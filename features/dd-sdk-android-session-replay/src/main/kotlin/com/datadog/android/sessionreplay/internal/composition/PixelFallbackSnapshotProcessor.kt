@@ -58,6 +58,12 @@ internal class PixelFallbackSnapshotProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
     private val undetectedContent = LruCache<Long, String>(MIN_REMEMBERED_CONTENT_SIZE)
 
+    // Terminal encode/write failures finish this quiet pass, without hiding changed pixels or a fresh draw.
+    @Suppress("UnsafeThirdPartyFunctionCall") // Positive cache capacity.
+    private val failedEncodings = LruCache<Long, FailedEncoding>(MIN_REMEMBERED_CONTENT_SIZE)
+
+    private val contentCaches = listOf(resolvedContent, unverifiableContent, undetectedContent, failedEncodings)
+
     // Lets the Compose decomposer reuse the resource of an unchanged source image without copying it again.
     val sourceImageResources = DefaultCompositionSourceImageResources(
         undetectedContent,
@@ -93,13 +99,7 @@ internal class PixelFallbackSnapshotProcessor(
     ): CancellableCaptureWork {
         rememberedRecapturePending.set(false)
         val pending = request.capturesInSnapshot()
-        resizeContentCaches(
-            request.snapshot as CapturedFullSnapshot,
-            MIN_REMEMBERED_CONTENT_SIZE,
-            resolvedContent,
-            unverifiableContent,
-            undetectedContent
-        )
+        resizeContentCaches(request.snapshot as CapturedFullSnapshot, MIN_REMEMBERED_CONTENT_SIZE, contentCaches)
         detectionAdmission.snapshotStarted(pending.size)
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
@@ -411,6 +411,9 @@ internal class PixelFallbackSnapshotProcessor(
 
             @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
             val isUnverifiable = signature != null && unverifiableContent.get(signature) != null
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // Owned non-null wire ID.
+            val failed = failedEncodings.get(capture.wireframeIdentity.wireId)
             when {
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
@@ -418,10 +421,23 @@ internal class PixelFallbackSnapshotProcessor(
 
                 isUnverifiable -> failClosed(isSettled = true)
 
+                failed != null && failed.scope === generation.imageRetryScope && failed.signature == signature ->
+                    failClosed(isSettled = true)
+
+                // Detected when a later capture has the same pixels.
                 signature != null && !detectionAdmission.admits(signature) -> failClosed()
+
+                !canEncodeAfterDetection() -> failClosed()
 
                 signature == null || startsDetection(signature) -> callDetector(detector, signature)
             }
+        }
+
+        private fun canEncodeAfterDetection(): Boolean {
+            val version = resourceResolver.imageWorkCompletionVersion
+            if (resourceResolver.hasImageWorkCapacity) return true
+            resourceResolver.whenImageWorkCompletes(version, onImageWorkCompletion)
+            return false
         }
 
         private fun callDetector(detector: TextDetector, signature: Long?) {
@@ -530,9 +546,21 @@ internal class PixelFallbackSnapshotProcessor(
                     if (hasReusableLateResult) onImageWorkCompletion()
                 }
 
-                override fun onFailure() {
+                override fun onFailure() = fail(remember = true)
+
+                private fun fail(remember: Boolean) {
+                    val failedScope = generation.imageRetryScope?.takeIf {
+                        remember && !capture.isResolvedWithoutDetection
+                    }
+                    if (failedScope != null) {
+                        @Suppress("UnsafeThirdPartyFunctionCall") // Owned non-null wire ID and value.
+                        failedEncodings.put(capture.wireframeIdentity.wireId, FailedEncoding(failedScope, signature))
+                    }
                     started?.end(resourceId = null)
-                    if (forThisCapture) failClosed()
+                    if (forThisCapture) failClosed(isSettled = failedScope != null)
+                    if (failedScope != null && generation.hasExpired) {
+                        onImageWorkCompletion()
+                    }
                 }
 
                 override fun onDeferred() {
@@ -544,7 +572,7 @@ internal class PixelFallbackSnapshotProcessor(
                     } else {
                         resourceResolver.whenImageWorkCompletes(observedVersion, onImageWorkCompletion)
                     }
-                    onFailure()
+                    fail(remember = false)
                 }
             }
             if (signature != null && capture.isResolvedWithoutDetection) {
@@ -639,6 +667,8 @@ internal class PixelFallbackSnapshotProcessor(
     // The detection timeout may still end PENDING (detector not called yet) and DETECTING (result awaited).
     // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
     private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
+
+    private class FailedEncoding(val scope: Any, val signature: Long?)
 
     // Automatic retries finish one fair pass. An external draw or changed raw content starts another;
     // genuine failures in an earlier batch cannot consume the slots needed by its deferred tail.
@@ -764,19 +794,15 @@ private val PendingPixelCapture.isResolvedWithoutDetection: Boolean
 private fun resizeContentCaches(
     snapshot: CapturedFullSnapshot,
     minimumSize: Int,
-    resolved: LruCache<Long, String>,
-    unverifiable: LruCache<Long, Boolean>,
-    undetected: LruCache<Long, String>
+    caches: List<LruCache<Long, *>>
 ) {
     // Include pixels reused by a decomposer without registering a pending capture.
     @Suppress("UnsafeThirdPartyFunctionCall") // Owned snapshot list; the predicate only checks the wireframe type.
     val capacity = maxOf(minimumSize, snapshot.wireframes.count { it is CapturedWireframe.Pixel })
-    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
-    if (resolved.maxSize() != capacity) resolved.resize(capacity)
-    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
-    if (unverifiable.maxSize() != capacity) unverifiable.resize(capacity)
-    @Suppress("UnsafeThirdPartyFunctionCall") // The cache capacity remains positive and follows the current input.
-    if (undetected.maxSize() != capacity) undetected.resize(capacity)
+    caches.forEach { cache ->
+        @Suppress("UnsafeThirdPartyFunctionCall") // Positive input-scoped capacity.
+        if (cache.maxSize() != capacity) cache.resize(capacity)
+    }
 }
 
 // Construction drops occluded views' wireframes but keeps their pending captures.

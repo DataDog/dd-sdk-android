@@ -1,0 +1,198 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.sessionreplay.integration
+
+import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.context.DatadogContext
+import com.datadog.android.api.feature.EventWriteScope
+import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
+import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.storage.EventBatchWriter
+import com.datadog.android.api.storage.EventType
+import com.datadog.android.api.storage.RawBatchEvent
+import com.datadog.android.api.storage.datastore.DataStoreHandler
+import com.datadog.android.api.storage.datastore.DataStoreReadCallback
+import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
+import com.datadog.android.core.internal.persistence.Deserializer
+import com.datadog.android.core.persistence.Serializer
+import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
+import com.datadog.android.sessionreplay.internal.processor.RecordedDataProcessor
+import com.datadog.android.sessionreplay.internal.processor.RumContextDataHandler
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
+import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreManager
+import com.datadog.android.sessionreplay.internal.storage.SessionReplayResourcesWriter
+import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
+import com.datadog.android.sessionreplay.model.ResourceHashesEntry
+import org.assertj.core.api.Assertions.assertThat
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/** Real replay registration and retention; only core context/persistence scheduling and storage are controlled. */
+internal class ResourceWriteFixture(
+    private val loop: ReplayTestScheduler,
+    logger: InternalLogger,
+    private val imageWorkExecutor: ImageWorkExecutor,
+    private val contextDelayNs: Long = 0,
+    private val persistenceDelayNs: Long = 0,
+    private var failedWrites: Int = 0,
+    private val onRegistered: (Int, String) -> Unit
+) {
+    private val persisted = mutableSetOf<Int>()
+    private var pending = 0
+    private var peak = 0
+    private var bytes = 0L
+    private var peakBytes = 0L
+    private var queued = 0
+    private var peakQueued = 0
+    private var prematureAcknowledgements = 0
+    private var epochOffsetMs = 1_000_000L
+    private val context = mock<DatadogContext> { on { featuresContext } doReturn emptyMap() }
+    private val clock = mock<TimeProvider> {
+        on { getDeviceTimestampMillis() } doAnswer { epochOffsetMs + loop.nowNs / MS }
+    }
+    private val dataStore = object : DataStoreHandler {
+        override fun <T : Any> setValue(
+            key: String,
+            data: T,
+            version: Int,
+            callback: DataStoreWriteCallback?,
+            serializer: Serializer<T>
+        ) { callback?.onSuccess() }
+        override fun <T : Any> value(
+            key: String,
+            version: Int?,
+            callback: DataStoreReadCallback<T>,
+            deserializer: Deserializer<String, T>
+        ) { callback.onSuccess(null) }
+        override fun removeValue(key: String, callback: DataStoreWriteCallback?) { callback?.onSuccess() }
+        override fun clearAllData() = Unit
+    }
+    private val batchWriter = object : EventBatchWriter {
+        override fun write(event: RawBatchEvent, batchMetadata: ByteArray?, eventType: EventType): Boolean {
+            return if (failedWrites > 0) {
+                failedWrites--
+                false
+            } else {
+                persisted.add(String(event.data, 0, minOf(16, event.data.size)).trim().toInt())
+                true
+            }
+        }
+    }
+    private val scope = object : FeatureScope {
+        override val dataStore: DataStoreHandler get() = this@ResourceWriteFixture.dataStore
+        override fun withWriteContext(
+            withFeatureContexts: Set<String>,
+            callback: (DatadogContext, EventWriteScope) -> Unit
+        ) {
+            queued++
+            peakQueued = maxOf(peakQueued, queued)
+            loop.schedule(contextDelayNs) {
+                callback(context) { write ->
+                    loop.schedule(persistenceDelayNs) {
+                        try { write(batchWriter) } finally { queued-- }
+                    }
+                }
+            }
+        }
+        override fun withContext(
+            withFeatureContexts: Set<String>,
+            callback: (DatadogContext) -> Unit
+        ) = callback(context)
+        override fun withWriteContextSync(
+            withFeatureContexts: Set<String>,
+            callback: (DatadogContext, EventWriteScope) -> Unit
+        ): Boolean = error("The replay writer must remain asynchronous")
+        override fun sendEvent(event: Any) = Unit
+        override fun <T : Feature> unwrap(): T = error("Unused test port")
+    }
+    private val core = mock<FeatureSdkCore> {
+        on { timeProvider } doReturn clock
+        on { internalLogger } doReturn logger
+        on { getFeature(any()) } doReturn scope
+    }
+    private val hashes = ResourceDataStoreManager(
+        core,
+        mock<Serializer<ResourceHashesEntry>>(),
+        mock<Deserializer<String, ResourceHashesEntry>>()
+    )
+    private val processor = RecordedDataProcessor(
+        hashes,
+        SessionReplayResourcesWriter(core, imageWorkExecutor),
+        mock(),
+        mock(),
+        clock,
+        mock(),
+        nodeFlattener = mock()
+    )
+    private val queue = RecordedDataQueueHandler(
+        processor,
+        RumContextDataHandler(
+            object : RumContextProvider {
+                override fun getRumContext(): SessionReplayRumContext = SessionReplayRumContext(
+                    "00000000-0000-4000-8000-000000000001",
+                    "00000000-0000-4000-8000-000000000002",
+                    "00000000-0000-4000-8000-000000000003"
+                )
+            },
+            clock,
+            logger
+        ),
+        logger,
+        mock(),
+        ConcurrentLinkedQueue(),
+        clock,
+        telemetrySampleRate = 0f
+    )
+
+    fun isCurrent(identifier: String): Boolean = hashes.isPreviouslySentResource(identifier)
+
+    fun register(identifier: String, data: ByteArray, onResult: (Boolean) -> Unit) {
+        val id = String(data, 0, minOf(16, data.size)).trim().toInt()
+        val size = data.size
+        pending++
+        peak = maxOf(peak, pending)
+        bytes += size
+        peakBytes = maxOf(peakBytes, bytes)
+        queue.addResourceItemFromImageWorker(identifier, data) { success ->
+            pending--
+            bytes -= size
+            if (success) {
+                if (id !in persisted) prematureAcknowledgements++
+                onRegistered(id, identifier)
+            }
+            onResult(success)
+        }
+    }
+
+    fun expireWindow() { epochOffsetMs += ResourceDataStoreManager.DATASTORE_EXPIRATION_MS }
+
+    fun assertBoundedAndIdle(expectedCount: Int) {
+        println(
+            "resource writes=$expectedCount peak=$peak peakBytes=$peakBytes " +
+                "corePeak=$peakQueued coreQueued=$queued pending=$pending bytes=$bytes"
+        )
+        assertThat(peak).isLessThanOrEqualTo(64)
+        assertThat(peakBytes).isLessThanOrEqualTo(imageWorkExecutor.maxEncodedBytes)
+        assertThat(pending).isZero()
+        assertThat(bytes).isZero()
+        assertThat(peakQueued).isLessThanOrEqualTo(64)
+        assertThat(queued).isZero()
+        assertThat(prematureAcknowledgements).isZero()
+        assertThat(persisted).hasSize(expectedCount)
+    }
+
+    companion object {
+        const val ENCODED_BYTES = 64 * 1024
+        private const val MS = 1_000_000L
+    }
+}

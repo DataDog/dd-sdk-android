@@ -12,13 +12,15 @@ import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 /**
  * Suppresses repeat queueing within a bounded recent history. [eagerDrain] requests a drain after
  * registration for asynchronous consumers whose normal drain trigger can sit idle. Encoder callers
- * provide [registerResource] to hand off bytes on their worker without another resource queue.
+ * provide [registerResource] to hand off bytes on their worker; its result arrives after storage accepts or rejects
+ * the resource. Recent history records only successful registration.
  */
 internal class ResourceItemCreationHandler(
     private val recordedDataQueueHandler: DataQueueHandler,
     private val eagerDrain: Boolean = false,
-    private val registerResource: (String, ByteArray) -> Unit = { identifier, resourceData ->
+    private val registerResource: (String, ByteArray, (Boolean) -> Unit) -> Unit = { identifier, resourceData, result ->
         recordedDataQueueHandler.addResourceItem(identifier, resourceData)
+        result(true)
     },
     private val resourceIdIsCurrent: (String) -> Boolean = { true }
 ) {
@@ -29,21 +31,26 @@ internal class ResourceItemCreationHandler(
     internal val resourceIdsSeen: MutableSet<String> =
         LinkedHashSet()
 
-    @Synchronized
-    internal fun queueItem(resourceId: String, resourceData: ByteArray) {
-        if (resourceIdsSeen.add(resourceId) || !resourceIdIsCurrent(resourceId)) {
-            if (resourceIdsSeen.size > MAX_RECENT_RESOURCES) {
-                val oldest = resourceIdsSeen.iterator()
-                @Suppress("UnsafeThirdPartyFunctionCall") // The locked set has more than the positive capacity.
-                oldest.next()
-                @Suppress("UnsafeThirdPartyFunctionCall") // A mutable set iterator, immediately after next().
-                oldest.remove()
+    internal fun queueItem(resourceId: String, resourceData: ByteArray, onResult: (Boolean) -> Unit = {}) {
+        if (synchronized(this) { resourceId in resourceIdsSeen } && resourceIdIsCurrent(resourceId)) {
+            onResult(true)
+            return
+        }
+        registerResource(resourceId, resourceData) { success ->
+            if (success) {
+                synchronized(this) {
+                    resourceIdsSeen.add(resourceId)
+                    if (resourceIdsSeen.size > MAX_RECENT_RESOURCES) {
+                        val oldest = resourceIdsSeen.iterator()
+                        @Suppress("UnsafeThirdPartyFunctionCall") // Locked nonempty mutable set.
+                        oldest.next()
+                        @Suppress("UnsafeThirdPartyFunctionCall") // Immediately follows next().
+                        oldest.remove()
+                    }
+                }
+                if (eagerDrain) recordedDataQueueHandler.tryToConsumeItems()
             }
-
-            registerResource(resourceId, resourceData)
-            if (eagerDrain) {
-                recordedDataQueueHandler.tryToConsumeItems()
-            }
+            onResult(success)
         }
     }
 
