@@ -111,8 +111,8 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
     /** @inheritdoc */
     override fun validateTimings(timings: Map<String, Long>): MutableMap<String, Long> {
         return timings.mapKeys { entry ->
-            val sanitizedKey =
-                entry.key.replace(INVALID_TIMING_KEY_CHARACTER_REGEX, "_")
+            val sanitizedKey = entry.key
+                .replaceInvalidCharacters(INVALID_TIMING_KEY_CHARACTER_REGEX) { isValidTimingKeyCharacter(it) }
             if (sanitizedKey != entry.key) {
                 internalLogger.log(
                     InternalLogger.Level.WARN,
@@ -128,6 +128,25 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
             }
             sanitizedKey
         }.toMutableMap()
+    }
+
+    // Validation runs for every tag and timing of every event, and each Regex call allocates a native Matcher,
+    // so the regex is used only if there is something to replace.
+    private inline fun String.replaceInvalidCharacters(
+        invalidCharacterRegex: Regex,
+        isValid: (Char) -> Boolean
+    ): String = if (all { isValid(it) }) this else replace(invalidCharacterRegex, "_")
+
+    // Must accept the same characters as INVALID_TIMING_KEY_CHARACTER_REGEX
+    private fun isValidTimingKeyCharacter(character: Char): Boolean = when (character) {
+        in 'a'..'z', in 'A'..'Z', in '0'..'9', '-', '_', '.', '@', '$' -> true
+        else -> false
+    }
+
+    // Must accept the same characters as INVALID_TAG_CHARACTER_REGEX
+    private fun isValidTagCharacter(character: Char): Boolean = when (character) {
+        in 'a'..'z', in '0'..'9', '_', ':', '.', '/', '-' -> true
+        else -> false
     }
 
     private fun resolveDiscardedAttrsWarning(
@@ -154,7 +173,7 @@ class DatadogDataConstraints(private val internalLogger: InternalLogger) : DataC
         // Tags must start with a letter
         { if (it.getOrNull(0) !in 'a'..'z') null else it },
         // Tags convert illegal characters to underscore
-        { it.replace(INVALID_TAG_CHARACTER_REGEX, "_") },
+        { tag -> tag.replaceInvalidCharacters(INVALID_TAG_CHARACTER_REGEX) { isValidTagCharacter(it) } },
         // Tags cannot end with a colon
         { if (it.endsWith(':')) it.substring(0, it.lastIndex) else it },
         // Tags can be up to 200 characters long
