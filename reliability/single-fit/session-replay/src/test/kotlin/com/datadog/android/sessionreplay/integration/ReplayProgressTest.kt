@@ -21,8 +21,6 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.composition.CancellableCaptureWork
 import com.datadog.android.sessionreplay.internal.composition.CaptureMainThreadExecutor
-import com.datadog.android.sessionreplay.internal.composition.CaptureTaskScheduler
-import com.datadog.android.sessionreplay.internal.composition.CaptureTimeProvider
 import com.datadog.android.sessionreplay.internal.composition.CapturedFullSnapshot
 import com.datadog.android.sessionreplay.internal.composition.CapturedNativeSnapshot
 import com.datadog.android.sessionreplay.internal.composition.CapturedSnapshotProcessor
@@ -42,7 +40,6 @@ import com.datadog.android.sessionreplay.internal.composition.SnapshotProcessing
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapPool
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
-import com.datadog.android.sessionreplay.internal.recorder.resources.ImageCompression
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
 import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
 import com.datadog.android.sessionreplay.internal.recorder.resources.PendingImageRequests
@@ -67,13 +64,10 @@ import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
-import java.util.IdentityHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingDeque
@@ -634,14 +628,13 @@ internal class ReplayProgressTest {
         private val stopAtNs: Long? = null,
         private val skipsTextDetection: Boolean = false,
         private val pixelKind: PixelCaptureKind = PixelCaptureKind.MIXED,
-        private var failedEncodings: Int = 0,
+        failedEncodings: Int = 0,
         private val freshRasters: Boolean = false,
         private val loop: ReplayTestScheduler = ReplayTestScheduler(),
         private val worker: ReplayImageWorker = ReplayImageWorker(loop, workerStallNs),
         imageExecutor: ExecutorService = worker,
         onRegistered: () -> Unit = {}
     ) {
-        private val compression: ImageCompression = mock()
         private val resolver: ResourceResolver
         private val registered = mutableSetOf<String>()
         private val contentResources = mutableMapOf<Int, String>()
@@ -668,12 +661,14 @@ internal class ReplayProgressTest {
                     id,
                     resourceId
                 ->
-                contentResources[id] = resourceId; registered.add(resourceId)
+                contentResources[id] = resourceId
+                registered.add(resourceId)
             }
         } else {
             null
         }
-        private val contentIds = IdentityHashMap<Bitmap, Int>()
+        private val codec = ReplayImageCodec(if (storedResources == null) 0 else encodedResourceBytes, failedEncodings)
+        private val contentIds = codec.contentIds
         private val identityFactory = DefaultCapturedIdentityFactory(RumViewIdentityScope(fakeScope))
         private val windowIdentity = identityFactory.window("window")
         private val owners = List(count) { identityFactory.view(windowIdentity, "view-$it") }
@@ -686,27 +681,14 @@ internal class ReplayProgressTest {
         private var successfulDetections = 0
         private var resourceRecaptures = 0
         private var bitmapCopies = 0
-        private var compressions = 0
-        private val encodingAttempts = mutableMapOf<Int, Int>()
+        private val compressions: Int get() = codec.compressions
+        private val encodingAttempts = codec.attempts
         private var latestSnapshot: CapturedFullSnapshot? = null
         private val orchestrator: SnapshotCaptureOrchestrator
 
         init {
             whenever(mockSdkVersion.isAtLeastO) doReturn true
             bitmaps = if (freshRasters) emptyList() else List(count) { capturedBitmap(it) }
-            whenever(compression.compressBitmap(any())) doAnswer {
-                compressions++
-                val id = checkNotNull(contentIds[it.getArgument<Bitmap>(0)])
-                encodingAttempts[id] = (encodingAttempts[id] ?: 0) + 1
-                if (failedEncodings > 0) {
-                    failedEncodings--
-                    byteArrayOf()
-                } else {
-                    val content = checkNotNull(contentIds[it.getArgument<Bitmap>(0)]).toString()
-                    (if (storedResources == null) content else content.padEnd(encodedResourceBytes, ' '))
-                        .toByteArray()
-                }
-            }
             val caches =
                 BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
             resolver = ResourceResolver(
@@ -715,7 +697,7 @@ internal class ReplayProgressTest {
                 pathUtils = PathUtils(mockLogger, caches),
                 threadPoolExecutor = resourceExecutor,
                 drawableUtils = DrawableUtils(mockLogger, caches),
-                webPImageCompression = compression,
+                webPImageCompression = codec.compression,
                 logger = mockLogger,
                 md5HashGenerator = MD5HashGenerator(mockLogger),
                 recordedDataQueueHandler = mockQueue,
@@ -739,7 +721,10 @@ internal class ReplayProgressTest {
                 resourceIdIsCurrent = { storedResources?.isCurrent(it) ?: (it in registered) }
             )
             lateinit var capture: SnapshotCaptureOrchestrator
-            val retry = RecaptureTrigger { resourceRecaptures++; capture.requestRecapture() }
+            val retry = RecaptureTrigger {
+                resourceRecaptures++
+                capture.requestRecapture()
+            }
             val pixels = PixelFallbackSnapshotProcessor(
                 resourceResolver = resolver,
                 textDetector = object : TextDetector {
@@ -763,7 +748,7 @@ internal class ReplayProgressTest {
                 internalLogger = mockLogger,
                 detectionTimeoutScheduler = loop,
                 recaptureTrigger = retry,
-                inFlightDetections = InFlightDetections(timeProvider = loop),
+                inFlightDetections = InFlightDetections(timeProvider = loop, scheduler = loop),
                 detectionAdmission = DetectionAdmission(loop, retry),
                 signatureGenerator = object : BitmapSignatureGenerator {
                     override fun generateSignature(bitmap: Bitmap): Long? = contentIds[bitmap]?.toLong()
@@ -847,7 +832,10 @@ internal class ReplayProgressTest {
                 },
                 timeProvider = loop,
                 captureScheduler = loop,
-                mainThreadExecutor = CaptureMainThreadExecutor { it(); CancellableCaptureWork.NONE },
+                mainThreadExecutor = CaptureMainThreadExecutor {
+                    it()
+                    CancellableCaptureWork.NONE
+                },
                 expiryScheduler = loop,
                 internalLogger = mockLogger
             )
@@ -857,7 +845,12 @@ internal class ReplayProgressTest {
         fun start() {
             orchestrator.start()
             orchestrator.requestCapture()
-            stopAtNs?.let { loop.schedule(it) { resolver.stopImageWork(); orchestrator.stop() } }
+            stopAtNs?.let {
+                loop.schedule(it) {
+                    resolver.stopImageWork()
+                    orchestrator.stop()
+                }
+            }
         }
 
         fun drainAfterWorker() { loop.drain() }
@@ -865,7 +858,7 @@ internal class ReplayProgressTest {
         fun expireResources(failures: Int = 0) {
             registered.clear()
             storedResources?.expireWindow()
-            failedEncodings = failures
+            codec.failures = failures
         }
 
         fun assertRefreshedOnce(refreshedCount: Int) {
@@ -985,12 +978,7 @@ internal class ReplayProgressTest {
             }
         }
 
-        private fun bitmap(id: Int, width: Int, height: Int): Bitmap = mock<Bitmap> {
-            on { this.width } doReturn width
-            on { this.height } doReturn height
-            on { config } doReturn Bitmap.Config.ARGB_8888
-            on { hasAlpha() } doReturn true
-        }.also { contentIds[it] = id }
+        private fun bitmap(id: Int, width: Int, height: Int): Bitmap = codec.bitmap(id, width, height)
     }
 
     private companion object {

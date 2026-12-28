@@ -10,16 +10,10 @@ import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
-import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.RejectionAwareCallback
 import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
-import com.datadog.android.api.storage.datastore.DataStoreHandler
-import com.datadog.android.api.storage.datastore.DataStoreReadCallback
-import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
-import com.datadog.android.core.internal.persistence.Deserializer
-import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.time.TimeProvider
@@ -166,23 +160,7 @@ internal class EncodedResourceIngressTest {
             }
         }
         private var finishHashLoad: () -> Unit = {}
-        private val dataStore = object : DataStoreHandler {
-            override fun <T : Any> setValue(
-                key: String,
-                data: T,
-                version: Int,
-                callback: DataStoreWriteCallback?,
-                serializer: Serializer<T>
-            ) { callback?.onSuccess() }
-            override fun <T : Any> value(
-                key: String,
-                version: Int?,
-                callback: DataStoreReadCallback<T>,
-                deserializer: Deserializer<String, T>
-            ) { finishHashLoad = { callback.onSuccess(null) } }
-            override fun removeValue(key: String, callback: DataStoreWriteCallback?) { callback?.onSuccess() }
-            override fun clearAllData() = Unit
-        }
+        private val dataStore = replayResourceDataStore { finishHashLoad = it }
         private val scope: FeatureScope = mock {
             on { dataStore } doReturn this@Scenario.dataStore
             on { withWriteContext(any(), any()) } doAnswer { invocation ->
@@ -196,11 +174,7 @@ internal class EncodedResourceIngressTest {
                 }
             }
         }
-        private val core: FeatureSdkCore = mock {
-            on { timeProvider } doReturn clock
-            on { internalLogger } doReturn logger
-            on { getFeature(any()) } doReturn scope
-        }
+        private val core = replayResourceCore(logger, clock, scope)
         private val hashes = ResourceDataStoreManager(core, mock(), mock())
         private val loop = ReplayTestScheduler()
         private val worker = ReplayImageWorker(loop, 0)

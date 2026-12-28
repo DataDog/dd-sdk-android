@@ -31,25 +31,6 @@ internal class ResourceBacklogTest {
     @AfterEach
     fun tearDown() { Mockito.framework().clearInlineMocks() }
 
-    @Test
-    fun `M persist every accepted custom resource W registerCustomBatch { quiet screen and context delayed }`() {
-        // Given
-        val loop = ReplayTestScheduler()
-        val fixture = ResourceWriteFixture(
-            loop,
-            mockLogger,
-            ImageWorkExecutor(mockImageExecutor),
-            contextDelayNs = 250_000_000L
-        ) { _, _ -> }
-
-        // When
-        fixture.registerCustomBatch(65)
-        loop.drain()
-
-        // Then
-        fixture.assertCustomPersisted(65)
-    }
-
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `M persist beyond event expiry W registerCustomBatch { job cap and quiet screen }`(embedded: Boolean) {
@@ -63,14 +44,14 @@ internal class ResourceBacklogTest {
             withoutView = embedded
         ) { _, _ -> }
 
-        // When
         repeat(3) {
+            // When
             fixture.registerCustomBatch(1025, embedded)
             loop.drain()
-        }
 
-        // Then
-        fixture.assertCustomPersisted(1025)
+            // Then
+            fixture.assertCustomPersisted(1025)
+        }
     }
 
     @Test

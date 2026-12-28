@@ -64,7 +64,6 @@ import com.datadog.android.sessionreplay.internal.recorder.mapper.HiddenViewMapp
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapPool
 import com.datadog.android.sessionreplay.internal.recorder.resources.DefaultImageWireframeHelper
-import com.datadog.android.sessionreplay.internal.recorder.resources.ImageCompression
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageTypeResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
 import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
@@ -276,7 +275,10 @@ internal class LegacyProgressTest {
         tested.startAndDrain()
 
         // When
-        repeat(3) { tested.drawAndDrain(); tested.assertResolvedAndIdle() }
+        repeat(3) {
+            tested.drawAndDrain()
+            tested.assertResolvedAndIdle()
+        }
 
         // Then
         tested.assertResolvedAndIdle()
@@ -603,7 +605,7 @@ internal class LegacyProgressTest {
 
     private inner class Scenario(
         private val count: Int,
-        private var failures: Int = 0,
+        failures: Int = 0,
         private val adaptive: Boolean = false,
         private val captureCostNs: Long = 0,
         private val dynamicOptimization: Boolean = false,
@@ -619,10 +621,7 @@ internal class LegacyProgressTest {
         onRegistered: () -> Unit = {},
         private val compositionCompatibility: Boolean = false
     ) {
-        private val contentIds = IdentityHashMap<Bitmap, Int>()
-        private val paths = IdentityHashMap<Path, Int>()
         private val applicationDrawables = mutableMapOf<Int, BitmapDrawable>()
-        private val attempts = mutableMapOf<Int, Int>()
         private val recycled = mutableSetOf<Int>()
         private val registered = mutableMapOf<Int, String>()
         private val sourceBitmaps = mutableMapOf<Int, Bitmap>()
@@ -645,13 +644,14 @@ internal class LegacyProgressTest {
         } else {
             null
         }
+        private val codec = ReplayImageCodec(if (storedResources == null) 0 else encodedResourceBytes, failures)
+        private val attempts = codec.attempts
         private val handler: Handler = mock()
         private val handlerCallbacks = IdentityHashMap<Runnable, MutableList<() -> Unit>>()
         private val root: View = mock()
         private val clock: TimeProvider = mock()
         private val sdk: FeatureSdkCore = mock()
         private val processor: RecordedDataProcessor = mock()
-        private val compression: ImageCompression = mock()
         private val pathRasterizer: PathUtils = mock()
         private val viewIds: ViewIdentifierResolver = mock()
         private var listener: WindowsOnDrawListener
@@ -680,7 +680,10 @@ internal class LegacyProgressTest {
                 postHandlerCallback(it.getArgument(0), it.getArgument<Long>(1) * MS)
             }
             whenever(handler.removeCallbacksAndMessages(null)) doAnswer
-                { loop.cancel(handler); handlerCallbacks.clear() }
+                {
+                    loop.cancel(handler)
+                    handlerCallbacks.clear()
+                }
             whenever(handler.removeCallbacks(any())) doAnswer {
                 handlerCallbacks.remove(it.getArgument<Runnable>(0))?.forEach { cancel -> cancel() }
             }
@@ -698,19 +701,7 @@ internal class LegacyProgressTest {
                 it.getArgument<String>(1).removePrefix("image").toLong()
             }
             whenever(pathRasterizer.convertPathToBitmap(any(), any(), any(), any(), any())) doAnswer {
-                bitmap(checkNotNull(paths[it.getArgument<Path>(0)]))
-            }
-            whenever(compression.compressBitmap(any())) doAnswer {
-                val id = checkNotNull(contentIds[it.getArgument<Bitmap>(0)])
-                attempts[id] = (attempts[id] ?: 0) + 1
-                if (failures > 0) {
-                    failures--
-                    byteArrayOf()
-                } else {
-                    val content = id.toString()
-                    (if (storedResources == null) content else content.padEnd(encodedResourceBytes, ' '))
-                        .toByteArray()
-                }
+                bitmap(it.getArgument<Int>(1))
             }
             val rum = SessionReplayRumContext(fakeApplicationId, fakeSessionId, fakeViewId)
             val rumProvider = object : RumContextProvider {
@@ -740,7 +731,9 @@ internal class LegacyProgressTest {
             }
 
             whenever(processor.processScreenSnapshots(any())) doAnswer {
-                latest = it.getArgument(0); deliveredLegacySnapshots++; Unit
+                latest = it.getArgument(0)
+                deliveredLegacySnapshots++
+                Unit
             }
             val caches =
                 BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
@@ -755,7 +748,7 @@ internal class LegacyProgressTest {
                     caches,
                     platformBitmaps
                 ),
-                compression,
+                codec.compression,
                 mockLogger, MD5HashGenerator(mockLogger), queue,
                 pendingImageRequests = PendingImageRequests(mockLogger, sdkVersion),
                 buildSdkVersionProvider = sdkVersion,
@@ -797,7 +790,7 @@ internal class LegacyProgressTest {
                                 mappingContext.imagePrivacy, asyncJobStatusCallback, null, null, null
                             )
                             1 -> helper.createImageWireframeByPath(
-                                id, bounds, path(index + contentOffset), 0, 1, 2, 2, 1f,
+                                id, bounds, path(), index + contentOffset, 1, 2, 2, 1f,
                                 false, mappingContext.imagePrivacy, asyncJobStatusCallback, null, null, null, null
                             )
                             else -> checkNotNull(
@@ -927,7 +920,10 @@ internal class LegacyProgressTest {
                     timeProvider = loop,
                     captureScheduler = loop,
                     expiryScheduler = loop,
-                    mainThreadExecutor = CaptureMainThreadExecutor { it(); CancellableCaptureWork.NONE }
+                    mainThreadExecutor = CaptureMainThreadExecutor {
+                        it()
+                        CancellableCaptureWork.NONE
+                    }
                 )
                 compatibilityCapture.start()
             }
@@ -966,7 +962,8 @@ internal class LegacyProgressTest {
         fun assertQuiescent() { assertIdle() }
 
         fun startAndDrain() {
-            start(); loop.drain()
+            start()
+            loop.drain()
             println(
                 "legacy inputs=$count captures=$captures encodings=${attempts.values.sum()} " +
                     "peak=${worker.peakPending} registered=${registered.size} snapshots=$deliveredLegacySnapshots events=${loop.executed}"
@@ -989,11 +986,21 @@ internal class LegacyProgressTest {
             assertThat(attempts).isEqualTo((count until 2 * count).associateWith { 1 })
         }
 
-        fun freshDraw() { contentOffset += count; listener.onDraw() }
+        fun freshDraw() {
+            contentOffset += count
+            listener.onDraw()
+        }
 
-        fun drawAndDrain() { freshDraw(); loop.drain() }
+        fun drawAndDrain() {
+            freshDraw()
+            loop.drain()
+        }
 
-        fun captureAndDrain() { contentOffset += count; listener.captureNow(); loop.drain() }
+        fun captureAndDrain() {
+            contentOffset += count
+            listener.captureNow()
+            loop.drain()
+        }
 
         fun mask() { masked = true }
 
@@ -1049,7 +1056,10 @@ internal class LegacyProgressTest {
 
         fun assertNoEncodings() { assertThat(attempts).isEmpty() }
 
-        fun assertStoppedAndIdle() { assertThat(captures).isEqualTo(1); assertIdle() }
+        fun assertStoppedAndIdle() {
+            assertThat(captures).isEqualTo(1)
+            assertIdle()
+        }
 
         private fun assertIdle() {
             assertThat(worker.peakPending).isLessThanOrEqualTo(64)
@@ -1067,7 +1077,7 @@ internal class LegacyProgressTest {
             return true
         }
 
-        private fun path(id: Int): Path = mock<Path>().also { paths[it] = id }
+        private fun path(): Path = mock()
 
         private fun drawable(id: Int): BitmapDrawable = applicationDrawables.getOrPut(id) {
             val pixels = bitmap(id)
@@ -1077,14 +1087,11 @@ internal class LegacyProgressTest {
             }
         }
 
-        private fun bitmap(id: Int): Bitmap = mock<Bitmap> {
-            on { width } doReturn 2
-            on { height } doReturn 2
-            on { config } doReturn Bitmap.Config.ARGB_8888
-            on { hasAlpha() } doReturn true
-        }.also {
-            contentIds[it] = id
-            whenever(it.recycle()) doAnswer { recycled.add(id); Unit }
+        private fun bitmap(id: Int): Bitmap = codec.bitmap(id, width = 2, height = 2).also {
+            whenever(it.recycle()) doAnswer {
+                recycled.add(id)
+                Unit
+            }
             whenever(it.copy(Bitmap.Config.ARGB_8888, false)) doAnswer { bitmap(id) }
         }
 
@@ -1099,7 +1106,10 @@ internal class LegacyProgressTest {
         private var stopped = false
         override fun execute(command: Runnable) { command.run() }
         override fun shutdown() { stopped = true }
-        override fun shutdownNow(): List<Runnable> { shutdown(); return emptyList() }
+        override fun shutdownNow(): List<Runnable> {
+            shutdown()
+            return emptyList()
+        }
         override fun isShutdown(): Boolean = stopped
         override fun isTerminated(): Boolean = stopped
         override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = stopped

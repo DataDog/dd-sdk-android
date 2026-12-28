@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.integration
 
+import android.graphics.Bitmap
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.EventWriteScope
@@ -23,8 +24,10 @@ import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
 import com.datadog.android.sessionreplay.internal.async.ResourceRecordedDataQueueItem
+import com.datadog.android.sessionreplay.internal.composition.CaptureTimeProvider
 import com.datadog.android.sessionreplay.internal.processor.RecordedDataProcessor
 import com.datadog.android.sessionreplay.internal.processor.RumContextDataHandler
+import com.datadog.android.sessionreplay.internal.recorder.resources.ImageCompression
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
 import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreManager
 import com.datadog.android.sessionreplay.internal.storage.SessionReplayResourcesWriter
@@ -36,6 +39,8 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import java.nio.ByteBuffer
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 
@@ -67,23 +72,7 @@ internal class ResourceWriteFixture(
         on { getDeviceTimestampMillis() } doAnswer { epochOffsetMs + loop.nowNs / MS }
         on { getDeviceElapsedTimeNanos() } doAnswer { loop.nowNs }
     }
-    private val dataStore = object : DataStoreHandler {
-        override fun <T : Any> setValue(
-            key: String,
-            data: T,
-            version: Int,
-            callback: DataStoreWriteCallback?,
-            serializer: Serializer<T>
-        ) { callback?.onSuccess() }
-        override fun <T : Any> value(
-            key: String,
-            version: Int?,
-            callback: DataStoreReadCallback<T>,
-            deserializer: Deserializer<String, T>
-        ) { callback.onSuccess(null) }
-        override fun removeValue(key: String, callback: DataStoreWriteCallback?) { callback?.onSuccess() }
-        override fun clearAllData() = Unit
-    }
+    private val dataStore = replayResourceDataStore()
     private val batchWriter = object : EventBatchWriter {
         override fun write(event: RawBatchEvent, batchMetadata: ByteArray?, eventType: EventType): Boolean {
             writeCount++
@@ -131,11 +120,7 @@ internal class ResourceWriteFixture(
         override fun sendEvent(event: Any) = Unit
         override fun <T : Feature> unwrap(): T = error("Unused test port")
     }
-    private val core = mock<FeatureSdkCore> {
-        on { timeProvider } doReturn clock
-        on { internalLogger } doReturn logger
-        on { getFeature(any()) } doReturn scope
-    }
+    private val core = replayResourceCore(logger, clock, scope)
     private val hashes = ResourceDataStoreManager(
         core,
         mock<Serializer<ResourceHashesEntry>>(),
@@ -177,7 +162,10 @@ internal class ResourceWriteFixture(
         telemetrySampleRate = 0f
     )
 
-    fun processResource(item: ResourceRecordedDataQueueItem) { processor.processResources(item); observeBudget() }
+    fun processResource(item: ResourceRecordedDataQueueItem) {
+        processor.processResources(item)
+        observeBudget()
+    }
 
     private fun observeBudget() {
         peakWork = maxOf(peakWork, imageWorkExecutor.admittedWorkCount)
@@ -271,4 +259,69 @@ internal class ResourceWriteFixture(
         private const val CUSTOM_ID_OFFSET = 1_000_000
         private const val MS = 1_000_000L
     }
+}
+
+internal class ReplayImageCodec(encodedResourceBytes: Int, var failures: Int) {
+    val contentIds = IdentityHashMap<Bitmap, Int>()
+    val attempts = mutableMapOf<Int, Int>()
+    var compressions = 0
+        private set
+    val compression: ImageCompression = mock {
+        on { compressBitmap(any()) } doAnswer {
+            compressions++
+            val id = checkNotNull(contentIds[it.getArgument<Bitmap>(0)])
+            attempts[id] = (attempts[id] ?: 0) + 1
+            if (failures > 0) {
+                failures--
+                byteArrayOf()
+            } else {
+                id.toString().padEnd(encodedResourceBytes, ' ').toByteArray()
+            }
+        }
+    }
+
+    fun bitmap(id: Int, width: Int, height: Int): Bitmap = mock<Bitmap> {
+        on { this.width } doReturn width
+        on { this.height } doReturn height
+        on { config } doReturn Bitmap.Config.ARGB_8888
+        on { hasAlpha() } doReturn true
+        on { byteCount } doReturn width * height * 4
+        on { allocationByteCount } doReturn width * height * 4
+        on { copyPixelsToBuffer(any()) } doAnswer { call ->
+            val pixels = call.getArgument<ByteBuffer>(0)
+            repeat(width * height) { pixels.putInt(id) }
+        }
+    }.also { contentIds[it] = id }
+}
+
+internal fun replayResourceDataStore(
+    read: (() -> Unit) -> Unit = {
+        it()
+    }
+): DataStoreHandler = object : DataStoreHandler {
+    override fun <T : Any> setValue(
+        key: String,
+        data: T,
+        version: Int,
+        callback: DataStoreWriteCallback?,
+        serializer: Serializer<T>
+    ) { callback?.onSuccess() }
+    override fun <T : Any> value(
+        key: String,
+        version: Int?,
+        callback: DataStoreReadCallback<T>,
+        deserializer: Deserializer<String, T>
+    ) { read { callback.onSuccess(null) } }
+    override fun removeValue(key: String, callback: DataStoreWriteCallback?) { callback?.onSuccess() }
+    override fun clearAllData() = Unit
+}
+
+internal fun replayResourceCore(
+    logger: InternalLogger,
+    clock: TimeProvider,
+    scope: FeatureScope
+): FeatureSdkCore = mock {
+    on { timeProvider } doReturn clock
+    on { internalLogger } doReturn logger
+    on { getFeature(any()) } doReturn scope
 }
