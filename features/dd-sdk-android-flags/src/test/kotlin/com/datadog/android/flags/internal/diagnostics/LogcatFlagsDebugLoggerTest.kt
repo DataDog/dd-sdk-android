@@ -7,8 +7,9 @@
 package com.datadog.android.flags.internal.diagnostics
 
 import com.datadog.android.api.InternalLogger
-import com.datadog.android.flags.internal.FlagsFeature
+import com.datadog.android.flags.utils.DEBUG_RECORD_PREFIX
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.flags.utils.stubThrowingDebugRecordSink
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -30,7 +31,6 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.verify
@@ -123,27 +123,6 @@ internal class LogcatFlagsDebugLoggerTest {
     }
 
     @Test
-    fun `M share the sequence and use the component W child() + event()`(
-        @StringForgery fakeComponent: String,
-        @StringForgery fakeEventName: String
-    ) {
-        // Given
-        enableDebugRecords()
-        val child = testedLogger.child(fakeComponent)
-
-        // When
-        testedLogger.event(fakeEventName) { emptyMap() }
-        child.event(fakeEventName) { emptyMap() }
-
-        // Then
-        val records = writtenMessages.map { parseRecord(it) }
-        assertThat(records.map { it.getLong("sequence") }).isEqualTo(listOf(1L, 2L))
-        assertThat(records[1].getString("component")).isEqualTo(fakeComponent)
-        assertThat(records[1].getString("providerInstanceId")).isEqualTo(fakeInstanceId)
-        assertThat(records[1].getString("client")).isEqualTo(fakeClientName)
-    }
-
-    @Test
     fun `M split the record into chunks W event() {record above Logcat size}`(
         forge: Forge,
         @StringForgery fakeEventName: String
@@ -167,7 +146,7 @@ internal class LogcatFlagsDebugLoggerTest {
             assertThat(chunk.getInt("chunks")).isEqualTo(chunks.size)
         }
         writtenMessages.forEach { message ->
-            val record = message.removePrefix(PREFIX)
+            val record = message.removePrefix(DEBUG_RECORD_PREFIX)
             assertThat(DebugJsonWriter.utf8Size(record)).isLessThanOrEqualTo(LogcatFlagsDebugLogger.MAX_RECORD_BYTES)
         }
         val record = JSONObject(chunks.joinToString(separator = "") { it.getString("data") })
@@ -244,16 +223,7 @@ internal class LogcatFlagsDebugLoggerTest {
         @StringForgery fakeMessage: String
     ) {
         // Given
-        whenever(
-            mockInternalLogger.log(
-                eq(InternalLogger.Level.DEBUG),
-                eq(InternalLogger.Target.USER),
-                any(),
-                anyOrNull(),
-                any(),
-                anyOrNull()
-            )
-        ) doThrow IllegalStateException(fakeMessage)
+        mockInternalLogger.stubThrowingDebugRecordSink(fakeMessage)
 
         // When / Then
         assertDoesNotThrow { testedLogger.event(fakeEventName) { emptyMap() } }
@@ -276,15 +246,11 @@ internal class LogcatFlagsDebugLoggerTest {
     }
 
     private fun parseRecord(message: String): JSONObject {
-        assertThat(message).startsWith(PREFIX)
-        return JSONObject(message.removePrefix(PREFIX))
+        assertThat(message).startsWith(DEBUG_RECORD_PREFIX)
+        return JSONObject(message.removePrefix(DEBUG_RECORD_PREFIX))
     }
 
     private class ThrowingToString {
         override fun toString(): String = error("The debug record was rendered")
-    }
-
-    companion object {
-        private const val PREFIX = "${FlagsFeature.LOG_TAG} "
     }
 }

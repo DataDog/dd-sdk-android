@@ -24,6 +24,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
 import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
@@ -823,13 +824,10 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         assertThat(testedRepository.hasConfiguration()).isFalse()
-        argumentCaptor<() -> Map<String, Any?>> {
-            verify(mockDebugLogger).event(eq(FlagsDebugEvent.CACHE_READ_COMPLETED), capture())
-            val details = firstValue.invoke()
-            assertThat(details["outcome"]).isEqualTo("skipped")
-            assertThat(details["reason"]).isEqualTo("flag_selection_changed")
-            assertThat(details["flagCount"]).isEqualTo(singleFlagMap.size)
-        }
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("flag_selection_changed")
+        assertThat(details["flagCount"]).isEqualTo(singleFlagMap.size)
     }
 
     @Test
@@ -848,12 +846,9 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         assertThat(testedRepository.hasConfiguration()).isFalse()
-        argumentCaptor<() -> Map<String, Any?>> {
-            verify(mockDebugLogger).event(eq(FlagsDebugEvent.CACHE_READ_COMPLETED), capture())
-            val details = firstValue.invoke()
-            assertThat(details["outcome"]).isEqualTo("skipped")
-            assertThat(details["reason"]).isEqualTo("signing_scope_changed")
-        }
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("signing_scope_changed")
     }
 
     @Test
@@ -867,12 +862,9 @@ internal class DefaultFlagsRepositoryTest {
 
         // Then
         assertThat(testedRepository.hasConfiguration()).isTrue()
-        argumentCaptor<() -> Map<String, Any?>> {
-            verify(mockDebugLogger).event(eq(FlagsDebugEvent.CACHE_READ_COMPLETED), capture())
-            val details = firstValue.invoke()
-            assertThat(details["outcome"]).isEqualTo("loaded")
-            assertThat(details["reason"]).isNull()
-        }
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("loaded")
+        assertThat(details["reason"]).isNull()
     }
 
     // region hasConfiguration

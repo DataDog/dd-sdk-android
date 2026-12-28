@@ -19,6 +19,7 @@ import com.datadog.android.flags.internal.signing.ResponseSigningSite
 import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.ResponseSigningTrustRoots
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -762,9 +763,9 @@ internal class PrecomputedAssignmentsDownloaderTest {
 
     @Test
     fun `M write the request without credential values W readPrecomputedFlags() {assignment token}`(
-        @StringForgery fakeToken: String,
-        @StringForgery fakeClientToken: String,
-        @StringForgery fakeQueryValue: String,
+        @StringForgery(regex = "[a-zA-Z0-9]{32}") fakeToken: String,
+        @StringForgery(regex = "[a-zA-Z0-9]{32}") fakeClientToken: String,
+        @StringForgery(regex = "[a-zA-Z0-9]{32}") fakeQueryValue: String,
         @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeUrl: String,
         @StringForgery fakeResponseBody: String
     ) {
@@ -784,7 +785,7 @@ internal class PrecomputedAssignmentsDownloaderTest {
         testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics, fakeToken)
 
         // Then
-        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_STARTED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.FETCH_STARTED)
         assertThat(details["endpoint"]).isEqualTo(fakeUrl.replaceFirst(".com/", ".com:443/"))
         assertThat(details["endpointQueryPresent"]).isEqualTo(true)
         assertThat(details["headerNames"] as List<*>).containsExactly("dd-client-token")
@@ -818,7 +819,7 @@ internal class PrecomputedAssignmentsDownloaderTest {
         testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
 
         // Then
-        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_STARTED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.FETCH_STARTED)
         assertThat(details["endpoint"]).isEqualTo("$fakeHost:443")
         assertThat(details["customEndpointConfigured"]).isEqualTo(true)
         assertThat(details.toString()).doesNotContain(fakePathSecret)
@@ -847,14 +848,14 @@ internal class PrecomputedAssignmentsDownloaderTest {
         }
 
         // Then
-        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_FAILED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.FETCH_FAILED)
         assertThat(details["errorType"]).isEqualTo(IOException::class.java.name)
         assertThat(details["message"]).isEqualTo(if (fakeCredentialed) null else fakeMessage)
     }
 
     @Test
     fun `M write the status without the body W readPrecomputedFlags() {error response}`(
-        @StringForgery fakeErrorBody: String,
+        @StringForgery(regex = "[a-zA-Z0-9]{32}") fakeErrorBody: String,
         @StringForgery(regex = "https://[a-z]+\\.com/[a-z]+") fakeUrl: String
     ) {
         // Given
@@ -868,7 +869,7 @@ internal class PrecomputedAssignmentsDownloaderTest {
         testedDownloader.readPrecomputedFlags(fakeEvaluationContext, fakeDatadogContext, fakeDiagnostics)
 
         // Then
-        val details = capturedDebugDetails(FlagsDebugEvent.FETCH_COMPLETED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.FETCH_COMPLETED)
         assertThat(details["httpStatus"]).isEqualTo(HTTP_SERVER_ERROR)
         assertThat(details["ok"]).isEqualTo(false)
         assertThat(details["authorizationRejected"]).isEqualTo(false)
@@ -878,12 +879,6 @@ internal class PrecomputedAssignmentsDownloaderTest {
     // endregion
 
     // region Helper methods
-
-    private fun capturedDebugDetails(event: String): Map<String, Any?> {
-        val details = argumentCaptor<() -> Map<String, Any?>>()
-        verify(mockDebugLogger).event(eq(event), details.capture())
-        return details.firstValue.invoke()
-    }
 
     private fun stubSuccessfulCall(
         body: String,

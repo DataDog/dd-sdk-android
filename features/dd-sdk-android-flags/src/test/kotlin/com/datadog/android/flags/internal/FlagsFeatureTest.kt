@@ -26,6 +26,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -125,14 +126,11 @@ internal class FlagsFeatureTest {
 
         // Then
         assertThat(result).isSameAs(mockExistingClient)
-        argumentCaptor<() -> Map<String, Any?>> {
-            verify(mockDebugLogger).event(eq(FlagsDebugEvent.INIT_FAILED), capture())
-            val details = firstValue.invoke()
-            assertThat(details["reason"]).isEqualTo("name_reused")
-            assertThat(details["configuration"]).isEqualTo("ignored")
-            assertThat(details["requestedExperimentationOptOutMode"]).isEqualTo(fakeRequestedMode)
-            assertThat(details["existingExperimentationOptOutMode"]).isEqualTo(fakeExistingMode)
-        }
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.INIT_FAILED)
+        assertThat(details["reason"]).isEqualTo("name_reused")
+        assertThat(details["configuration"]).isEqualTo("ignored")
+        assertThat(details["requestedExperimentationOptOutMode"]).isEqualTo(fakeRequestedMode)
+        assertThat(details["existingExperimentationOptOutMode"]).isEqualTo(fakeExistingMode)
     }
 
     @ParameterizedTest

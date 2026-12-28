@@ -10,6 +10,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
 import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
 import com.datadog.android.flags.internal.model.VariationType
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
@@ -869,7 +870,7 @@ internal class PrecomputeMapperTest {
         testedMapper.map(json)
 
         // Then
-        val details = capturedDebugDetails(FlagsDebugEvent.CONFIGURATION_DECODED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CONFIGURATION_DECODED)
         assertThat(details["flagCount"]).isEqualTo(1)
         val flag = (details["flags"] as Map<*, *>)[fakeFlagKey] as Map<*, *>
         assertThat(flag["variationValue"]).isEqualTo(fakeStringValue)
@@ -886,19 +887,13 @@ internal class PrecomputeMapperTest {
 
         // Then
         assertThat(result).isNull()
-        val details = capturedDebugDetails(FlagsDebugEvent.CONFIGURATION_DECODE_FAILED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CONFIGURATION_DECODE_FAILED)
         assertThat(details["errorType"]).isNotNull()
         if (fakeRedactErrors) {
             assertThat(details["message"]).isNull()
         } else {
             assertThat(details["message"]).isNotNull()
         }
-    }
-
-    private fun capturedDebugDetails(event: String): Map<String, Any?> {
-        val details = argumentCaptor<() -> Map<String, Any?>>()
-        verify(mockDebugLogger).event(eq(event), details.capture())
-        return details.firstValue.invoke()
     }
 
     // endregion

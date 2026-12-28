@@ -24,6 +24,7 @@ import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
 import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.flags.utils.DEBUG_RECORD_PREFIX
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
@@ -519,9 +520,5 @@ internal class FlagsClientTest {
             .filter { it.startsWith("$DEBUG_RECORD_PREFIX{") }
             .map { JSONObject(it.removePrefix(DEBUG_RECORD_PREFIX)) }
             .single { it.getString("event") == event }
-    }
-
-    companion object {
-        private const val DEBUG_RECORD_PREFIX = "${FlagsFeature.LOG_TAG} "
     }
 }

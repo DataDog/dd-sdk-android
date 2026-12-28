@@ -54,7 +54,9 @@ import com.datadog.android.flags.internal.signing.ResponseSigningState
 import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.flags.utils.stubThrowingDebugRecordSink
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.android.utils.verifyLog
@@ -3028,19 +3030,7 @@ internal class EvaluationsManagerTest {
         @Mock mockCallback: EvaluationContextCallback
     ) {
         // Given
-        whenever(
-            mockInternalLogger.log(
-                eq(InternalLogger.Level.DEBUG),
-                eq(InternalLogger.Target.USER),
-                any(),
-                anyOrNull(),
-                any(),
-                anyOrNull()
-            )
-        ) doAnswer {
-            it.getArgument<() -> String>(2).invoke()
-            error(fakeMessage)
-        }
+        mockInternalLogger.stubThrowingDebugRecordSink(fakeMessage)
         val debugLogger = LogcatFlagsDebugLogger(mockInternalLogger, mockTimeProvider, fakeClientName, fakeInstanceId)
         val stateManager = FlagsStateManager(
             DDCoreStateHolder.create(
@@ -3077,13 +3067,10 @@ internal class EvaluationsManagerTest {
             verify(mockAssignmentsDownloader).readPrecomputedFlags(eq(fakeContext), eq(fakeDatadogContext), capture())
             assertThat(firstValue.sdk.instanceId).isEqualTo(fakeInstanceId)
         }
-        argumentCaptor<() -> Map<String, Any?>> {
-            verify(mockDebugLogger).event(eq(FlagsDebugEvent.CONFIGURATION_INSTALLED), capture())
-            val details = firstValue.invoke()
-            assertThat(details["source"]).isEqualTo("network")
-            assertThat(details["flagCount"]).isEqualTo(0)
-            assertThat(details["state"]).isEqualTo("READY")
-        }
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CONFIGURATION_INSTALLED)
+        assertThat(details["source"]).isEqualTo("network")
+        assertThat(details["flagCount"]).isEqualTo(0)
+        assertThat(details["state"]).isEqualTo("READY")
     }
 
     @Test

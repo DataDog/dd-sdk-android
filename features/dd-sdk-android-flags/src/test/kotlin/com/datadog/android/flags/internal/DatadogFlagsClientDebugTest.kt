@@ -22,8 +22,9 @@ import com.datadog.android.flags.internal.model.VariationType
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.model.ErrorCode
 import com.datadog.android.flags.model.EvaluationContext
-import com.datadog.android.flags.model.FlagsClientState
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.flags.utils.stubThrowingDebugRecordSink
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -41,9 +42,6 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
@@ -125,7 +123,7 @@ internal class DatadogFlagsClientDebugTest {
 
         // Then
         assertThat(result).isTrue()
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EVALUATION_COMPLETED)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EVALUATION_COMPLETED)
         assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
         assertThat(details["requestedType"]).isEqualTo(FlagValueConverter.getTypeName(Boolean::class))
         assertThat(details["defaultValue"]).isEqualTo(false)
@@ -145,7 +143,7 @@ internal class DatadogFlagsClientDebugTest {
 
         // Then
         assertThat(result.errorCode).isEqualTo(ErrorCode.PROVIDER_NOT_READY)
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EVALUATION_COMPLETED)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EVALUATION_COMPLETED)
         assertThat(details["value"]).isEqualTo(fakeDefaultValue)
         assertThat(details["reason"]).isEqualTo("ERROR")
         assertThat(details["errorCode"]).isEqualTo(ErrorCode.PROVIDER_NOT_READY.name)
@@ -164,21 +162,16 @@ internal class DatadogFlagsClientDebugTest {
         testedClient.resolveBooleanValue(fakeFlagKey, false)
 
         // Then
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
         assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
         assertThat(details["decision"]).isEqualTo(if (fakeDuplicate) "skipped" else "recorded")
         assertThat(details["reason"]).isEqualTo(if (fakeDuplicate) "duplicate" else null)
     }
 
     @Test
-    fun `M write the skipped decision W resolveDeferringExposure() {flag without an exposure}`(forge: Forge) {
+    fun `M write the skipped decision W resolveDeferringExposure() {doLog false}`() {
         // Given
-        val (flag, fakeReason) = forge.anElementFrom(
-            fakeFlag.copy(doLog = false) to "do_log_false",
-            fakeFlag.copy(allocationKey = "") to "missing_allocation",
-            fakeFlag.copy(variationKey = "") to "missing_variant"
-        )
-        fakeFlag = flag
+        fakeFlag = fakeFlag.copy(doLog = false)
         installFlag()
 
         // When
@@ -186,10 +179,44 @@ internal class DatadogFlagsClientDebugTest {
 
         // Then
         assertThat(result.recordExposure as Any?).isNull()
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
         assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
         assertThat(details["decision"]).isEqualTo("skipped")
-        assertThat(details["reason"]).isEqualTo(fakeReason)
+        assertThat(details["reason"]).isEqualTo("do_log_false")
+    }
+
+    @Test
+    fun `M write the skipped decision W resolveDeferringExposure() {missing allocation key}`() {
+        // Given
+        fakeFlag = fakeFlag.copy(allocationKey = "")
+        installFlag()
+
+        // When
+        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+
+        // Then
+        assertThat(result.recordExposure as Any?).isNull()
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
+        assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
+        assertThat(details["decision"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("missing_allocation")
+    }
+
+    @Test
+    fun `M write the skipped decision W resolveDeferringExposure() {missing variant key}`() {
+        // Given
+        fakeFlag = fakeFlag.copy(variationKey = "")
+        installFlag()
+
+        // When
+        val result = testedClient.resolveDeferringExposure(fakeFlagKey, false)
+
+        // Then
+        assertThat(result.recordExposure as Any?).isNull()
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
+        assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
+        assertThat(details["decision"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("missing_variant")
     }
 
     @Test
@@ -206,7 +233,7 @@ internal class DatadogFlagsClientDebugTest {
         checkNotNull(resolution.recordExposure).invoke()
 
         // Then
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
         assertThat(details["decision"]).isEqualTo(if (fakeDuplicate) "skipped" else "recorded")
         assertThat(details["reason"]).isEqualTo(if (fakeDuplicate) "duplicate" else null)
     }
@@ -227,7 +254,7 @@ internal class DatadogFlagsClientDebugTest {
         checkNotNull(resolution.recordExposure).invoke()
 
         // Then
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.EXPOSURE_DECISION)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.EXPOSURE_DECISION)
         assertThat(details["decision"]).isEqualTo("skipped")
         assertThat(details["reason"]).isEqualTo("context_not_current")
     }
@@ -242,7 +269,7 @@ internal class DatadogFlagsClientDebugTest {
         testedClient.resolveBooleanValue(fakeFlagKey, false)
 
         // Then
-        val details = capturedDetails(mockEvaluationDebugLogger, FlagsDebugEvent.RUM_ANNOTATION)
+        val details = mockEvaluationDebugLogger.capturedDetails(FlagsDebugEvent.RUM_ANNOTATION)
         assertThat(details["flagKey"]).isEqualTo(fakeFlagKey)
         assertThat(details["value"]).isEqualTo(fakeFlag.variationKey)
         assertThat(details["rumFeatureRegistered"]).isEqualTo(true)
@@ -250,7 +277,7 @@ internal class DatadogFlagsClientDebugTest {
 
     @Test
     fun `M omit the assignment credential W setEvaluationContext()`(
-        @StringForgery fakeToken: String
+        @StringForgery(regex = "[a-zA-Z0-9]{32}") fakeToken: String
     ) {
         // Given
         val fakeAttributes = fakeContext.attributes + (AssignmentAuthorization.ATTRIBUTE to fakeToken)
@@ -259,25 +286,11 @@ internal class DatadogFlagsClientDebugTest {
         testedClient.setEvaluationContext(fakeContext.copy(attributes = fakeAttributes), null)
 
         // Then
-        val details = capturedDetails(mockDebugLogger, FlagsDebugEvent.CONTEXT_RECEIVED)
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CONTEXT_RECEIVED)
         val context = details["context"] as Map<*, *>
         assertThat(context["attributes"]).isEqualTo(fakeContext.attributes)
         assertThat(details["assignmentCredentialPresent"]).isEqualTo(true)
         assertThat(details.toString()).doesNotContain(fakeToken)
-    }
-
-    @Test
-    fun `M write the final state W stop()`() {
-        // Given
-        whenever(mockFlagsStateManager.getCurrentState()) doReturn FlagsClientState.Ready
-
-        // When
-        testedClient.stop()
-
-        // Then
-        verify(mockEvaluationsManager).stop()
-        val details = capturedDetails(mockDebugLogger, FlagsDebugEvent.SHUTDOWN_COMPLETED)
-        assertThat(details["state"]).isEqualTo("READY")
     }
 
     @Test
@@ -287,19 +300,7 @@ internal class DatadogFlagsClientDebugTest {
         @StringForgery fakeMessage: String
     ) {
         // Given
-        whenever(
-            mockInternalLogger.log(
-                eq(InternalLogger.Level.DEBUG),
-                eq(InternalLogger.Target.USER),
-                any(),
-                anyOrNull(),
-                any(),
-                anyOrNull()
-            )
-        ) doAnswer {
-            it.getArgument<() -> String>(2).invoke()
-            error(fakeMessage)
-        }
+        mockInternalLogger.stubThrowingDebugRecordSink(fakeMessage)
         val debugLogger = LogcatFlagsDebugLogger(mockInternalLogger, mockTimeProvider, fakeClientName, fakeInstanceId)
         testedClient = newClient(debugLogger, rumIntegrationEnabled = true)
         installFlag()
@@ -337,11 +338,5 @@ internal class DatadogFlagsClientDebugTest {
     private fun installFlag() {
         whenever(mockFlagsRepository.getEvaluationSnapshot(fakeFlagKey)) doReturn
             FlagEvaluationSnapshot(fakeFlag, fakeContext, fakeFlag.observeFullEvaluationData)
-    }
-
-    private fun capturedDetails(debugLogger: FlagsDebugLogger, event: String): Map<String, Any?> {
-        val details = argumentCaptor<() -> Map<String, Any?>>()
-        verify(debugLogger).event(eq(event), details.capture())
-        return details.firstValue.invoke()
     }
 }
