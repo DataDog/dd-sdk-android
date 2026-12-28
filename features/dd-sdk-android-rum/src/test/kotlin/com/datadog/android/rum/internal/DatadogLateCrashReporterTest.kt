@@ -47,6 +47,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.Mock
 import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -1615,8 +1616,10 @@ internal class DatadogLateCrashReporterTest {
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @MethodSource("traceInputStreamExceptions")
     fun `M send RUM error without threads W handleAnrCrash() { opening trace throws }`(
+        fakeException: Exception,
         @Forgery viewEvent: ViewEvent,
         forge: Forge
     ) {
@@ -1638,11 +1641,6 @@ internal class DatadogLateCrashReporterTest {
 
         whenever(mockRumEventDeserializer.deserialize(fakeViewEventJson)) doReturn fakeViewEvent
 
-        val fakeException = forge.anElementFrom(
-            IOException(),
-            IllegalArgumentException(),
-            SecurityException()
-        )
         val mockAnrExitInfo = mock<ApplicationExitInfo>().apply {
             whenever(traceInputStream) doThrow fakeException
             whenever(timestamp) doReturn fakeTimestamp
@@ -1664,17 +1662,12 @@ internal class DatadogLateCrashReporterTest {
             assertThat(secondValue).isInstanceOf(ViewEvent::class.java)
         }
 
-        argumentCaptor<() -> String> {
-            verify(mockInternalLogger).log(
-                level = eq(InternalLogger.Level.ERROR),
-                target = eq(InternalLogger.Target.USER),
-                messageBuilder = capture(),
-                throwable = eq(fakeException),
-                onlyOnce = eq(false),
-                additionalProperties = isNull()
-            )
-            assertThat(firstValue()).isEqualTo(DatadogLateCrashReporter.OPEN_ANR_TRACE_ERROR)
-        }
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogLateCrashReporter.OPEN_ANR_TRACE_ERROR,
+            throwable = fakeException
+        )
     }
 
     @Test
@@ -2031,5 +2024,12 @@ internal class DatadogLateCrashReporterTest {
         private const val MIN_SERVER_TIME_MS = 1_000_000_000_000L
         private const val MAX_SERVER_TIME_MS = 2_000_000_000_000L
         private val MAX_SERVER_OFFSET_MS = TimeUnit.HOURS.toMillis(24)
+
+        @JvmStatic
+        fun traceInputStreamExceptions(): List<Exception> = listOf(
+            IOException(),
+            IllegalArgumentException(),
+            SecurityException()
+        )
     }
 }
