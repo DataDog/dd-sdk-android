@@ -98,5 +98,10 @@ interface Feature {
          * Same as [Feature.SESSION_REPLAY_FEATURE_NAME], but hosts Session Replay events coming from WebView.
          */
         const val WEB_SESSION_REPLAY_FEATURE_NAME: String = "web-replay"
+
+        /**
+         * Same as [Feature.PROFILING_FEATURE_NAME], but hosts Profiling events coming from WebView.
+         */
+        const val WEB_PROFILING_FEATURE_NAME: String = "web-profiling"
     }
 }

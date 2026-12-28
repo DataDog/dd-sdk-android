@@ -256,7 +256,7 @@ object WebViewTracking {
 
     private fun resolveProfilingFeature(sdkCore: FeatureSdkCore): WebViewProfilingFeature? {
         (
-            sdkCore.getFeature(WebViewProfilingFeature.WEB_PROFILING_FEATURE_NAME)
+            sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
                 ?.unwrap<StorageBackedFeature>() as? WebViewProfilingFeature
             )?.let {
             return it

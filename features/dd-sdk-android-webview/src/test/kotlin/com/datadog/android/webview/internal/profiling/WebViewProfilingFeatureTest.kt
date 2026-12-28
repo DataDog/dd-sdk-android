@@ -7,6 +7,7 @@
 package com.datadog.android.webview.internal.profiling
 
 import android.content.Context
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.NoOpDataWriter
 import org.assertj.core.api.Assertions.assertThat
@@ -42,7 +43,7 @@ internal class WebViewProfilingFeatureTest {
     fun `M provide feature name W name`() {
         // When / Then
         assertThat(testedFeature.name)
-            .isEqualTo(WebViewProfilingFeature.WEB_PROFILING_FEATURE_NAME)
+            .isEqualTo(Feature.WEB_PROFILING_FEATURE_NAME)
     }
 
     @Test

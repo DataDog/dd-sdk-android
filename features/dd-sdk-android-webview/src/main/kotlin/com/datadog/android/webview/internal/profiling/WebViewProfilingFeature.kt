@@ -7,6 +7,7 @@
 package com.datadog.android.webview.internal.profiling
 
 import android.content.Context
+import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.DataWriter
@@ -23,7 +24,7 @@ internal class WebViewProfilingFeature(
 
     // region Feature
 
-    override val name: String = WEB_PROFILING_FEATURE_NAME
+    override val name: String = Feature.WEB_PROFILING_FEATURE_NAME
 
     override val storageConfiguration: FeatureStorageConfiguration = STORAGE_CONFIGURATION
 
@@ -40,7 +41,6 @@ internal class WebViewProfilingFeature(
     // endregion
 
     companion object {
-        internal const val WEB_PROFILING_FEATURE_NAME = "web-profiling"
         private const val MAX_ITEM_SIZE_BYTES = 10L * 1024 * 1024
         private const val MAX_BATCH_SIZE_BYTES = 10L * 1024 * 1024
         private const val MAX_ITEMS_PER_BATCH = 1

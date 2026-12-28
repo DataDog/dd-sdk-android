@@ -94,7 +94,7 @@ internal class WebViewProfilingEventConsumerTest {
         fakeRumContext = fakeRumContext.copy(sessionState = RumSessionState.TRACKED)
         whenever(mockRumContextProvider.getRumContext(fakeDatadogContext)) doReturn fakeRumContext
         whenever(
-            mockSdkCore.getFeature(WebViewProfilingFeature.WEB_PROFILING_FEATURE_NAME)
+            mockSdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
         ) doReturn mockWebProfilingFeatureScope
         whenever(mockEventWriteScope.invoke(any())) doAnswer {
             val callback = it.getArgument<(EventBatchWriter) -> Unit>(0)
@@ -137,7 +137,7 @@ internal class WebViewProfilingEventConsumerTest {
     fun `M do nothing W consume() { web profiling feature not registered }`() {
         // Given
         whenever(
-            mockSdkCore.getFeature(WebViewProfilingFeature.WEB_PROFILING_FEATURE_NAME)
+            mockSdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
         ) doReturn null
 
         // When
