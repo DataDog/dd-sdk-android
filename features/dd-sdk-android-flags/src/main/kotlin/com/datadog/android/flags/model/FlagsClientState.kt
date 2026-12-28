@@ -42,5 +42,6 @@ sealed class FlagsClientState {
      *
      * @param error The error that caused the transition to this state, or null if unknown.
      */
+    @Suppress("ForbiddenPublicDataClass")
     data class Error(val error: Throwable? = null) : FlagsClientState()
 }

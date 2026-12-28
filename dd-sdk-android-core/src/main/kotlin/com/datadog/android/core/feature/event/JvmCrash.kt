@@ -16,6 +16,7 @@ sealed class JvmCrash {
     abstract val message: String
     abstract val threads: List<ThreadDump>
 
+    @Suppress("ForbiddenPublicDataClass")
     data class Rum(
         override val throwable: Throwable,
         override val message: String,

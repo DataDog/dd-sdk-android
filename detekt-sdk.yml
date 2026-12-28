@@ -57,5 +57,30 @@ datadog:
     internalPackagePrefix: 'com.datadog'
     treatUnknownFunctionAsThrowing: true
 
+libraries:
+  active: true
+  excludes:
+    - '**/build/**'
+    - '**/build-logic/**'
+    - '**/test/**'
+    - '**/testDebug/**'
+    - '**/testRelease/**'
+    - '**/androidTest/**'
+    - '**/testFixtures/**'
+    - '**/*.kts'
+    - '**/instrumented/**'
+    - '**/reliability/**'
+    - '**/sample/**'
+    - '**/tools/**'
+  ForbiddenPublicDataClass:
+    active: true
+    ignoreAnnotated: ['InternalApi']
+    ignorePackages: []
+    excludes: ['**/dd-sdk-android-internal/**']
+  LibraryCodeMustSpecifyReturnType:
+    active: false
+  LibraryEntitiesShouldNotBePublic:
+    active: false
+
 datadog-test-pyramid:
   active: false

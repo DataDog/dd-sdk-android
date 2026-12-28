@@ -28,6 +28,7 @@ import kotlin.jvm.Throws
  * @property email the email address of the user, or null
  * @property additionalProperties a dictionary of custom properties attached to the current user
  */
+@Suppress("ForbiddenPublicDataClass")
 data class UserInfo(
     val anonymousId: String? = null,
     val id: String? = null,

@@ -25,6 +25,7 @@ package com.datadog.android.flags.model
  *   These attributes provide additional context for flag evaluation rules and can include
  *   user properties, device information, or any other relevant contextual data.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class EvaluationContext(
     /**
      * The unique identifier used for targeting and bucketing flag evaluation.

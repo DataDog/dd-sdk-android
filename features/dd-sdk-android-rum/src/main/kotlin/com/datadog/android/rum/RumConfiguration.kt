@@ -41,6 +41,7 @@ import com.datadog.android.telemetry.model.TelemetryConfigurationEvent
  * Describes configuration to be used for the RUM feature.
  */
 @ExposedCopyVisibility
+@Suppress("ForbiddenPublicDataClass")
 data class RumConfiguration internal constructor(
     internal val applicationId: String,
     internal val featureConfiguration: RumFeature.Configuration
