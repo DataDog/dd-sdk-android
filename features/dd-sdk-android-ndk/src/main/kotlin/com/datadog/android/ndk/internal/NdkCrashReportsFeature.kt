@@ -26,14 +26,20 @@ import java.util.concurrent.TimeUnit
 internal class NdkCrashReportsFeature(
     private val sdkCore: FeatureSdkCore
 ) : Feature, TrackingConsentProviderCallback {
-    private var nativeLibraryLoaded = false
+    @Volatile
+    internal var nativeLibraryLoaded = false
+
+    @Volatile
+    internal var signalHandlerRegistered = false
 
     override val name: String = Feature.NDK_CRASH_REPORTS_FEATURE_NAME
 
     // region Feature
     @Suppress("ReturnCount")
     override fun onInitialize(appContext: Context) {
-        loadNativeLibrary(sdkCore.internalLogger)
+        if (!nativeLibraryLoaded) {
+            loadNativeLibrary(sdkCore.internalLogger)
+        }
         if (!nativeLibraryLoaded) {
             return
         }
@@ -68,18 +74,39 @@ internal class NdkCrashReportsFeature(
         val nowElapsedNs = sdkCore.timeProvider.getDeviceElapsedTimeNanos()
         val appStartTimestamp =
             TimeUnit.MILLISECONDS.toNanos(nowMs) - nowElapsedNs + sdkCore.appStartTimeNs
-        registerSignalHandler(
-            ndkCrashesDirs.absolutePath,
-            consentToInt(internalSdkCore.trackingConsent),
-            TimeUnit.NANOSECONDS.toMillis(appStartTimestamp)
-        )
+        try {
+            registerSignalHandler(
+                ndkCrashesDirs.absolutePath,
+                consentToInt(internalSdkCore.trackingConsent),
+                TimeUnit.NANOSECONDS.toMillis(appStartTimestamp)
+            )
+            signalHandlerRegistered = true
+        } catch (e: UnsatisfiedLinkError) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { ERROR_REGISTERING_SIGNAL_HANDLER_MESSAGE },
+                e
+            )
+        }
     }
 
     override fun onStop() {
-        if (!nativeLibraryLoaded) {
+        if (!nativeLibraryLoaded || !signalHandlerRegistered) {
             return
         }
-        unregisterSignalHandler()
+        try {
+            unregisterSignalHandler()
+        } catch (e: UnsatisfiedLinkError) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { ERROR_UNREGISTERING_SIGNAL_HANDLER_MESSAGE },
+                e
+            )
+        } finally {
+            signalHandlerRegistered = false
+        }
     }
 
     // endregion
@@ -87,10 +114,20 @@ internal class NdkCrashReportsFeature(
     // region TrackingConsentProviderCallback
 
     override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
-        if (!nativeLibraryLoaded) {
+        if (!nativeLibraryLoaded || !signalHandlerRegistered) {
             return
         }
-        updateTrackingConsent(consentToInt(newConsent))
+        try {
+            updateTrackingConsent(consentToInt(newConsent))
+        } catch (e: UnsatisfiedLinkError) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { ERROR_UPDATING_TRACKING_CONSENT_MESSAGE },
+                e,
+                onlyOnce = true
+            )
+        }
     }
 
     internal fun consentToInt(newConsent: TrackingConsent): Int {
@@ -143,8 +180,14 @@ internal class NdkCrashReportsFeature(
 
     internal companion object {
         internal const val NDK_CRASH_REPORTS_FOLDER = "ndk_crash_reports_v2"
-        private const val ERROR_LOADING_NATIVE_MESSAGE =
+        internal const val ERROR_LOADING_NATIVE_MESSAGE =
             "We could not load the native library for NDK crash reporting."
+        internal const val ERROR_REGISTERING_SIGNAL_HANDLER_MESSAGE =
+            "We could not register the NDK crash signal handler."
+        internal const val ERROR_UNREGISTERING_SIGNAL_HANDLER_MESSAGE =
+            "We could not unregister the NDK crash signal handler."
+        internal const val ERROR_UPDATING_TRACKING_CONSENT_MESSAGE =
+            "We could not update the tracking consent for NDK crash reporting."
         internal const val NO_SDK_ROOT_DIR_MESSAGE =
             "Cannot get a directory for SDK data storage. Please make sure that SDK is initialized."
         internal const val TRACKING_CONSENT_PENDING = 0
