@@ -72,6 +72,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito
 import org.mockito.junit.jupiter.MockitoExtension
@@ -469,19 +470,34 @@ internal class LegacyProgressTest {
         tested.assertResolvedAndIdle()
     }
 
-    @Test
-    fun `M drain mixed resources and become idle W onDraw { custom backlog and quiet screen }`() {
+    @ParameterizedTest
+    @ValueSource(ints = [65, 1025])
+    fun `M drain mixed resources and become idle W onDraw { custom backlog and quiet screen }`(customCount: Int) {
         // Given
         val tested = Scenario(65, resourceContextDelayNs = 2000 * MS)
-        tested.enqueueCustomResources(65)
+        tested.enqueueCustomResources(customCount)
 
         // When
         tested.startAndDrain()
 
         // Then
         tested.assertResolvedAndIdle()
-        tested.assertResourceWrites(130)
+        tested.assertResourceWrites(65 + customCount)
         tested.assertEncodedOnce()
+    }
+
+    @Test
+    fun `M retain final snapshot W onDraw { custom resource head waits beyond event expiry }`() {
+        // Given
+        val tested = Scenario(1, resourceContextDelayNs = 2000 * MS)
+        tested.enqueueCustomResources(65)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertQuiescent()
+        tested.assertResolvedAndIdle()
     }
 
     private inner class Scenario(
@@ -541,6 +557,7 @@ internal class LegacyProgressTest {
         private val queue: RecordedDataQueueHandler
         private var latest: SnapshotRecordedDataQueueItem? = null
         private var captures = 0
+        private var deliveredLegacySnapshots = 0
         private val captureStarts = mutableListOf<Long>()
         private var contentOffset = 0
         private var masked = false
@@ -596,13 +613,26 @@ internal class LegacyProgressTest {
                 processor,
                 RumContextDataHandler(rumProvider, clock, mockLogger),
                 mockLogger,
-                InlineExecutor(),
+                if (storedResources == null) {
+                    InlineExecutor()
+                } else {
+                    mock {
+                        on { execute(any()) } doAnswer { call ->
+                            val task = call.getArgument<Runnable>(0)
+                            loop.schedule(0) { task.run() }
+                            null
+                        }
+                    }
+                },
                 ConcurrentLinkedQueue(),
                 clock,
                 telemetrySampleRate = 0f
             )
+            whenever(processor.tryProcessResources(any(), any())) doAnswer {
+                checkNotNull(storedResources).processQueuedResource(it.getArgument(0), it.getArgument(1))
+            }
             whenever(processor.processScreenSnapshots(any())) doAnswer {
-                latest = it.getArgument(0); Unit
+                latest = it.getArgument(0); deliveredLegacySnapshots++; Unit
             }
             val caches =
                 BitmapCachesManager(ResourcesLRUCache(), BitmapPool(), mockLogger, ResourceDrawableKeyGenerator())
@@ -716,7 +746,7 @@ internal class LegacyProgressTest {
 
         fun start() { listener.onDraw() }
 
-        fun enqueueCustomResources(count: Int) { checkNotNull(storedResources).registerCustomBatch(count) }
+        fun enqueueCustomResources(count: Int) { checkNotNull(storedResources).enqueueCustomOn(queue, count) }
 
         fun assertResourceWrites(expectedCount: Int) {
             checkNotNull(storedResources).assertBoundedAndIdle(expectedCount)
@@ -733,7 +763,7 @@ internal class LegacyProgressTest {
             start(); loop.drain()
             println(
                 "legacy inputs=$count captures=$captures encodings=${attempts.values.sum()} " +
-                    "peak=${worker.peakPending} registered=${registered.size} events=${loop.executed}"
+                    "peak=${worker.peakPending} registered=${registered.size} snapshots=$deliveredLegacySnapshots events=${loop.executed}"
             )
         }
 

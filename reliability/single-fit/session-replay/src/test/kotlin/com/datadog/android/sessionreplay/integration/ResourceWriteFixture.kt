@@ -22,6 +22,7 @@ import com.datadog.android.core.internal.persistence.Deserializer
 import com.datadog.android.core.persistence.Serializer
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.async.RecordedDataQueueHandler
+import com.datadog.android.sessionreplay.internal.async.ResourceRecordedDataQueueItem
 import com.datadog.android.sessionreplay.internal.processor.RecordedDataProcessor
 import com.datadog.android.sessionreplay.internal.processor.RumContextDataHandler
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
@@ -171,6 +172,16 @@ internal class ResourceWriteFixture(
         clock,
         telemetrySampleRate = 0f
     )
+
+    fun processQueuedResource(item: ResourceRecordedDataQueueItem, ready: () -> Unit): Boolean =
+        processor.tryProcessResources(item, ready)
+
+    fun enqueueCustomOn(target: RecordedDataQueueHandler, count: Int) {
+        repeat(count) { id ->
+            val svg = "<svg data-resource-id=\"$id\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"
+            target.addResourceItem("custom-$id", svg.toByteArray(), "image/svg+xml")
+        }
+    }
 
     fun isCurrent(identifier: String): Boolean = hashes.isPreviouslySentResource(identifier)
 

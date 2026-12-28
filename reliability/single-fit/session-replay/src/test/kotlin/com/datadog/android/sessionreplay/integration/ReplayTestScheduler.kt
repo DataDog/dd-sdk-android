@@ -47,10 +47,13 @@ internal class ReplayTestScheduler : CaptureTaskScheduler, CaptureTimeProvider {
     fun drain() {
         var steps = 0
         while (tasks.isNotEmpty()) {
-            check(++steps < 20_000) { "SDK did not quiesce; pending=${tasks.size}" }
+            check(++steps < 30_000) { "SDK did not quiesce; pending=${tasks.size}" }
             val next = tasks.remove()
             nowNs = maxOf(nowNs, next.dueNs)
-            if (!next.cancelled) { executed++; next.action() }
+            if (!next.cancelled) {
+                executed++
+                next.action()
+            }
         }
     }
 }
@@ -80,11 +83,17 @@ internal class ReplayImageWorker(
         peakPending = maxOf(peakPending, pending)
         val endNs = maxOf(loop.nowNs, nextAvailableNs ?: (loop.nowNs + initialStallNs)) + stepNs
         nextAvailableNs = endNs
-        loop.schedule(endNs - loop.nowNs) { pending--; command.run() }
+        loop.schedule(endNs - loop.nowNs) {
+            pending--
+            command.run()
+        }
     }
 
     override fun shutdown() { stopped = true }
-    override fun shutdownNow(): List<Runnable> { shutdown(); return emptyList() }
+    override fun shutdownNow(): List<Runnable> {
+        shutdown()
+        return emptyList()
+    }
     override fun isShutdown(): Boolean = stopped
     override fun isTerminated(): Boolean = stopped && pending == 0
     override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = isTerminated

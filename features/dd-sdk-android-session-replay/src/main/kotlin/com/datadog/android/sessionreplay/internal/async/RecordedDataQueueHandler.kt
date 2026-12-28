@@ -195,30 +195,37 @@ internal class RecordedDataQueueHandler(
 
     @WorkerThread
     private fun processPendingItems() {
-        while (recordedDataQueue.isNotEmpty()) {
-            // peeking is safe here because we are in a synchronized block,
-            // and we check for isEmpty first
-            @Suppress("UnsafeThirdPartyFunctionCall")
-            val nextItem = recordedDataQueue.peek()
-
-            if (nextItem != null) {
-                // Content-addressed resources remain useful after event expiry, including a downstream stall.
-                val nextItemAgeInNs = timeProvider.getDeviceElapsedTimeNanos() - nextItem.creationTimestampInNs
-                if (!nextItem.isValid()) {
-                    if (sampler.sample(Unit)) {
-                        logInvalidQueueItemException(nextItem)
-                    }
-                    recordedDataQueue.poll()
-                } else if (nextItem !is ResourceRecordedDataQueueItem && nextItemAgeInNs > MAX_DELAY_NS) {
-                    if (sampler.sample(Unit)) {
-                        logExpiredItemException(nextItemAgeInNs)
-                    }
-                    recordedDataQueue.poll()
-                } else if (nextItem.isReady() && processItem(nextItem)) {
-                    recordedDataQueue.poll()
-                } else {
-                    break
+        @Suppress("UnsafeThirdPartyFunctionCall") // ConcurrentLinkedQueue supports removable iterators.
+        val items = recordedDataQueue.iterator()
+        var resourcesDeferred = false
+        while (!isStopped && items.hasNext()) {
+            @Suppress("UnsafeThirdPartyFunctionCall") // hasNext() retains the next concurrent-queue element.
+            val item = items.next()
+            // Resource availability survives an event deadline; only records need an age check.
+            val ageNs = if (item is ResourceRecordedDataQueueItem) {
+                0L
+            } else {
+                timeProvider.getDeviceElapsedTimeNanos() - item.creationTimestampInNs
+            }
+            val consumed = when {
+                !item.isValid() -> {
+                    if (sampler.sample(Unit)) logInvalidQueueItemException(item)
+                    true
                 }
+                item !is ResourceRecordedDataQueueItem && ageNs > MAX_DELAY_NS -> {
+                    if (sampler.sample(Unit)) logExpiredItemException(ageNs)
+                    true
+                }
+                item is ResourceRecordedDataQueueItem -> {
+                    // Keep resource FIFO without holding ready records behind storage admission.
+                    if (resourcesDeferred) false else processItem(item).also { resourcesDeferred = !it }
+                }
+                !item.isReady() -> return
+                else -> processItem(item)
+            }
+            if (consumed) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // One remove per next(); supported by ConcurrentLinkedQueue.
+                items.remove()
             }
         }
     }
