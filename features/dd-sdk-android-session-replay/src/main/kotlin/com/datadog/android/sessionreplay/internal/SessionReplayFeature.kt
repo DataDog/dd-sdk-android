@@ -34,7 +34,6 @@ import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRe
 import com.datadog.android.sessionreplay.internal.net.BatchesToSegmentsMapper
 import com.datadog.android.sessionreplay.internal.net.CompositionBatchRecovery
 import com.datadog.android.sessionreplay.internal.net.SegmentRequestFactory
-import com.datadog.android.sessionreplay.internal.processor.DefaultResourceProcessor
 import com.datadog.android.sessionreplay.internal.processor.NoOpResourceProcessor
 import com.datadog.android.sessionreplay.internal.processor.ResourceProcessor
 import com.datadog.android.sessionreplay.internal.recorder.NoOpRecorder
@@ -192,10 +191,6 @@ internal class SessionReplayFeature(
         val sessionReplayRecordWriter = createDataWriter()
         dataWriter = sessionReplayRecordWriter
         embeddedContentRecordWriter = sessionReplayRecordWriter
-        resourceProcessor = DefaultResourceProcessor(
-            resourceDataStoreManager = resourceDataStoreManager,
-            resourcesWriter = resourcesFeature.dataWriter
-        )
         sdkCore.setContextUpdateReceiver(rumContextProvider)
         sessionReplayRecorder =
             recorderProvider.provideSessionReplayRecorder(
@@ -206,6 +201,7 @@ internal class SessionReplayFeature(
                 application = appContext,
                 embeddedContentSlotRegistry = embeddedContentSlotRegistry
             )
+        resourceProcessor = sessionReplayRecorder
         sessionReplayRecorder.registerCallbacks()
         initialized.set(true)
         // useContextThread = false, because the read will be on the same caller thread (in a WebViewTracking) during

@@ -469,6 +469,21 @@ internal class LegacyProgressTest {
         tested.assertResolvedAndIdle()
     }
 
+    @Test
+    fun `M drain mixed resources and become idle W onDraw { custom backlog and quiet screen }`() {
+        // Given
+        val tested = Scenario(65, resourceContextDelayNs = 2000 * MS)
+        tested.enqueueCustomResources(65)
+
+        // When
+        tested.startAndDrain()
+
+        // Then
+        tested.assertResolvedAndIdle()
+        tested.assertResourceWrites(130)
+        tested.assertEncodedOnce()
+    }
+
     private inner class Scenario(
         private val count: Int,
         private var failures: Int = 0,
@@ -700,6 +715,8 @@ internal class LegacyProgressTest {
         }
 
         fun start() { listener.onDraw() }
+
+        fun enqueueCustomResources(count: Int) { checkNotNull(storedResources).registerCustomBatch(count) }
 
         fun assertResourceWrites(expectedCount: Int) {
             checkNotNull(storedResources).assertBoundedAndIdle(expectedCount)

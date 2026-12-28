@@ -322,6 +322,11 @@ internal class SessionReplayRecorder : OnWindowRefreshedCallback, Recorder {
         resourceResolver.stopImageWork(cancelQueued = true)
     }
 
+    override fun process(identifier: String, data: ByteArray, mimeType: String?) {
+        recordedDataQueueHandler.addResourceItemFromEmbeddedContent(identifier, data, mimeType)
+        recordedDataQueueHandler.tryToConsumeItems()
+    }
+
     override fun registerCallbacks() {
         appContext.registerActivityLifecycleCallbacks(sessionReplayLifecycleCallback)
         resourceResolver.registerCallbacks()

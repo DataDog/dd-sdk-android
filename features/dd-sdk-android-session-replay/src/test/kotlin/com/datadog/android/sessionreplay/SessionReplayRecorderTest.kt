@@ -138,6 +138,22 @@ internal class SessionReplayRecorderTest {
     }
 
     @Test
+    fun `M enqueue embedded resource and request drain W process`(
+        @StringForgery identifier: String,
+        @StringForgery payload: String
+    ) {
+        // Given
+        val data = payload.toByteArray()
+
+        // When
+        testedSessionReplayRecorder.process(identifier, data, null)
+
+        // Then
+        verify(mockRecordedDataQueueHandler).addResourceItemFromEmbeddedContent(identifier, data, null)
+        verify(mockRecordedDataQueueHandler).tryToConsumeItems()
+    }
+
+    @Test
     fun `M also intercept an already-open untracked window W resumeRecorders`(forge: Forge) {
         // Given
         val mockDialogWindow: Window = mock()

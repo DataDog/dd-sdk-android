@@ -21,6 +21,12 @@ internal interface ResourcesWriter {
         onResult(true)
     }
 
+    /** False defers admission; the caller retains the resource until [onReady] requests another attempt. */
+    fun tryWrite(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit, onReady: () -> Unit): Boolean {
+        write(enrichedResource, onResult)
+        return true
+    }
+
     /** The caller already owns an image-work slot through [onResult]. */
     fun writeImage(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
         write(enrichedResource, onResult)

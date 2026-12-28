@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 internal class ImageWorkExecutor(
     private val delegate: ExecutorService,
     internal val maxEncodedBytes: Long = minOf(MAX_ENCODED_BYTES, Runtime.getRuntime().maxMemory() / HEAP_FRACTION),
-    private val maxResourceBytes: Long = ResourcesFeature.STORAGE_CONFIGURATION.maxItemSize
+    internal val maxResourceBytes: Long = ResourcesFeature.STORAGE_CONFIGURATION.maxItemSize
 ) : AbstractExecutorService() {
     private val lock = Any()
     private val reservations = mutableSetOf<Reservation>()
@@ -37,20 +37,29 @@ internal class ImageWorkExecutor(
 
     /** Encoding reserves the maximum accepted output before compression; custom resources reserve their actual size. */
     fun reserveEncodedResource(byteCount: Int, fromImage: Boolean): EncodedReservation? = synchronized(lock) {
+        reserveEncodedResource(byteCount, fromImage, reservation = null)
+    }
+
+    @Suppress("ReturnCount") // Each failed budget guard leaves admission unchanged.
+    private fun reserveEncodedResource(
+        byteCount: Int,
+        fromImage: Boolean,
+        reservation: Reservation?
+    ): EncodedReservation? {
         val size = byteCount.toLong()
         when {
-            size > maxResourceBytes -> return@synchronized null
+            size > maxResourceBytes -> return null
             fromImage -> {
                 if (encoding?.state != State.RUNNING || (size > encodingHeadroom && encodedBytes != 0L)) {
-                    return@synchronized null
+                    return null
                 }
                 encodingHeadroom = (encodingHeadroom - size).coerceAtLeast(0L)
             }
             encodedBytes + encodingHeadroom > 0L &&
-                encodedBytes + encodingHeadroom + size > maxEncodedBytes -> return@synchronized null
+                encodedBytes + encodingHeadroom + size > maxEncodedBytes -> return null
         }
         encodedBytes += size
-        EncodedReservation(size)
+        return EncodedReservation(size, reservation)
     }
 
     private fun claimEncoding(reservation: Reservation): Boolean {
@@ -90,7 +99,10 @@ internal class ImageWorkExecutor(
         if (drained) delegate.shutdown()
     }
 
-    internal inner class EncodedReservation(private val bytes: Long) {
+    internal inner class EncodedReservation(
+        private val bytes: Long,
+        private val reservation: Reservation?
+    ) {
         private var released = false
 
         fun release() {
@@ -101,6 +113,7 @@ internal class ImageWorkExecutor(
                 completed++
                 waiting.values.toList().also { waiting.clear() }
             }
+            reservation?.release()
             resumeEncoding()
             callbacks.forEach { it() }
         }
@@ -170,6 +183,16 @@ internal class ImageWorkExecutor(
                     reservations.add(it)
                 }
             }
+        }
+
+        /** Atomically admits custom payload bytes and their job, without publishing a transient release on refusal. */
+        fun reserveEncodedResource(byteCount: Int): EncodedReservation? = synchronized(lock) {
+            if (!active || isShutdown || reservations.size >= MAX_IMAGE_WORK) return@synchronized null
+            val reservation = Reservation(this)
+            val bytes = reserveEncodedResource(byteCount, fromImage = false, reservation) ?: return@synchronized null
+            @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable identity set.
+            reservations.add(reservation)
+            bytes
         }
 
         // The observed version closes the completion-before-registration race. A byte-budget refusal also waits

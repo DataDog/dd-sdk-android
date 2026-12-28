@@ -55,6 +55,10 @@ internal class RecordedDataProcessor(
     }
 
     @WorkerThread
+    internal fun tryProcessResources(item: ResourceRecordedDataQueueItem, onReady: () -> Unit): Boolean =
+        resourceProcessor.tryProcess(item.identifier, item.resourceData, item.mimeType, onReady)
+
+    @WorkerThread
     override fun processScreenSnapshots(
         item: SnapshotRecordedDataQueueItem
     ) {

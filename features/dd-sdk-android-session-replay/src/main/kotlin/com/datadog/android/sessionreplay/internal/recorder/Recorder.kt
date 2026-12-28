@@ -6,10 +6,14 @@
 
 package com.datadog.android.sessionreplay.internal.recorder
 
+import com.datadog.android.sessionreplay.internal.processor.ResourceProcessor
 import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
-internal interface Recorder {
+internal interface Recorder : ResourceProcessor {
+    /** Embedded ingress has already validated the application and session when receiving this resource. */
+    override fun process(identifier: String, data: ByteArray, mimeType: String?) = Unit
+
     fun registerCallbacks()
 
     fun unregisterCallbacks()

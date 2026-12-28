@@ -56,6 +56,52 @@ internal class ResourceProcessorTest {
     }
 
     @Test
+    fun `M keep deferred resource eligible W tryProcess`(@Mock mockReady: () -> Unit) {
+        // Given
+        whenever(mockResourcesWriter.tryWrite(any(), any(), any())).thenReturn(false)
+
+        // When
+        val accepted = testedProcessor.tryProcess(FAKE_RESOURCE_ID, byteArrayOf(1), FAKE_MIME_TYPE, mockReady)
+
+        // Then
+        assertThat(accepted).isFalse()
+        verify(mockResourceDataStoreManager, never()).markResourceAsSentIfNew(any())
+        verifyNoInteractions(mockReady)
+    }
+
+    @Test
+    fun `M mark admitted resource only after persistence W tryProcess`(@Mock mockReady: () -> Unit) {
+        // Given
+        var complete: (Boolean) -> Unit = {}
+        whenever(mockResourcesWriter.tryWrite(any(), any(), any())).thenAnswer {
+            complete = it.getArgument(1)
+            true
+        }
+
+        // When
+        val accepted = testedProcessor.tryProcess(FAKE_RESOURCE_ID, byteArrayOf(1), FAKE_MIME_TYPE, mockReady)
+
+        // Then
+        assertThat(accepted).isTrue()
+        verify(mockResourceDataStoreManager, never()).markResourceAsSentIfNew(any())
+        complete(true)
+        verify(mockResourceDataStoreManager).markResourceAsSentIfNew(FAKE_RESOURCE_ID)
+    }
+
+    @Test
+    fun `M consume no-op resources without waiting W tryProcess`(@Mock mockReady: () -> Unit) {
+        // Given
+        val testedNoOp: ResourceProcessor = NoOpResourceProcessor()
+
+        // When
+        val accepted = testedNoOp.tryProcess(FAKE_RESOURCE_ID, byteArrayOf(1), null, mockReady)
+
+        // Then
+        assertThat(accepted).isTrue()
+        verifyNoInteractions(mockReady)
+    }
+
+    @Test
     fun `M drop resource W process { resource was previously sent }`() {
         // Given
         whenever(mockResourceDataStoreManager.isPreviouslySentResource(FAKE_RESOURCE_ID)).thenReturn(true)

@@ -39,6 +39,9 @@ internal class RecordedDataQueueHandler(
 ) : DataQueueHandler {
     private val resourceAdmissionLock = Any()
     private var isStopped = false
+    private var processing = false
+    private var processingRequested = false
+    private val onResourceCapacity: () -> Unit = { tryToConsumeItems() }
 
     internal val isResourceAdmissionOpen: Boolean get() = synchronized(resourceAdmissionLock) { !isStopped }
 
@@ -58,6 +61,10 @@ internal class RecordedDataQueueHandler(
         mimeType: String?
     ): ResourceRecordedDataQueueItem? {
         return registerResourceItem(identifier, resourceData, mimeType, processSynchronously = false)
+    }
+
+    override fun addResourceItemFromEmbeddedContent(identifier: String, resourceData: ByteArray, mimeType: String?) {
+        registerResourceItem(identifier, resourceData, mimeType, processSynchronously = false, requiresView = false)
     }
 
     @MainThread
@@ -126,9 +133,16 @@ internal class RecordedDataQueueHandler(
         resourceData: ByteArray,
         mimeType: String?,
         processSynchronously: Boolean,
-        onResult: ((Boolean) -> Unit)? = null
+        onResult: ((Boolean) -> Unit)? = null,
+        requiresView: Boolean = true
     ): ResourceRecordedDataQueueItem? {
-        val rumContextData = rumContextDataHandler.createRumContextData() ?: run {
+        val rumContextData = (
+            if (requiresView) {
+                rumContextDataHandler.createRumContextData()
+            } else {
+                rumContextDataHandler.createResourceContextData()
+            }
+            ) ?: run {
             onResult?.invoke(false)
             return null
         }
@@ -167,6 +181,20 @@ internal class RecordedDataQueueHandler(
     @WorkerThread
     @Synchronized
     private fun triggerProcessingLoop() {
+        if (processing) { processingRequested = true; return }
+        processing = true
+        try {
+            do {
+                processingRequested = false
+                processPendingItems()
+            } while (processingRequested)
+        } finally {
+            processing = false
+        }
+    }
+
+    @WorkerThread
+    private fun processPendingItems() {
         while (recordedDataQueue.isNotEmpty()) {
             // peeking is safe here because we are in a synchronized block,
             // and we check for isEmpty first
@@ -174,19 +202,20 @@ internal class RecordedDataQueueHandler(
             val nextItem = recordedDataQueue.peek()
 
             if (nextItem != null) {
+                // Content-addressed resources remain useful after event expiry, including a downstream stall.
                 val nextItemAgeInNs = timeProvider.getDeviceElapsedTimeNanos() - nextItem.creationTimestampInNs
                 if (!nextItem.isValid()) {
                     if (sampler.sample(Unit)) {
                         logInvalidQueueItemException(nextItem)
                     }
                     recordedDataQueue.poll()
-                } else if (nextItemAgeInNs > MAX_DELAY_NS) {
+                } else if (nextItem !is ResourceRecordedDataQueueItem && nextItemAgeInNs > MAX_DELAY_NS) {
                     if (sampler.sample(Unit)) {
                         logExpiredItemException(nextItemAgeInNs)
                     }
                     recordedDataQueue.poll()
-                } else if (nextItem.isReady()) {
-                    processItem(recordedDataQueue.poll())
+                } else if (nextItem.isReady() && processItem(nextItem)) {
+                    recordedDataQueue.poll()
                 } else {
                     break
                 }
@@ -195,27 +224,18 @@ internal class RecordedDataQueueHandler(
     }
 
     @WorkerThread
-    private fun processItem(nextItem: RecordedDataQueueItem?) {
+    private fun processItem(nextItem: RecordedDataQueueItem): Boolean {
         when (nextItem) {
-            is SnapshotRecordedDataQueueItem ->
-                processSnapshotEvent(nextItem)
-
-            is TouchEventRecordedDataQueueItem ->
-                processTouchEvent(nextItem)
-
-            is ResourceRecordedDataQueueItem ->
-                processResourceEvent(nextItem)
+            is SnapshotRecordedDataQueueItem -> processSnapshotEvent(nextItem)
+            is TouchEventRecordedDataQueueItem -> processTouchEvent(nextItem)
+            is ResourceRecordedDataQueueItem -> return processor.tryProcessResources(nextItem, onResourceCapacity)
         }
+        return true
     }
 
     @WorkerThread
     private fun processSnapshotEvent(item: SnapshotRecordedDataQueueItem) {
         processor.processScreenSnapshots(item)
-    }
-
-    @WorkerThread
-    private fun processResourceEvent(item: ResourceRecordedDataQueueItem) {
-        processor.processResources(item)
     }
 
     @WorkerThread

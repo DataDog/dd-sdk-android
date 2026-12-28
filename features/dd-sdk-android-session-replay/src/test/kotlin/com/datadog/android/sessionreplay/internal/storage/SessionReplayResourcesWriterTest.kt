@@ -24,6 +24,7 @@ import com.datadog.android.utils.withRumContext
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -87,6 +88,8 @@ internal class SessionReplayResourcesWriterTest {
     fun setup() {
         whenever(mockImageWorkExecutor.owner()).thenReturn(mockOwner)
         whenever(mockOwner.reserve()).thenReturn(mockReservation)
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(mockEncodedReservation)
+        whenever(mockImageWorkExecutor.maxResourceBytes).thenReturn(10L * 1024 * 1024)
         whenever(mockImageWorkExecutor.reserveEncodedResource(any(), any())).thenReturn(mockEncodedReservation)
         whenever(mockEventBatchWriter.write(anyOrNull(), anyOrNull(), any()))
             .thenReturn(true)
@@ -102,6 +105,73 @@ internal class SessionReplayResourcesWriterTest {
 
     @AfterEach
     fun tearDown() { testedWriter.stop() }
+
+    @Test
+    fun `M defer without terminal result W tryWrite { capacity unavailable }`(@Mock mockReady: () -> Unit) {
+        // Given
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
+        whenever(mockImageWorkExecutor.completionVersion).thenReturn(42)
+
+        // When
+        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
+
+        // Then
+        assertThat(accepted).isFalse()
+        verify(mockOwner).awaitCompletion(42, mockReady)
+        verifyNoInteractions(mockResult, mockResourcesFeature)
+    }
+
+    @Test
+    fun `M terminate without retry W tryWrite { stopped }`(@Mock mockReady: () -> Unit) {
+        // Given
+        testedWriter.stop()
+
+        // When
+        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
+
+        // Then
+        assertThat(accepted).isTrue()
+        verify(mockResult).invoke(false)
+        verify(mockOwner, never()).awaitCompletion(any(), any())
+        verifyNoInteractions(mockReady, mockResourcesFeature)
+    }
+
+    @Test
+    fun `M terminate deferred admission W tryWrite { stop during readiness registration }`(
+        @Mock mockReady: () -> Unit
+    ) {
+        // Given
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
+        whenever(mockOwner.awaitCompletion(any(), any())).thenAnswer { testedWriter.stop() }
+
+        // When
+        val accepted = testedWriter.tryWrite(fakeEnrichedResource, mockResult, mockReady)
+
+        // Then
+        assertThat(accepted).isTrue()
+        verify(mockResult).invoke(false)
+        verifyNoInteractions(mockReady, mockResourcesFeature)
+    }
+
+    @Test
+    fun `M persist admitted images W writeImage { image executor draining }`() {
+        // Given
+        whenever(mockImageWorkExecutor.isShutdown).thenReturn(true)
+
+        // When
+        testedWriter.writeImage(fakeEnrichedResource, mockResult)
+        val context = argumentCaptor<(DatadogContext, EventWriteScope) -> Unit>()
+        verify(mockResourcesFeature).withWriteContext(any(), context.capture())
+        context.firstValue(fakeDatadogContext, mockEventWriteScope)
+        val write = argumentCaptor<(EventBatchWriter) -> Unit>()
+        verify(mockEventWriteScope).invoke(write.capture())
+        write.firstValue(mockEventBatchWriter)
+
+        // Then
+        verify(mockResult).invoke(true)
+        verify(mockEncodedReservation).release()
+        verify(mockOwner, never()).reserve()
+    }
 
     @Test
     fun `M finish an active write W invoke { stop during storage write }`() {
@@ -123,21 +193,19 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(true)
-        verify(mockReservation).release()
         verify(mockEncodedReservation).release()
     }
 
     @Test
     fun `M refuse without queueing W write { encoded byte capacity unavailable }`() {
         // Given
-        whenever(mockImageWorkExecutor.reserveEncodedResource(any(), any())).thenReturn(null)
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
 
         // When
         testedWriter.write(fakeEnrichedResource, mockResult)
 
         // Then
         verify(mockResult).invoke(false)
-        verify(mockReservation).release()
         verifyNoInteractions(mockResourcesFeature)
     }
 
@@ -166,7 +234,6 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(true)
-        verify(mockReservation).release()
     }
 
     @Test
@@ -183,7 +250,6 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(false)
-        verify(mockReservation).release()
         verifyNoInteractions(mockEventWriteScope, mockEventBatchWriter)
     }
 
@@ -203,7 +269,6 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(false)
-        verify(mockReservation).release()
         verifyNoInteractions(mockEventBatchWriter)
     }
 
@@ -223,7 +288,7 @@ internal class SessionReplayResourcesWriterTest {
         verify(mockEventBatchWriter).write(any(), anyOrNull(), any())
         verify(mockResult).invoke(true)
         verify(mockOtherResult).invoke(true)
-        verify(mockReservation, times(2)).release()
+        verify(mockReservation).release()
     }
 
     @Test
@@ -248,7 +313,7 @@ internal class SessionReplayResourcesWriterTest {
     @Test
     fun `M refuse when admission is full W write()`() {
         // Given
-        whenever(mockOwner.reserve()).thenReturn(null)
+        whenever(mockOwner.reserveEncodedResource(any())).thenReturn(null)
 
         // When
         testedWriter.write(fakeEnrichedResource, mockResult)
@@ -271,7 +336,6 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(false)
-        verify(mockReservation).release()
         verifyNoInteractions(mockEventWriteScope)
     }
 
@@ -288,7 +352,6 @@ internal class SessionReplayResourcesWriterTest {
 
         // Then
         verify(mockResult).invoke(false)
-        verify(mockReservation).release()
         verifyNoInteractions(mockEventWriteScope)
     }
 

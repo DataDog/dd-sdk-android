@@ -28,13 +28,35 @@ internal fun ResourceProcessor.processImage(
     if (this is ImageResourceProcessor) processImage(identifier, data, mimeType, onResult) else onResult(false)
 }
 
+internal interface AdmittingResourceProcessor : ResourceProcessor {
+    fun tryProcess(identifier: String, data: ByteArray, mimeType: String?, onReady: () -> Unit): Boolean
+}
+
+internal fun ResourceProcessor.tryProcess(
+    identifier: String,
+    data: ByteArray,
+    mimeType: String?,
+    onReady: () -> Unit
+): Boolean {
+    if (this is AdmittingResourceProcessor) return tryProcess(identifier, data, mimeType, onReady)
+    process(identifier, data, mimeType)
+    return true
+}
+
 internal class DefaultResourceProcessor(
     private val resourceDataStoreManager: ResourceDataStoreManager,
     private val resourcesWriter: ResourcesWriter
-) : ImageResourceProcessor {
+) : ImageResourceProcessor, AdmittingResourceProcessor {
 
     override fun process(identifier: String, data: ByteArray, mimeType: String?) {
         process(identifier, data, mimeType, image = false, onResult = {})
+    }
+
+    override fun tryProcess(identifier: String, data: ByteArray, mimeType: String?, onReady: () -> Unit): Boolean {
+        if (resourceDataStoreManager.isPreviouslySentResource(identifier)) return true
+        return resourcesWriter.tryWrite(EnrichedResource(data, identifier, mimeType), onResult = {
+            if (it) resourceDataStoreManager.markResourceAsSentIfNew(identifier)
+        }, onReady)
     }
 
     override fun processImage(identifier: String, data: ByteArray, mimeType: String?, onResult: (Boolean) -> Unit) {

@@ -31,6 +31,11 @@ internal class CompositionCapturePipeline(
     private val sourceImageResources: DefaultCompositionSourceImageResources? = null,
     private val textResources: DefaultCompositionTextResources? = null
 ) : Recorder {
+    override fun process(identifier: String, data: ByteArray, mimeType: String?) {
+        resourceDataQueueHandler?.addResourceItemFromEmbeddedContent(identifier, data, mimeType)
+        resourceDataQueueHandler?.tryToConsumeItems()
+    }
+
     override fun registerCallbacks() {
         lifecycle.registerCallbacks()
         resourceResolver?.registerCallbacks()

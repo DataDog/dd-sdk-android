@@ -108,6 +108,30 @@ internal class ImageWorkExecutorTest {
     }
 
     @Test
+    fun `M reserve bytes and slots atomically W reserveEncodedResource + release`() {
+        // Given
+        tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 8, maxResourceBytes = 8)
+        val owner = tested.owner()
+        val first = requireNotNull(owner.reserveEncodedResource(8))
+        val version = tested.completionVersion
+
+        // When
+        assertThat(owner.reserveEncodedResource(8)).isNull()
+        owner.awaitCompletion(version) { mockAction.run() }
+
+        // Then
+        assertThat(tested.completionVersion).isEqualTo(version)
+        verify(mockAction, never()).run()
+        first.release()
+        first.release()
+        verify(mockAction).run()
+        val fresh = requireNotNull(owner.reserveEncodedResource(8))
+        fresh.release()
+        assertThat(List(64) { owner.reserve() }).doesNotContainNull()
+        assertThat(owner.reserve()).isNull()
+    }
+
+    @Test
     fun `M park encoding until bytes return W execute + release`() {
         // Given
         tested = ImageWorkExecutor(mockDelegate, maxEncodedBytes = 16, maxResourceBytes = 8)

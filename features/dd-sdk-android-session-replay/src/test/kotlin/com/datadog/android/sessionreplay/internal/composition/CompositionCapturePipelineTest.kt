@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import androidx.collection.LruCache
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
+import com.datadog.android.sessionreplay.internal.async.DataQueueHandler
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
@@ -86,6 +87,33 @@ internal class CompositionCapturePipelineTest {
             mockConstructionExecutor,
             mockInternalLogger
         )
+    }
+
+    @Test
+    fun `M enqueue embedded resource and request drain W process`(
+        @Mock mockQueue: DataQueueHandler,
+        @StringForgery identifier: String,
+        @StringForgery payload: String
+    ) {
+        // Given
+        testedPipeline = CompositionCapturePipeline(
+            mockOrchestrator,
+            mockLifecycle,
+            mockCompletionQueue,
+            mockConstructionExecutor,
+            mockInternalLogger,
+            resourceDataQueueHandler = mockQueue
+        )
+        val data = payload.toByteArray()
+
+        // When
+        testedPipeline.process(identifier, data, null)
+
+        // Then
+        inOrder(mockQueue) {
+            verify(mockQueue).addResourceItemFromEmbeddedContent(identifier, data, null)
+            verify(mockQueue).tryToConsumeItems()
+        }
     }
 
     @Test

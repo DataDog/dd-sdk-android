@@ -16,7 +16,6 @@ import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.RawBatchEvent
 import com.datadog.android.internal.rum.rumContext
-import com.datadog.android.sessionreplay.internal.ResourcesFeature
 import com.datadog.android.sessionreplay.internal.processor.EnrichedResource
 import com.datadog.android.sessionreplay.internal.processor.asBinaryMetadata
 import com.datadog.android.sessionreplay.internal.recorder.resources.ImageWorkExecutor
@@ -36,34 +35,49 @@ internal class SessionReplayResourcesWriter(
     override fun write(enrichedResource: EnrichedResource) = write(enrichedResource) {}
 
     override fun write(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
-        val reservation = owner.reserve()
-        if (reservation == null) {
-            onResult(false)
-        } else {
-            enqueue(enrichedResource, Completion(onResult, reservation), fromImage = false)
+        if (!tryWrite(enrichedResource, onResult, onReady = {})) onResult(false)
+    }
+
+    override fun tryWrite(
+        enrichedResource: EnrichedResource,
+        onResult: (Boolean) -> Unit,
+        onReady: () -> Unit
+    ): Boolean {
+        val version = imageWorkExecutor.completionVersion
+        val admitted = enqueue(enrichedResource, onResult, fromImage = false)
+        if (!admitted) {
+            owner.awaitCompletion(version, onReady)
+            if (synchronized(lock) { stopped || imageWorkExecutor.isShutdown }) {
+                Completion(onResult, reservation = null).deliver(false)
+                return true
+            }
         }
+        return admitted
     }
 
     override fun writeImage(enrichedResource: EnrichedResource, onResult: (Boolean) -> Unit) {
         // Image callers retain their existing admission slot until this callback finishes.
-        enqueue(enrichedResource, Completion(onResult, reservation = null), fromImage = true)
+        if (!enqueue(enrichedResource, onResult, fromImage = true)) onResult(false)
     }
 
     fun stop() {
-        owner.close()
         @Suppress("UnsafeThirdPartyFunctionCall") // Private values under the writer lock, non-throwing predicate.
         val queued = synchronized(lock) {
             stopped = true
             pending.values.filter { !it.writing }
         }
+        owner.close()
         queued.forEach { it.complete(false) }
     }
 
-    private fun enqueue(resource: EnrichedResource, completion: Completion, fromImage: Boolean) {
+    private fun enqueue(resource: EnrichedResource, onResult: (Boolean) -> Unit, fromImage: Boolean): Boolean {
         var immediateResult: Boolean? = null
+        var deferred = false
+        var completion = Completion(onResult, reservation = null)
         val write = synchronized(lock) {
             when {
-                stopped || resource.resource.size > ResourcesFeature.STORAGE_CONFIGURATION.maxItemSize -> {
+                isClosedFor(fromImage) ||
+                    resource.resource.size > imageWorkExecutor.maxResourceBytes -> {
                     immediateResult = false
                     null
                 }
@@ -72,15 +86,25 @@ internal class SessionReplayResourcesWriter(
                     if (existing?.result != null) {
                         immediateResult = existing.result
                     } else {
-                        @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable list under the writer lock.
-                        existing?.completions?.add(completion)
+                        val reservation = if (fromImage) null else owner.reserve()
+                        if (!fromImage && reservation == null) {
+                            deferred = true
+                        } else {
+                            completion = Completion(onResult, reservation)
+                            @Suppress("UnsafeThirdPartyFunctionCall") // Private mutable list under the writer lock.
+                            existing?.completions?.add(completion)
+                        }
                     }
                     null
                 }
                 else -> {
-                    val bytes = imageWorkExecutor.reserveEncodedResource(resource.resource.size, fromImage)
+                    val bytes = if (fromImage) {
+                        imageWorkExecutor.reserveEncodedResource(resource.resource.size, fromImage = true)
+                    } else {
+                        owner.reserveEncodedResource(resource.resource.size)
+                    }
                     if (bytes == null) {
-                        immediateResult = false
+                        deferred = true
                         null
                     } else {
                         PendingWrite(resource, completion, bytes).also { pending[resource.filename] = it }
@@ -90,7 +114,10 @@ internal class SessionReplayResourcesWriter(
         }
         immediateResult?.let { completion.deliver(it) }
         write?.start()
+        return !deferred
     }
+
+    private fun isClosedFor(fromImage: Boolean): Boolean = stopped || (!fromImage && imageWorkExecutor.isShutdown)
 
     private inner class PendingWrite(
         resource: EnrichedResource,

@@ -42,6 +42,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -118,6 +119,7 @@ internal class RecordedDataQueueHandlerTest {
     @BeforeEach
     fun setup(forge: Forge) {
         fakeRecordedDataQueue = ConcurrentLinkedQueue<RecordedDataQueueItem>()
+        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(true)
 
         whenever(mockRumContextDataHandler.createRumContextData())
             .thenReturn(fakeRecordedQueuedItemContext)
@@ -149,6 +151,79 @@ internal class RecordedDataQueueHandlerTest {
             telemetrySampleRate = 1f,
             sampler = mockRateBasedSampler
         )
+    }
+
+    @Test
+    fun `M retain head and drain once W tryToConsumeItems { reentrant capacity callback }`(
+        @Mock mockExecutor: ExecutorService
+    ) {
+        // Given
+        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
+        testedHandler = RecordedDataQueueHandler(
+            mockProcessor,
+            mockRumContextDataHandler,
+            mockInternalLogger,
+            mockExecutor,
+            fakeRecordedDataQueue,
+            mockTimeProvider
+        )
+        val first = testedHandler.addResourceItem("$fakeIdentifier-1", byteArrayOf(1))
+        val second = testedHandler.addResourceItem("$fakeIdentifier-2", byteArrayOf(2))
+        var attempts = 0
+        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
+            attempts++
+            if (attempts == 1) {
+                it.getArgument<() -> Unit>(1)()
+                false
+            } else {
+                true
+            }
+        }
+
+        // When
+        testedHandler.tryToConsumeItems()
+
+        // Then
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verify(mockProcessor, times(2)).tryProcessResources(eq(checkNotNull(first)), any())
+        verify(mockProcessor).tryProcessResources(eq(checkNotNull(second)), any())
+        verify(mockProcessor, never()).processResources(any())
+    }
+
+    @Test
+    fun `M retry deferred resources after expiry W tryToConsumeItems { completion without redraw }`(
+        @Mock mockExecutor: ExecutorService
+    ) {
+        // Given
+        whenever(mockExecutor.execute(any())).thenAnswer { it.getArgument<Runnable>(0).run() }
+        testedHandler = RecordedDataQueueHandler(
+            mockProcessor,
+            mockRumContextDataHandler,
+            mockInternalLogger,
+            mockExecutor,
+            fakeRecordedDataQueue,
+            mockTimeProvider
+        )
+        testedHandler.addResourceItem(fakeIdentifier.toString(), byteArrayOf(1))
+        var ready: () -> Unit = {}
+        whenever(mockProcessor.tryProcessResources(any(), any())).thenAnswer {
+            ready = it.getArgument(1)
+            false
+        }
+        testedHandler.tryToConsumeItems()
+        assertThat(fakeRecordedDataQueue).hasSize(1)
+        whenever(mockTimeProvider.getDeviceElapsedTimeNanos()).thenReturn(fakeCurrentTimeNs + 2_000_000_000)
+        whenever(mockProcessor.tryProcessResources(any(), any())).thenReturn(true)
+
+        // When
+        ready()
+
+        // Then
+        assertThat(fakeRecordedDataQueue).isEmpty()
+        verify(mockProcessor, times(2)).tryProcessResources(any(), any())
+        testedHandler.clearAndStopProcessingQueue()
+        ready()
+        verify(mockProcessor, times(2)).tryProcessResources(any(), any())
     }
 
     @Test
@@ -663,7 +738,7 @@ internal class RecordedDataQueueHandlerTest {
         spyExecutorService.awaitTermination(1, TimeUnit.SECONDS)
 
         // Then
-        verify(mockProcessor).processResources(resourceEventItemCaptor.capture())
+        verify(mockProcessor).tryProcessResources(resourceEventItemCaptor.capture(), any())
 
         assertThat(resourceEventItemCaptor.firstValue.recordedQueuedItemContext)
             .isEqualTo(item.recordedQueuedItemContext)

@@ -15,6 +15,9 @@ internal interface DataQueueHandler {
         resourceData: ByteArray,
         mimeType: String? = null
     ): ResourceRecordedDataQueueItem?
+    fun addResourceItemFromEmbeddedContent(identifier: String, resourceData: ByteArray, mimeType: String?) {
+        addResourceItem(identifier, resourceData, mimeType)
+    }
     fun addTouchEventItem(
         pointerInteractions: List<MobileSegment.MobileRecord>
     ): TouchEventRecordedDataQueueItem?

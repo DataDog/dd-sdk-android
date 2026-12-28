@@ -19,12 +19,17 @@ internal class RumContextDataHandler(
 ) {
 
     @AnyThread
-    internal fun createRumContextData(): RecordedQueuedItemContext? {
+    internal fun createRumContextData(): RecordedQueuedItemContext? = createContextData(requiresView = true)
+
+    @AnyThread
+    internal fun createResourceContextData(): RecordedQueuedItemContext? = createContextData(requiresView = false)
+
+    private fun createContextData(requiresView: Boolean): RecordedQueuedItemContext? {
         val timestamp = timeProvider.getDeviceTimestampMillis()
 
         val newRumContext = rumContextProvider.getRumContext()
 
-        if (newRumContext.isNotValid()) {
+        if (requiresView && newRumContext.isNotValid()) {
             internalLogger.log(
                 InternalLogger.Level.ERROR,
                 InternalLogger.Target.MAINTAINER,

@@ -36,6 +36,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ExecutorService
 
 /** Real replay registration and retention; only core context/persistence scheduling and storage are controlled. */
 internal class ResourceWriteFixture(
@@ -45,9 +46,11 @@ internal class ResourceWriteFixture(
     private val contextDelayNs: Long = 0,
     private val persistenceDelayNs: Long = 0,
     private var failedWrites: Int = 0,
+    private val withoutView: Boolean = false,
     private val onRegistered: (Int, String) -> Unit
 ) {
     private val persisted = mutableSetOf<Int>()
+    private var writeCount = 0
     private var pending = 0
     private var peak = 0
     private var bytes = 0L
@@ -59,6 +62,7 @@ internal class ResourceWriteFixture(
     private val context = mock<DatadogContext> { on { featuresContext } doReturn emptyMap() }
     private val clock = mock<TimeProvider> {
         on { getDeviceTimestampMillis() } doAnswer { epochOffsetMs + loop.nowNs / MS }
+        on { getDeviceElapsedTimeNanos() } doAnswer { loop.nowNs }
     }
     private val dataStore = object : DataStoreHandler {
         override fun <T : Any> setValue(
@@ -79,11 +83,18 @@ internal class ResourceWriteFixture(
     }
     private val batchWriter = object : EventBatchWriter {
         override fun write(event: RawBatchEvent, batchMetadata: ByteArray?, eventType: EventType): Boolean {
+            writeCount++
             return if (failedWrites > 0) {
                 failedWrites--
                 false
             } else {
-                persisted.add(String(event.data, 0, minOf(16, event.data.size)).trim().toInt())
+                val prefix = String(event.data, 0, minOf(128, event.data.size))
+                val id = if (prefix.startsWith("<svg")) {
+                    prefix.substringAfter("data-resource-id=\"").substringBefore('"').toInt() + CUSTOM_ID_OFFSET
+                } else {
+                    prefix.trim().toInt()
+                }
+                persisted.add(id)
                 true
             }
         }
@@ -134,6 +145,13 @@ internal class ResourceWriteFixture(
         mock(),
         nodeFlattener = mock()
     )
+    private val processingExecutor = mock<ExecutorService> {
+        on { execute(any()) } doAnswer { call ->
+            val task = call.getArgument<Runnable>(0)
+            loop.schedule(0) { task.run() }
+            null
+        }
+    }
     private val queue = RecordedDataQueueHandler(
         processor,
         RumContextDataHandler(
@@ -141,14 +159,14 @@ internal class ResourceWriteFixture(
                 override fun getRumContext(): SessionReplayRumContext = SessionReplayRumContext(
                     "00000000-0000-4000-8000-000000000001",
                     "00000000-0000-4000-8000-000000000002",
-                    "00000000-0000-4000-8000-000000000003"
+                    if (withoutView) "00000000-0000-0000-0000-000000000000" else "00000000-0000-4000-8000-000000000003"
                 )
             },
             clock,
             logger
         ),
         logger,
-        mock(),
+        processingExecutor,
         ConcurrentLinkedQueue(),
         clock,
         telemetrySampleRate = 0f
@@ -174,6 +192,32 @@ internal class ResourceWriteFixture(
         }
     }
 
+    fun registerCustomBatch(count: Int, embedded: Boolean = false, payloadBytes: Int = 0) {
+        repeat(count) { id ->
+            val svg = "<svg data-resource-id=\"$id\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>"
+            val data = svg.padEnd(maxOf(svg.length, payloadBytes)).toByteArray()
+            if (embedded) {
+                queue.addResourceItemFromEmbeddedContent("custom-$id", data, "image/svg+xml")
+            } else {
+                queue.addResourceItem("custom-$id", data, "image/svg+xml")
+            }
+        }
+        queue.tryToConsumeItems()
+    }
+
+    fun assertCustomPersisted(expectedCount: Int, maxPending: Int = 64) {
+        println("custom expected=$expectedCount persisted=${persisted.size} corePeak=$peakQueued queued=$queued")
+        assertThat(queued).isZero()
+        assertThat(persisted).hasSize(expectedCount)
+        assertThat(peakQueued).isLessThanOrEqualTo(maxPending)
+        assertThat(writeCount).isEqualTo(expectedCount)
+        assertThat(queue.recordedDataQueue).isEmpty()
+        assertThat(loop.pending).isZero()
+        val completedTasks = loop.executed
+        loop.drain()
+        assertThat(loop.executed).isEqualTo(completedTasks)
+    }
+
     fun expireWindow() { epochOffsetMs += ResourceDataStoreManager.DATASTORE_EXPIRATION_MS }
 
     fun assertBoundedAndIdle(expectedCount: Int) {
@@ -193,6 +237,7 @@ internal class ResourceWriteFixture(
 
     companion object {
         const val ENCODED_BYTES = 64 * 1024
+        private const val CUSTOM_ID_OFFSET = 1_000_000
         private const val MS = 1_000_000L
     }
 }
