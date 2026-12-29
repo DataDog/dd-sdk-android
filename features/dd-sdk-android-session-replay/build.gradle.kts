@@ -83,6 +83,9 @@ dependencies {
 }
 
 unMock {
+    keep("android.app.WindowConfiguration")
+    keep("android.content.res.Configuration")
+    keep("android.os.LocaleList")
     keep("android.widget.ImageView\$ScaleType")
     keep("android.graphics.Rect")
     keep("android.graphics.drawable.GradientDrawable")

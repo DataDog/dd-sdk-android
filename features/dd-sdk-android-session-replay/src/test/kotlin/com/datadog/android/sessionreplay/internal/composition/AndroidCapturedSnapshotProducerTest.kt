@@ -9,11 +9,19 @@ package com.datadog.android.sessionreplay.internal.composition
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.IBinder
+import android.view.Display
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.WindowMetrics
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import com.datadog.android.api.InternalLogger
@@ -103,6 +111,11 @@ internal class AndroidCapturedSnapshotProducerTest {
 
     @Mock lateinit var mockLayoutInflater: LayoutInflater
 
+    @Mock lateinit var mockFirstResources: Resources
+
+    @Mock lateinit var mockSecondResources: Resources
+
+    private lateinit var fakeSecondConfiguration: Configuration
     private var fakeTaskId: Int = 0
     private lateinit var fakeCopiedWindow: CapturedNativeWindow
     private lateinit var fakeContext: CaptureGenerationContext
@@ -113,6 +126,10 @@ internal class AndroidCapturedSnapshotProducerTest {
         @Forgery fakeWindow: CapturedNativeWindow,
         @IntForgery(min = 1, max = 1_000_000) fakeTaskId: Int
     ) {
+        val fakeFirstConfiguration = Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        fakeSecondConfiguration = Configuration(fakeFirstConfiguration)
+        whenever(mockFirstResources.configuration).thenReturn(fakeFirstConfiguration)
+        whenever(mockSecondResources.configuration).thenReturn(fakeSecondConfiguration)
         this.fakeTaskId = fakeTaskId
         fakeCopiedWindow = fakeWindow
         whenever(mockViewIdentifierResolver.resolveViewId(mockFirstWindow)).thenReturn(fakeViewIdSeed)
@@ -1229,8 +1246,15 @@ internal class AndroidCapturedSnapshotProducerTest {
         assertThat(returnedSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
         assertThat(firstSnapshot.dimBounds).isEqualTo(fakeCopiedWindow.views.first().bounds)
         assertThat(movedSnapshot.dimBounds).isNull()
+        val fakeRootBounds = fakeCopiedWindow.views.first().bounds
+        val fakeFullscreenBounds = CapturedBounds(
+            0,
+            0,
+            fakeRootBounds.x + fakeRootBounds.width,
+            fakeRootBounds.y + fakeRootBounds.height
+        )
         assertThat(movedSnapshot.windows.map { it.dimBounds })
-            .containsExactly(fakeCopiedWindow.views.first().bounds, fakeCopiedWindow.views.first().bounds)
+            .containsExactly(fakeFullscreenBounds, fakeFullscreenBounds)
         assertThat(returnedSnapshot.dimBounds).isEqualTo(firstSnapshot.dimBounds)
         assertThat(mockWindowSource.snapshot()).isSameAs(fakeInitial)
     }
@@ -1341,6 +1365,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     ) {
         // Given
         whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(fakeIsAtLeastS)
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(true)
         whenever(mockFirstActivity.isInMultiWindowMode()).thenReturn(fakeFirstMultiWindow)
         whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(fakeSecondMultiWindow)
         val testedProducer = taskProducer(
@@ -1416,8 +1441,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             verify(mockFirstActivity, never()).getTaskId()
             verify(mockSecondActivity, never()).getTaskId()
         } else if (!fakeIsAtLeastS) {
-            verify(mockFirstActivity, never()).isInMultiWindowMode()
-            verify(mockSecondActivity, never()).isInMultiWindowMode()
+            verify(mockFirstActivity).isInMultiWindowMode()
+            verify(mockSecondActivity).isInMultiWindowMode()
         }
     }
 
@@ -1429,6 +1454,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     ) {
         // Given
         whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(true)
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(true)
         val testedProducer = taskProducer(
             mockFirstToken,
             mockSecondToken,
@@ -1460,6 +1486,7 @@ internal class AndroidCapturedSnapshotProducerTest {
     ) {
         // Given
         whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(true)
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(true)
         val testedProducer = taskProducer(
             mockFirstToken,
             mockSecondToken,
@@ -1673,6 +1700,267 @@ internal class AndroidCapturedSnapshotProducerTest {
         verify(mockSecondActivity, never()).getTaskId()
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "false,false,ready",
+        "true,false,ready",
+        "false,true,ready",
+        "true,true,ready",
+        "false,false,failed",
+        "false,false,expired",
+        "false,false,stale",
+        "false,false,match-parent",
+        "false,false,unknown-root",
+        "false,false,clipped-x",
+        "false,false,clipped-y",
+        "false,false,clipped-horizontal-margin",
+        "false,false,clipped-vertical-margin",
+        "false,true,clipped-x",
+        "false,true,clipped-y",
+        "false,true,clipped-horizontal-margin",
+        "false,true,clipped-vertical-margin",
+        "false,false,inset-fitted",
+        "false,true,inset-fitted",
+        "false,true,resized-before",
+        "false,false,resized-during",
+        "true,true,resized-during",
+        "false,false,resized-failed",
+        "true,true,api-30",
+        "true,true,resized-api-30",
+        "false,false,equivalent",
+        "false,true,not-dimming"
+    )
+    fun `M resolve optional native container bounds W capture() + prepareForConstruction() { constrained Activity }`(
+        fakeMultiWindow: Boolean,
+        fakeSingleWindow: Boolean,
+        fakeQueryState: String,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockWindowManager: WindowManager,
+        @Mock mockMetrics: WindowMetrics,
+        @Mock mockInsetParameters: WindowManager.LayoutParams
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastR).thenReturn(true)
+        whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(!fakeQueryState.endsWith("api-30"))
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(true)
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            secondTaskId = fakeTaskId + 1,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(fakeMultiWindow)
+        whenever(mockSecondActivity.windowManager).thenReturn(mockWindowManager)
+        whenever(mockWindowManager.maximumWindowMetrics).thenReturn(mockMetrics)
+        whenever(mockWindowManager.currentWindowMetrics).thenReturn(mockMetrics)
+        val fakeExpected = if (fakeMultiWindow) CapturedBounds(300, 0, 300, 900) else CapturedBounds(0, 0, 1000, 1800)
+        whenever(mockMetrics.bounds).thenAnswer {
+            when (fakeQueryState) {
+                "failed" -> error("Display service unavailable")
+                "resized-during", "resized-api-30" ->
+                    fakeSecondConfiguration.orientation =
+                        Configuration.ORIENTATION_LANDSCAPE
+                "resized-failed" -> {
+                    fakeSecondConfiguration.orientation = Configuration.ORIENTATION_LANDSCAPE
+                    error("Display service unavailable")
+                }
+                "expired" -> fakeContext.expire()
+                "stale" -> whenever(mockWindowSource.isCurrentVersion(any())).thenReturn(false)
+            }
+            val fakeMetricBounds = if (fakeQueryState.startsWith("resized-")) {
+                if (fakeMultiWindow) CapturedBounds(0, 0, 900, 300) else CapturedBounds(0, 0, 1800, 1000)
+            } else {
+                fakeExpected
+            }
+            Rect(
+                fakeMetricBounds.x.toInt() * 2,
+                fakeMetricBounds.y.toInt() * 2,
+                (fakeMetricBounds.x + fakeMetricBounds.width).toInt() * 2,
+                (fakeMetricBounds.y + fakeMetricBounds.height).toInt() * 2
+            )
+        }
+        stubWindowToken(mockFirstWindow, mockFirstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, mockSecondToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        val fakeClipped = fakeQueryState.startsWith("clipped-") || fakeQueryState == "inset-fitted"
+        if (fakeQueryState == "inset-fitted") {
+            stubWindowToken(
+                mockSecondWindow,
+                mockSecondToken,
+                WindowManager.LayoutParams.TYPE_BASE_APPLICATION,
+                parameters = mockInsetParameters
+            )
+            whenever(mockInsetParameters.fitInsetsTypes).thenReturn(1)
+            whenever(mockInsetParameters.fitInsetsSides).thenReturn(WindowInsets.Side.TOP)
+        }
+        whenever(mockSecondActivityWindow.isFloating).thenReturn(!fakeClipped)
+        if (fakeQueryState == "unknown-root") {
+            stubWindowToken(mockFirstWindow, mockSecondToken, WindowManager.LayoutParams.TYPE_APPLICATION)
+            whenever(mockFirstWindow.context).thenReturn(mockApplicationContext)
+        }
+        (mockSecondWindow.layoutParams as WindowManager.LayoutParams).apply {
+            if (fakeQueryState != "match-parent" && !fakeClipped) {
+                width = WindowManager.LayoutParams.WRAP_CONTENT
+                height = WindowManager.LayoutParams.WRAP_CONTENT
+            }
+            gravity = Gravity.LEFT or Gravity.TOP or Gravity.CLIP_HORIZONTAL or Gravity.CLIP_VERTICAL
+            when (fakeQueryState) {
+                "clipped-x" -> x = 200
+                "clipped-y" -> y = 360
+                "clipped-horizontal-margin" -> horizontalMargin = 0.1f
+                "clipped-vertical-margin" -> verticalMargin = 0.1f
+            }
+        }
+        whenever(mockTraversal.traverseWindow(any(), any(), any(), any())).thenAnswer {
+            val fakeBounds = if (it.getArgument<View>(0) === mockFirstWindow) {
+                if (fakeQueryState == "unknown-root") {
+                    CapturedBounds(350, 300, 200, 200)
+                } else {
+                    CapturedBounds(0, 0, 1000, 1800)
+                }
+            } else {
+                when (fakeQueryState) {
+                    "inset-fitted" -> CapturedBounds(0, 100, 1000, 1700)
+                    "clipped-x", "clipped-horizontal-margin" -> CapturedBounds(100, 0, 900, 1800)
+                    "clipped-y", "clipped-vertical-margin" -> CapturedBounds(0, 180, 1000, 1620)
+                    else -> CapturedBounds(400, 300, 100, 200)
+                }
+            }
+            val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1), bounds = fakeBounds)
+            val fakeDimAmount = if (fakeQueryState == "not-dimming" ||
+                (it.getArgument<View>(0) === mockFirstWindow && fakeQueryState != "unknown-root")
+            ) {
+                0.0
+            } else {
+                0.6
+            }
+            WindowCopyResult.Present(
+                fakeCopiedWindow.copy(views = listOf(fakeRoot), screenDensity = 2f, dimAmount = fakeDimAmount),
+                emptyMap()
+            )
+        }
+
+        if (fakeSingleWindow) {
+            val fakeWindows = mockWindowSource.snapshot().copy(windows = listOf(mockSecondWindow))
+            whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+            whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+        }
+
+        // When
+        val copied = testedProducer.capture(fakeContext) as CapturedNativeSnapshot
+        verify(mockWindowManager, never()).maximumWindowMetrics
+        verify(mockWindowManager, never()).currentWindowMetrics
+        when (fakeQueryState) {
+            "resized-before" -> fakeSecondConfiguration.orientation = Configuration.ORIENTATION_LANDSCAPE
+            "equivalent" -> whenever(mockSecondResources.configuration)
+                .thenReturn(Configuration(fakeSecondConfiguration))
+        }
+        val prepared = copied.prepareForConstruction(fakeContext)
+        val refreshed = if (fakeQueryState == "resized-before") {
+            val fakeFreshContext = CaptureGenerationContext(2L, 0L, Long.MAX_VALUE / 2, CaptureTimeProvider { 0L })
+            testedProducer.captureAndPrepare(fakeFreshContext)
+        } else {
+            null
+        }
+
+        // Then
+        if (fakeQueryState.startsWith("resized-") || fakeQueryState == "expired" || fakeQueryState == "stale") {
+            assertThat(prepared).isNull()
+            if (fakeQueryState == "resized-before") {
+                assertThat(checkNotNull(refreshed).windows.last().dimBounds).isEqualTo(CapturedBounds(0, 0, 1800, 1000))
+            }
+        } else if (fakeQueryState == "not-dimming") {
+            assertThat(checkNotNull(prepared).windows.last().dimAmount).isZero()
+            verify(mockSecondActivity, never()).resources
+            verify(mockSecondActivity, never()).getTaskId()
+        } else {
+            val fakeBounds = if (fakeQueryState == "failed") CapturedBounds(400, 300, 100, 200) else fakeExpected
+            assertThat(checkNotNull(prepared).windows.last().dimBounds).isEqualTo(fakeBounds)
+        }
+        verify(mockFirstActivity, never()).windowManager
+        if (fakeQueryState == "not-dimming") {
+            verifyNoInteractions(mockWindowManager, mockMetrics)
+            return
+        }
+        if (fakeMultiWindow) {
+            verify(mockWindowManager).currentWindowMetrics
+        } else {
+            verify(mockWindowManager).maximumWindowMetrics
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("23,false", "30,false", "23,true", "30,true")
+    @Suppress("DEPRECATION") // Both legacy metric implementations read display state independently of Resources.
+    fun `M retain copied fullscreen extent W capture() + prepareForConstruction() { display changes before Resources }`(
+        fakeApiLevel: Int,
+        fakeRootBeyondViewport: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockWindowManager: WindowManager,
+        @Mock mockDisplay: Display,
+        @Mock mockMetrics: WindowMetrics
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastR).thenReturn(fakeApiLevel >= 30)
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(fakeApiLevel >= 24)
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            secondTaskId = fakeTaskId + 1,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider,
+            viewportSize = CapturedViewportSize(1000, 1800)
+        )
+        (mockSecondWindow.layoutParams as WindowManager.LayoutParams).apply {
+            width = WindowManager.LayoutParams.WRAP_CONTENT
+            height = WindowManager.LayoutParams.WRAP_CONTENT
+        }
+        whenever(mockSecondActivity.windowManager).thenReturn(mockWindowManager)
+        whenever(mockWindowManager.defaultDisplay).thenReturn(mockDisplay)
+        whenever(mockWindowManager.maximumWindowMetrics).thenReturn(mockMetrics)
+        whenever(mockMetrics.bounds).thenReturn(Rect(0, 0, 1800, 1000))
+        doAnswer { call ->
+            call.getArgument<Point>(0).apply {
+                x = 1800
+                y = 1000
+            }
+            Unit
+        }.whenever(mockDisplay).getRealSize(any())
+        whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext))).thenAnswer {
+            val fakeFirst = it.getArgument<View>(0) === mockFirstWindow
+            val fakeBounds = if (fakeFirst && fakeRootBeyondViewport) {
+                CapturedBounds(0, 0, 1100, 1900)
+            } else {
+                CapturedBounds(400, 300, 100, 200)
+            }
+            val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1), bounds = fakeBounds)
+            WindowCopyResult.Present(
+                fakeCopiedWindow.copy(
+                    views = listOf(fakeRoot),
+                    screenDensity = 1f,
+                    dimAmount = if (fakeFirst) 0.0 else 0.6
+                ),
+                emptyMap()
+            )
+        }
+
+        // When
+        val copied = testedProducer.capture(fakeContext) as CapturedNativeSnapshot
+        val prepared = copied.prepareForConstruction(fakeContext)
+
+        // Then
+        val fakeExpected = if (fakeRootBeyondViewport) {
+            CapturedBounds(0, 0, 1100, 1900)
+        } else {
+            CapturedBounds(0, 0, 1000, 1800)
+        }
+        assertThat(checkNotNull(prepared).windows.last().dimBounds).isEqualTo(fakeExpected)
+        verifyNoInteractions(mockWindowManager, mockDisplay, mockMetrics)
+        verify(mockSecondActivity, never()).windowManager
+    }
+
     private fun AndroidCapturedSnapshotProducer.captureAndPrepare(
         context: CaptureGenerationContext
     ): CapturedNativeSnapshot? = (capture(context) as? CapturedNativeSnapshot)?.prepareForConstruction(context)
@@ -1681,11 +1969,14 @@ internal class AndroidCapturedSnapshotProducerTest {
         window: View,
         token: IBinder?,
         type: Int = WindowManager.LayoutParams.TYPE_APPLICATION,
-        dimBehind: Boolean = true
+        dimBehind: Boolean = true,
+        parameters: WindowManager.LayoutParams = WindowManager.LayoutParams()
     ) {
-        val fakeParameters = WindowManager.LayoutParams().apply {
+        val fakeParameters = parameters.apply {
             this.type = type
             this.token = token
+            width = WindowManager.LayoutParams.MATCH_PARENT
+            height = WindowManager.LayoutParams.MATCH_PARENT
             flags = if (dimBehind) WindowManager.LayoutParams.FLAG_DIM_BEHIND else 0
         }
         whenever(window.layoutParams).thenReturn(fakeParameters)
@@ -1695,14 +1986,16 @@ internal class AndroidCapturedSnapshotProducerTest {
         firstToken: IBinder,
         secondToken: IBinder,
         secondTaskId: Int = fakeTaskId,
-        buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+        buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+        viewportSize: CapturedViewportSize = CapturedViewportSize(0, 0)
     ): AndroidCapturedSnapshotProducer {
         val testedProducer = producer(
             scope = CapturedRumViewScope(fakeCopiedWindow.views.first().identity.scope, 0L),
             fakeDeviceTimestampMs = 0L,
             windows = listOf(mockFirstWindow, mockSecondWindow),
             fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6),
-            buildSdkVersionProvider = buildSdkVersionProvider
+            buildSdkVersionProvider = buildSdkVersionProvider,
+            resolveViewportSize = { viewportSize }
         )
         whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(false)
         whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(true)
@@ -1719,6 +2012,8 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     private fun stubActivityTask(activity: Activity, window: Window, token: IBinder, taskId: Int) {
+        val mockResources = if (activity === mockFirstActivity) mockFirstResources else mockSecondResources
+        whenever(activity.resources).thenReturn(mockResources)
         val fakeAttributes = WindowManager.LayoutParams().apply { this.token = token }
         whenever(activity.window).thenReturn(window)
         whenever(window.attributes).thenReturn(fakeAttributes)
