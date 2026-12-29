@@ -595,6 +595,7 @@ datadog:
       - "kotlin.collections.List.reduceOrNull(kotlin.Function2)"
       - "kotlin.collections.List.reversed()"
       - "kotlin.collections.List.shuffled()"
+      - "kotlin.collections.List.singleOrNull()"
       - "kotlin.collections.List.sorted()"
       - "kotlin.collections.List.sortedBy(kotlin.Function1)"
       - "kotlin.collections.List.subList(kotlin.Int, kotlin.Int)"

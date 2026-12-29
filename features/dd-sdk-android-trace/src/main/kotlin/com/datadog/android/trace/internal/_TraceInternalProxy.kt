@@ -14,6 +14,7 @@ import com.datadog.android.trace.api.span.DatadogSpanContext
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.api.tracer.DatadogTracerBuilder
 import com.datadog.trace.core.propagation.Baggage
+import com.datadog.trace.core.propagation.PropagationTags
 import com.datadog.trace.core.propagation.W3CHttpCodec
 
 /**
@@ -131,8 +132,8 @@ object _TraceInternalProxy {
 
     /**
      * Builds the W3C tracestate header value from the Datadog list-member and the list-members of other
-     * vendors found in the request headers. The other list-members are kept only if the request
-     * traceparent header has the same trace ID, otherwise they describe another trace.
+     * vendors found in the request headers. The other list-members are kept only if the tracestate
+     * header is valid and the request has a single traceparent header with the same trace ID.
      *
      * @param datadogMember The Datadog list-member, including the `dd=` key.
      * @param requestHeaders The request headers before any modification made by the SDK.
@@ -145,13 +146,18 @@ object _TraceInternalProxy {
         traceId: String
     ): String {
         val requestTraceId = requestHeaders.valuesOf(W3CHttpCodec.TRACE_PARENT_KEY)
-            .firstOrNull()
+            .singleOrNull()
             ?.split("-")
             ?.getOrNull(W3C_TRACE_ID_INDEX)
         val vendorMembers = if (requestTraceId == traceId) {
-            requestHeaders.valuesOf(W3CHttpCodec.TRACE_STATE_KEY)
+            val traceState = requestHeaders.valuesOf(W3CHttpCodec.TRACE_STATE_KEY).joinToString(",")
+            // the codec returns no tracestate if any of the list-members is invalid
+            PropagationTags.factory()
+                .fromHeaderValue(PropagationTags.HeaderType.W3C, traceState)
+                .w3CTracestate
+                .orEmpty()
+                .split(",")
                 .asSequence()
-                .flatMap { it.split(",") }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith(DATADOG_TRACE_STATE_PREFIX) }
                 .toList()

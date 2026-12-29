@@ -6,7 +6,6 @@
 package com.datadog.android.okhttp
 
 import com.datadog.android.Datadog
-import com.datadog.android.api.SdkCore
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.okhttp.tests.elmyr.OkHttpConfigurator
 import com.datadog.android.okhttp.trace.TracingInterceptor
@@ -16,12 +15,12 @@ import com.datadog.android.trace.Trace
 import com.datadog.android.trace.TraceConfiguration
 import com.datadog.android.trace.TraceContextInjection
 import com.datadog.android.trace.TracingHeaderType
-import com.datadog.tools.unit.getFieldValue
-import com.datadog.tools.unit.getStaticValue
+import com.datadog.android.utils.registerInstance
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -53,9 +52,7 @@ class TraceStatePropagationTest {
     @BeforeEach
     fun `set up`(forge: Forge) {
         stubSdkCore = StubSDKCore(forge)
-        val registry: Any = Datadog::class.java.getStaticValue("registry")
-        val instances: MutableMap<String, SdkCore> = registry.getFieldValue("instances")
-        instances += stubSdkCore.name to stubSdkCore
+        Datadog.registerInstance(stubSdkCore.name, stubSdkCore)
 
         mockServer = MockWebServer()
         mockServer.enqueue(MockResponse())
@@ -106,6 +103,15 @@ class TraceStatePropagationTest {
         assertThat(traceState).matches("dd=p:[0-9a-f]{16};s:0,v1=a,v2=b")
     }
 
+    @Test
+    fun `M drop vendor tracestate W call is made { not sampled, non-ASCII value }`() {
+        // When
+        val traceState = executeAndGetTraceState(isSampled = false, "v1=\u00e9")
+
+        // Then
+        assertThat(traceState).matches("dd=p:[0-9a-f]{16};s:0")
+    }
+
     // region utilities
 
     private fun executeAndGetTraceState(isSampled: Boolean, vararg traceStates: String): String {
@@ -123,10 +129,13 @@ class TraceStatePropagationTest {
                     .build()
             )
             .build()
+        val headers = Headers.Builder()
+            .add(HEADER_TRACEPARENT, "00-$fakeTraceId-$fakeParentId-${if (isSampled) "01" else "00"}")
+            .apply { traceStates.forEach { addUnsafeNonAscii(HEADER_TRACESTATE, it) } }
+            .build()
         val request = Request.Builder()
             .url(mockServer.url("/"))
-            .addHeader(HEADER_TRACEPARENT, "00-$fakeTraceId-$fakeParentId-${if (isSampled) "01" else "00"}")
-            .apply { traceStates.forEach { addHeader(HEADER_TRACESTATE, it) } }
+            .headers(headers)
             .build()
 
         client.newCall(request).execute().close()

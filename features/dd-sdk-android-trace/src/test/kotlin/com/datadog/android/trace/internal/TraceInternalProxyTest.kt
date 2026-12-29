@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -162,6 +164,43 @@ internal class TraceInternalProxyTest {
     ) {
         // Given
         val fakeHeaders = mapOf(W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a"))
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result).isEqualTo(FAKE_DATADOG_MEMBER)
+    }
+
+    @Test
+    fun `M return only Datadog member W mergeTraceState() {several traceparent values}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String
+    ) {
+        // Given
+        val fakeTraceParent = "00-$fakeTraceId-b7ad6b7169203331-00"
+        val fakeHeaders = mapOf(
+            W3CHttpCodec.TRACE_PARENT_KEY to listOf(fakeTraceParent, fakeTraceParent),
+            W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a")
+        )
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result).isEqualTo(FAKE_DATADOG_MEMBER)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["v2=\u00e9", "BAD KEY=b", "v2"])
+    fun `M return only Datadog member W mergeTraceState() {invalid member}`(
+        fakeInvalidMember: String,
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String
+    ) {
+        // Given
+        val fakeHeaders = mapOf(
+            W3CHttpCodec.TRACE_PARENT_KEY to listOf("00-$fakeTraceId-b7ad6b7169203331-00"),
+            W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a", fakeInvalidMember)
+        )
 
         // When
         val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
