@@ -10,6 +10,7 @@ import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.TracingHeaderType
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.utils.forge.Configurator
+import com.datadog.trace.core.propagation.W3CHttpCodec
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -100,5 +101,76 @@ internal class TraceInternalProxyTest {
         val sdkTracer: DatadogTracer = mock<DatadogTracerAdapter>()
 
         assertThat(_TraceInternalProxy.isDefaultTracer(sdkTracer)).isTrue()
+    }
+
+    @Test
+    fun `M keep other vendors in order W mergeTraceState() {same trace}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String
+    ) {
+        // Given
+        val fakeHeaders = mapOf(
+            "TraceParent" to listOf("00-$fakeTraceId-b7ad6b7169203331-00"),
+            "TraceState" to listOf("v1=a, dd=s:1;o:old", ",v2=b")
+        )
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result).isEqualTo("$FAKE_DATADOG_MEMBER,v1=a,v2=b")
+    }
+
+    @Test
+    fun `M drop last members W mergeTraceState() {too many members}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String
+    ) {
+        // Given
+        val fakeMembers = List(_TraceInternalProxy.W3C_TRACE_STATE_MAX_MEMBERS) { "v$it=a" }
+        val fakeHeaders = mapOf(
+            W3CHttpCodec.TRACE_PARENT_KEY to listOf("00-$fakeTraceId-b7ad6b7169203331-00"),
+            W3CHttpCodec.TRACE_STATE_KEY to listOf(fakeMembers.joinToString(","))
+        )
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result.split(",")).isEqualTo(listOf(FAKE_DATADOG_MEMBER) + fakeMembers.dropLast(1))
+    }
+
+    @Test
+    fun `M return only Datadog member W mergeTraceState() {different trace}`(
+        @StringForgery(regex = "a[a-f0-9]{31}") fakeTraceId: String,
+        @StringForgery(regex = "b[a-f0-9]{31}") fakeOtherTraceId: String
+    ) {
+        // Given
+        val fakeHeaders = mapOf(
+            W3CHttpCodec.TRACE_PARENT_KEY to listOf("00-$fakeOtherTraceId-b7ad6b7169203331-00"),
+            W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a")
+        )
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result).isEqualTo(FAKE_DATADOG_MEMBER)
+    }
+
+    @Test
+    fun `M return only Datadog member W mergeTraceState() {no traceparent}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String
+    ) {
+        // Given
+        val fakeHeaders = mapOf(W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a"))
+
+        // When
+        val result = _TraceInternalProxy.mergeTraceState(FAKE_DATADOG_MEMBER, fakeHeaders, fakeTraceId)
+
+        // Then
+        assertThat(result).isEqualTo(FAKE_DATADOG_MEMBER)
+    }
+
+    companion object {
+        private const val FAKE_DATADOG_MEMBER = "dd=p:00f067aa0ba902b7;s:0"
     }
 }

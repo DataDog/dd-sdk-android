@@ -999,6 +999,79 @@ internal class DatadogPropagationHelperTest {
         )
     }
 
+    @Test
+    fun `M keep vendor tracestate W propagateNotSampledHeaders() {ALL injection type, all header types}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String,
+        @LongForgery(min = 1) fakeSpanId: Long
+    ) {
+        // Given
+        whenever(mockTraceId.toHexString()) doReturn fakeTraceId
+        whenever(mockSpanContext.spanId) doReturn fakeSpanId
+        val fakeHeaders = mutableMapOf(
+            W3CHttpCodec.TRACE_PARENT_KEY to listOf("00-$fakeTraceId-b7ad6b7169203331-00"),
+            W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a", "v2=b")
+        )
+        whenever(mockRequestModifier.build()) doAnswer { createMockRequestWithTags(fakeHeaders.toMap()) }
+        whenever(mockRequestModifier.removeHeader(any())) doAnswer {
+            fakeHeaders.remove(it.getArgument<String>(0))
+            mockRequestModifier
+        }
+        setupInjectorCallback(W3CHttpCodec.TRACE_STATE_KEY, "dd=s:0")
+
+        // When
+        testedHelper.propagateNotSampledHeaders(
+            mockRequestModifier,
+            mockTracer,
+            mockSpan,
+            TracingHeaderType.entries.toSet(),
+            TraceContextInjection.ALL,
+            null
+        )
+
+        // Then
+        verify(mockRequestModifier).addHeader(
+            W3CHttpCodec.TRACE_STATE_KEY,
+            "dd=p:${"%016x".format(Locale.US, fakeSpanId)};s:0,v1=a,v2=b"
+        )
+    }
+
+    @Test
+    fun `M join tracestate values with comma W extractParentContext()`() {
+        // Given
+        val mockRequest = createMockRequestWithTags(
+            headers = mapOf(
+                W3CHttpCodec.TRACE_STATE_KEY to listOf("v1=a", "v2=b"),
+                W3CHttpCodec.BAGGAGE_KEY to listOf("k1=a", "k2=b")
+            )
+        )
+        val extractedHeaders = mutableMapOf<String, String>()
+        whenever(
+            mockPropagation.extract(
+                eq(mockRequest),
+                any<(HttpRequestInfo, (String, String) -> Boolean) -> Unit>()
+            )
+        ).doAnswer { invocation ->
+            @Suppress("UNCHECKED_CAST")
+            val getter = invocation.arguments[1] as (HttpRequestInfo, (String, String) -> Boolean) -> Unit
+            getter(mockRequest) { key, value ->
+                extractedHeaders[key] = value
+                true
+            }
+            null
+        }
+
+        // When
+        testedHelper.extractParentContext(mockTracer, mockRequest)
+
+        // Then
+        assertThat(extractedHeaders).isEqualTo(
+            mapOf(
+                W3CHttpCodec.TRACE_STATE_KEY to "v1=a,v2=b",
+                W3CHttpCodec.BAGGAGE_KEY to "k1=a;k2=b"
+            )
+        )
+    }
+
     private fun createMockRequestWithTags(
         headers: Map<String, List<String>> = emptyMap(),
         datadogSpan: DatadogSpan? = null,

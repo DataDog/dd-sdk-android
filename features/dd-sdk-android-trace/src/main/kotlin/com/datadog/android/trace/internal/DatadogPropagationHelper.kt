@@ -100,9 +100,7 @@ class DatadogPropagationHelper internal constructor() {
         val tagContext = extractTraceContext(request)
 
         val headerContext: DatadogSpanContext? = tracer.propagate().extract(request) { carrier, classifier ->
-            val headers = carrier.headers
-                .map { it.key to it.value.joinToString(";") }
-                .toMap()
+            val headers = _TraceInternalProxy.joinHeaderValues(carrier.headers)
 
             // there is no actual classification here, values just got cached
             for ((key, value) in headers) classifier(key, value)
@@ -236,6 +234,8 @@ class DatadogPropagationHelper internal constructor() {
         injectionType: TraceContextInjection,
         traceOrigin: String?
     ) = builder.apply {
+        // Handling of one header type can remove headers of another one, so read them upfront
+        val originalHeaders = resolveOriginalHeaders(injectionType)
         for (headerType in tracingHeaderTypes) {
             when (headerType) {
                 TracingHeaderType.DATADOG -> {
@@ -258,7 +258,8 @@ class DatadogPropagationHelper internal constructor() {
                     if (TraceContextInjection.ALL == injectionType) {
                         resetW3CHeaders(
                             span,
-                            traceOrigin
+                            traceOrigin,
+                            originalHeaders
                         )
                     }
                 }
@@ -432,27 +433,39 @@ class DatadogPropagationHelper internal constructor() {
 
         private fun HttpRequestInfoBuilder.resetW3CHeaders(
             span: DatadogSpan,
-            traceOrigin: String?
+            traceOrigin: String?,
+            originalHeaders: Map<String, List<String>>
         ) {
             val traceId = span.context().traceId.toHexString()
+                .padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0')
             val spanId = DDSpanId.toHexStringPadded(span.context().spanId)
             addHeader(
                 W3CHttpCodec.TRACE_PARENT_KEY,
                 @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
                 W3C_TRACE_PARENT_DROP_SAMPLING_DECISION.format(
                     Locale.US,
-                    traceId.padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0'),
+                    traceId,
                     spanId
                 )
             )
-            // TODO RUM-2121 3rd party vendor information will be erased
             @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
-            var traceStateHeader = W3C_TRACE_STATE_DROP_SAMPLING_DECISION
+            var datadogMember = W3C_TRACE_STATE_DROP_SAMPLING_DECISION
                 .format(Locale.US, spanId)
             if (traceOrigin != null) {
-                traceStateHeader += ";o:$traceOrigin"
+                datadogMember += ";o:$traceOrigin"
             }
-            addHeader(W3CHttpCodec.TRACE_STATE_KEY, traceStateHeader)
+            addHeader(
+                W3CHttpCodec.TRACE_STATE_KEY,
+                _TraceInternalProxy.mergeTraceState(datadogMember, originalHeaders, traceId)
+            )
+        }
+
+        private fun HttpRequestInfoBuilder.resolveOriginalHeaders(
+            injectionType: TraceContextInjection
+        ): Map<String, List<String>> = try {
+            if (TraceContextInjection.ALL == injectionType) build().headers else emptyMap()
+        } catch (_: IllegalStateException) {
+            emptyMap()
         }
 
         @Suppress("UnsafeThirdPartyFunctionCall") // exceptions are caught

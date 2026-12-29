@@ -14,6 +14,7 @@ import com.datadog.android.trace.api.span.DatadogSpanContext
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.api.tracer.DatadogTracerBuilder
 import com.datadog.trace.core.propagation.Baggage
+import com.datadog.trace.core.propagation.W3CHttpCodec
 
 /**
  * For library usage only.
@@ -116,6 +117,53 @@ object _TraceInternalProxy {
     }
 
     /**
+     * Joins the values of each header into a single string. Values of the W3C tracestate header are
+     * separated by a comma, as its list-members are, values of other headers by a semicolon.
+     *
+     * @param headers The headers with all their values.
+     * @return The headers with a single value each.
+     */
+    fun joinHeaderValues(headers: Map<String, List<String>>): Map<String, String> =
+        headers.mapValues { (name, values) ->
+            val isTraceState = name.equals(W3CHttpCodec.TRACE_STATE_KEY, ignoreCase = true)
+            values.joinToString(if (isTraceState) "," else ";")
+        }
+
+    /**
+     * Builds the W3C tracestate header value from the Datadog list-member and the list-members of other
+     * vendors found in the request headers. The other list-members are kept only if the request
+     * traceparent header has the same trace ID, otherwise they describe another trace.
+     *
+     * @param datadogMember The Datadog list-member, including the `dd=` key.
+     * @param requestHeaders The request headers before any modification made by the SDK.
+     * @param traceId The trace ID of the current span, as a 32 characters hexadecimal string.
+     * @return The tracestate header value, starting with the Datadog list-member.
+     */
+    fun mergeTraceState(
+        datadogMember: String,
+        requestHeaders: Map<String, List<String>>,
+        traceId: String
+    ): String {
+        val requestTraceId = requestHeaders.valuesOf(W3CHttpCodec.TRACE_PARENT_KEY)
+            .firstOrNull()
+            ?.split("-")
+            ?.getOrNull(W3C_TRACE_ID_INDEX)
+        val vendorMembers = if (requestTraceId == traceId) {
+            requestHeaders.valuesOf(W3CHttpCodec.TRACE_STATE_KEY)
+                .asSequence()
+                .flatMap { it.split(",") }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith(DATADOG_TRACE_STATE_PREFIX) }
+                .toList()
+        } else {
+            emptyList()
+        }
+        return (listOf(datadogMember) + vendorMembers)
+            .take(W3C_TRACE_STATE_MAX_MEMBERS)
+            .joinToString(",")
+    }
+
+    /**
      * Creates an [ApmNetworkInstrumentation] instance from the provided configuration.
      *
      * @param name the name identifying the network instrumentation (e.g., "OkHttp", "Cronet").
@@ -127,4 +175,13 @@ object _TraceInternalProxy {
         name: String,
         configuration: ApmNetworkInstrumentationConfiguration
     ) = configuration.createInstrumentation(name)
+
+    private fun Map<String, List<String>>.valuesOf(headerName: String): List<String> =
+        filterKeys { it.equals(headerName, ignoreCase = true) }.values.flatten()
+
+    private const val W3C_TRACE_ID_INDEX = 1
+    private const val DATADOG_TRACE_STATE_PREFIX = "dd="
+
+    // https://www.w3.org/TR/trace-context/#tracestate-header-field-values
+    internal const val W3C_TRACE_STATE_MAX_MEMBERS = 32
 }
