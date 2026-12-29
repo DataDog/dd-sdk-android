@@ -27,6 +27,12 @@ internal class CronetRequestCallback(
     private val apmTracingStateHolder = AtomicReference<RequestTracingState?>(null)
     private val distributedTracingStateHolder = AtomicReference<RequestTracingState?>(null)
 
+    /**
+     * Must be called before [onRequestStarted], and the result used instead of [requestInfo] from then on.
+     */
+    internal fun saveApolloData(requestInfo: CronetHttpRequestInfo): CronetHttpRequestInfo =
+        rumNetworkInstrumentation?.saveApolloData(requestInfo) as? CronetHttpRequestInfo ?: requestInfo
+
     internal fun onRequestStarted(initialRequestInfo: CronetHttpRequestInfo): RequestTracingState {
         val distributedTracingState = distributedTracingInstrumentation?.onRequest(initialRequestInfo)
             .also(distributedTracingStateHolder::set)

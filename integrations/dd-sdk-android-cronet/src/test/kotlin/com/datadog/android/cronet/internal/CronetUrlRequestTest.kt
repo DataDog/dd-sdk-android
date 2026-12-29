@@ -14,6 +14,7 @@ import com.datadog.android.trace.internal.net.RequestTracingState
 import com.datadog.android.utils.forge.Configurator
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.AssertionsForInterfaceTypes.assertThat
@@ -28,8 +29,10 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -82,6 +85,7 @@ internal class CronetUrlRequestTest {
         whenever(mockDelegateBuilder.build()) doReturn mockBuiltRequest
         whenever(mockRequestTracingState.requestInfoBuilder) doReturn mockRequestInfoBuilder
         whenever(mockCallback.onRequestStarted(any())) doReturn mockRequestTracingState
+        whenever(mockCallback.saveApolloData(any())) doAnswer { it.getArgument<CronetHttpRequestInfo>(0) }
 
         fakeRequestContext = CronetRequestContext(
             url = forge.anUrlString(),
@@ -176,6 +180,25 @@ internal class CronetUrlRequestTest {
 
         // Then
         verify(mockCallback).onRequestStarted(any<CronetHttpRequestInfo>())
+    }
+
+    @Test
+    fun `M use the prepared request everywhere W start()`(
+        @StringForgery fakeRemovedHeader: String,
+        @StringForgery fakeHeaderValue: String
+    ) {
+        // Given
+        fakeRequestContext.addHeader(fakeRemovedHeader, fakeHeaderValue)
+        whenever(mockCallback.saveApolloData(any())) doAnswer {
+            it.getArgument<CronetHttpRequestInfo>(0).newBuilder().removeHeader(fakeRemovedHeader).build()
+        }
+
+        // When
+        testedRequest.start()
+
+        // Then
+        assertThat(captureStartedRequestInfos().single().headers).isEmpty()
+        verify(mockDelegateBuilder, never()).addHeader(any(), any())
     }
 
     @Test
