@@ -319,6 +319,7 @@ class ProcessLifecycleMonitor internal constructor(
         @VisibleForTesting
         internal fun clearInstalledMonitor() {
             synchronized(this) {
+                installedMonitor?.let { it.application.unregisterActivityLifecycleCallbacks(it) }
                 installedMonitor = null
             }
         }

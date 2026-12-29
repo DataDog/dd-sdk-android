@@ -797,6 +797,27 @@ internal class ProcessLifecycleMonitorTest {
         verifyNoMoreInteractions(mockApplication)
     }
 
+    @Test
+    fun `M detach old tracker W clearInstalledMonitor() + getOrRegister()`() {
+        // Given
+        val previous = ProcessLifecycleMonitor.getOrRegister(mockApplication)
+        clearInvocations(mockApplication)
+
+        // When
+        ProcessLifecycleMonitor.clearInstalledMonitor()
+        ProcessLifecycleMonitor.clearInstalledMonitor()
+        val current = ProcessLifecycleMonitor.getOrRegister(mockApplication)
+
+        // Then
+        assertThat(current).isNotSameAs(previous)
+        assertThat(registeredCallbacks).containsExactly(current)
+        inOrder(mockApplication) {
+            verify(mockApplication).unregisterActivityLifecycleCallbacks(previous)
+            verify(mockApplication).registerActivityLifecycleCallbacks(current)
+            verifyNoMoreInteractions()
+        }
+    }
+
     // endregion
 
     private fun dispatchLifecycleEvent(action: (Application.ActivityLifecycleCallbacks) -> Unit) {
