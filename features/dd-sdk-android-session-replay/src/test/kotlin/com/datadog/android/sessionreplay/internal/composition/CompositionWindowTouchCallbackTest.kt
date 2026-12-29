@@ -133,7 +133,7 @@ internal class CompositionWindowTouchCallbackTest {
     }
 
     @Test
-    fun `M recycle the copy after using it W dispatchTouchEvent`(forge: Forge) {
+    fun `M not recycle the dispatched event W dispatchTouchEvent`(forge: Forge) {
         // Given
         whenever(mockWrappedCallback.dispatchTouchEvent(any())).thenReturn(forge.aBool())
         val mockEvent: MotionEvent = mock()
@@ -142,7 +142,8 @@ internal class CompositionWindowTouchCallbackTest {
         testedCallback.dispatchTouchEvent(mockEvent)
 
         // Then
-        verify(mockEvent).recycle()
+        verify(mockWrappedCallback).dispatchTouchEvent(mockEvent)
+        verify(mockEvent, never()).recycle()
     }
 
     @Test
@@ -401,7 +402,6 @@ internal class CompositionWindowTouchCallbackTest {
         touchPrivacyManager = mockTouchPrivacyManager,
         internalLogger = mockInternalLogger,
         touchRecordingScope = { fakeReadyScope },
-        copyEvent = { it },
         motionEventUtils = mockEventUtils,
         motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
         flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS

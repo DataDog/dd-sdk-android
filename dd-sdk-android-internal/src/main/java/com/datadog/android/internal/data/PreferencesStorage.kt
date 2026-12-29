@@ -42,8 +42,15 @@ interface PreferencesStorage {
 
     /**
      * Put a string value in the storage.
+     *
+     * @param key the key to store the value under.
+     * @param value the value to store.
+     * @param sync when `true`, blocks until the value has been persisted instead of writing it
+     * asynchronously. Use this when the value must survive an imminent process death (for
+     * example when writing from a crash or out-of-memory handler), at the cost of performing the
+     * write on the calling thread.
      */
-    fun putString(key: String, value: String)
+    fun putString(key: String, value: String, sync: Boolean = false)
 
     /**
      * Get a string set value from the storage.
@@ -67,8 +74,13 @@ interface PreferencesStorage {
 
     /**
      * Remove a value from the storage.
+     *
+     * @param key the key to remove.
+     * @param sync when `true`, the removal is written with `commit()` on the calling thread
+     * instead of `apply()`, whose queued write is not flushed if the process is killed. Use it when
+     * the removal must survive an imminent process death.
      */
-    fun remove(key: String)
+    fun remove(key: String, sync: Boolean = false)
 
     /**
      * Clear all values from the storage.

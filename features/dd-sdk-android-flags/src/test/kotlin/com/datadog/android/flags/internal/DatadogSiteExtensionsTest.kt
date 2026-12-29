@@ -41,12 +41,12 @@ internal class DatadogSiteExtensionsTest {
 
     @ParameterizedTest
     @MethodSource("supportedSitesWithDefaultDomain")
-    fun `M build flags endpoint W getFlagsEndpoint() { supported sites with preview domain }`(
+    fun `M build flags endpoint W getFlagsEndpoint() { supported sites with compute domain }`(
         site: DatadogSite,
         expectedHost: String
     ) {
         // When
-        val result = site.getFlagsEndpoint("preview")
+        val result = site.getFlagsEndpoint("compute")
 
         // Then
         assertThat(result).isEqualTo("https://$expectedHost/precompute-assignments")
@@ -104,9 +104,14 @@ internal class DatadogSiteExtensionsTest {
 
         @JvmStatic
         fun supportedSitesWithDefaultDomain(): List<Arguments> = listOf(
-            Arguments.of(DatadogSite.US1, "preview.ff-cdn.datadoghq.com"),
-            Arguments.of(DatadogSite.EU1, "preview.ff-cdn.datadoghq.eu"),
-            Arguments.of(DatadogSite.STAGING, "preview.ff-cdn.datad0g.com")
+            Arguments.of(DatadogSite.US1, "compute.ff-cdn.datadoghq.com"),
+            Arguments.of(DatadogSite.US3, "compute.ff-cdn.us3.datadoghq.com"),
+            Arguments.of(DatadogSite.US5, "compute.ff-cdn.us5.datadoghq.com"),
+            Arguments.of(DatadogSite.AP1, "compute.ff-cdn.ap1.datadoghq.com"),
+            Arguments.of(DatadogSite.AP2, "compute.ff-cdn.ap2.datadoghq.com"),
+            Arguments.of(DatadogSite.UK1, "compute.ff-cdn.uk1.datadoghq.com"),
+            Arguments.of(DatadogSite.EU1, "compute.ff-cdn.datadoghq.eu"),
+            Arguments.of(DatadogSite.STAGING, "compute.ff-cdn.datad0g.com")
         )
 
         @Suppress("unused")

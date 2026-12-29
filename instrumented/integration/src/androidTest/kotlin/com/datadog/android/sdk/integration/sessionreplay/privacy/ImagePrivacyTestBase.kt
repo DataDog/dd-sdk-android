@@ -92,13 +92,11 @@ internal abstract class ImagePrivacyTestBase<R : Activity> : BaseSessionReplayTe
                         val data = record.asJsonObject.get("data")?.asJsonObject
                         data?.getAsJsonArray("wireframes") ?: JsonArray()
                     }
-                    ?.filter { wireframe ->
+                    ?.mapNotNull { wireframe ->
                         val wireframeObj = wireframe.asJsonObject
                         val type = wireframeObj.get("type")?.asString
-                        type == WIREFRAME_TYPE_IMAGE ||
-                            type == WIREFRAME_TYPE_PLACEHOLDER
+                        wireframeObj.takeIf { type == WIREFRAME_TYPE_IMAGE || type == WIREFRAME_TYPE_PLACEHOLDER }
                     }
-                    ?.map { it.asJsonObject }
                     ?: emptyList()
             }
     }

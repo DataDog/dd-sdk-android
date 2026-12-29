@@ -6,10 +6,9 @@
 
 package com.datadog.gradle.config
 
+import com.datadog.gradle.utils.jdkVersion
 import org.gradle.api.Project
-import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.tasks.compile.JavaCompile
-import org.gradle.kotlin.dsl.getByType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmExtension
@@ -22,12 +21,7 @@ internal fun Project.kotlinConfig(
     kotlinApiVersion: KotlinVersion = KotlinVersion.KOTLIN_2_0,
     kotlinLanguageVersion: KotlinVersion = KotlinVersion.KOTLIN_2_0
 ) {
-    val jdkVersion = extensions.getByType<VersionCatalogsExtension>()
-        .named("libs")
-        .findVersion("jdk")
-        .orElseThrow { IllegalStateException("No `jdk` version found in the version catalog") }
-        .requiredVersion
-        .toInt()
+    val jdkVersion = jdkVersion()
     when (val kotlin = extensions.getByName("kotlin")) {
         is KotlinJvmExtension -> {
             kotlin.jvmToolchain(jdkVersion)

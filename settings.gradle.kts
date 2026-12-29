@@ -101,6 +101,7 @@ include(":reliability:single-fit:okhttp")
 include(":reliability:single-fit:profiling")
 include(":reliability:single-fit:flags")
 include(":instrumented:session-replay-text-detection")
+include(":reliability:single-fit:session-replay-compose")
 
 // CORE INTEGRATION TESTS
 include(":reliability:core-it")

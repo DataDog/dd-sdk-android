@@ -328,14 +328,15 @@ class DatadogPropagationHelper internal constructor() {
 
     @Suppress("ReturnCount")
     private fun extractSamplingDecisionFromHeader(request: HttpRequestInfo): Boolean? {
+        val headers = request.headers
         val datadogSamplingPriority =
-            request.headers[DatadogHttpCodec.SAMPLING_PRIORITY_KEY]?.firstOrNull()?.toIntOrNull()
+            headers[DatadogHttpCodec.SAMPLING_PRIORITY_KEY]?.firstOrNull()?.toIntOrNull()
         if (datadogSamplingPriority != null) {
             if (datadogSamplingPriority == PrioritySampling.UNSET) return null
             return datadogSamplingPriority == PrioritySampling.USER_KEEP ||
                 datadogSamplingPriority == PrioritySampling.SAMPLER_KEEP
         }
-        val b3MSamplingPriority = request.headers[B3HttpCodec.SAMPLING_PRIORITY_KEY]?.firstOrNull()
+        val b3MSamplingPriority = headers[B3HttpCodec.SAMPLING_PRIORITY_KEY]?.firstOrNull()
         if (b3MSamplingPriority != null) {
             return when (b3MSamplingPriority) {
                 "1" -> true
@@ -344,7 +345,7 @@ class DatadogPropagationHelper internal constructor() {
             }
         }
 
-        val b3HeaderValue = request.headers[B3HttpCodec.B3_KEY]?.firstOrNull()
+        val b3HeaderValue = headers[B3HttpCodec.B3_KEY]?.firstOrNull()
         if (b3HeaderValue != null) {
             if (b3HeaderValue == "0") {
                 return false
@@ -359,7 +360,7 @@ class DatadogPropagationHelper internal constructor() {
             }
         }
 
-        val w3cHeaderValue = request.headers[W3CHttpCodec.TRACE_PARENT_KEY]?.firstOrNull()
+        val w3cHeaderValue = headers[W3CHttpCodec.TRACE_PARENT_KEY]?.firstOrNull()
         if (w3cHeaderValue != null) {
             val w3CHeaderParts = w3cHeaderValue.split("-")
             if (w3CHeaderParts.size >= W3C_SAMPLING_DECISION_INDEX + 1) {
@@ -381,7 +382,6 @@ class DatadogPropagationHelper internal constructor() {
         internal const val W3C_TRACE_PARENT_DROP_SAMPLING_DECISION = "00-%s-%s-00"
         internal const val W3C_TRACE_STATE_DROP_SAMPLING_DECISION = "dd=p:%s;s:0"
         internal const val W3C_TRACE_ID_LENGTH = 32
-        internal const val W3C_PARENT_ID_LENGTH = 16
         internal const val B3_SAMPLING_DECISION_INDEX = 2
         internal const val W3C_SAMPLING_DECISION_INDEX = 3
 
@@ -435,20 +435,20 @@ class DatadogPropagationHelper internal constructor() {
             traceOrigin: String?
         ) {
             val traceId = span.context().traceId.toHexString()
-            val spanId = span.context().spanId.toString()
+            val spanId = DDSpanId.toHexStringPadded(span.context().spanId)
             addHeader(
                 W3CHttpCodec.TRACE_PARENT_KEY,
                 @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
                 W3C_TRACE_PARENT_DROP_SAMPLING_DECISION.format(
                     Locale.US,
                     traceId.padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0'),
-                    spanId.padStart(length = W3C_PARENT_ID_LENGTH, padChar = '0')
+                    spanId
                 )
             )
             // TODO RUM-2121 3rd party vendor information will be erased
             @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
             var traceStateHeader = W3C_TRACE_STATE_DROP_SAMPLING_DECISION
-                .format(Locale.US, spanId.padStart(length = W3C_PARENT_ID_LENGTH, padChar = '0'))
+                .format(Locale.US, spanId)
             if (traceOrigin != null) {
                 traceStateHeader += ";o:$traceOrigin"
             }

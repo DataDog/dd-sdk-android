@@ -202,7 +202,10 @@ internal class CompositionDrawListenerRetentionTest {
         val mockRoot: View = mock { on { viewTreeObserver } doReturn mockObserver }
         val mockWindow: Window = mock { on { peekDecorView() } doReturn mockRoot }
         private val mockHandler: Handler = mock {
-            on { post(any()) } doAnswer { invocation -> invocation.getArgument<Runnable>(0).run(); true }
+            on { post(any()) } doAnswer { invocation ->
+                invocation.getArgument<Runnable>(0).run()
+                true
+            }
         }
         val testedLifecycle = AndroidSnapshotCaptureLifecycle(
             application = mock<Application>(),

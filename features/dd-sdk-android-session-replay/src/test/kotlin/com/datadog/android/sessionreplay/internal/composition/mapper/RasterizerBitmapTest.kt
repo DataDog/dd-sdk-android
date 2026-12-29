@@ -52,7 +52,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 val result = testedRasterizer.rasterize(backgroundView(100, 40, mockBackground))
@@ -76,7 +79,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 testedRasterizer.rasterize(backgroundView(1080, 7200, mockBackground))
@@ -191,7 +197,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 testedRasterizer.rasterize(mockDrawable, 4000, 4000)
@@ -213,7 +222,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 val result = testedRasterizer.rasterize(mockView)
@@ -236,7 +248,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 testedRasterizer.rasterize(mockView)
@@ -259,7 +274,10 @@ internal class RasterizerBitmapTest {
 
         mockStatic(Bitmap::class.java).use { factory ->
             factory.`when`<Bitmap> { Bitmap.createBitmap(any<Int>(), any<Int>(), any<Bitmap.Config>()) }
-                .thenAnswer { fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1); mockBitmap }
+                .thenAnswer {
+                    fakeSizes += it.getArgument<Int>(0) to it.getArgument<Int>(1)
+                    mockBitmap
+                }
             mockConstruction(Matrix::class.java).use {
                 mockConstruction(Canvas::class.java).use { canvases ->
                     // When

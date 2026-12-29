@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rc-last-used-record",
+  "description": "The last-used remote configuration record of an SDK instance, written in store-only mode so that cross-platform wrappers can find the stored document before the SDK is initialized",
+  "type": "object",
+  "required": ["id", "site", "folder"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "The remote configuration ID used by the last store-only initialization"
+    },
+    "site": {
+      "type": "string",
+      "description": "The site name used by that initialization (DatadogSite.siteName)"
+    },
+    "folder": {
+      "type": "string",
+      "description": "The name of that initialization's core storage folder, relative to the cache directory"
+    }
+  }
+}

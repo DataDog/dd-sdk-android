@@ -30,6 +30,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.quality.Strictness
 import java.lang.Thread.sleep
 import java.util.concurrent.BlockingQueue
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
@@ -426,6 +427,39 @@ class DropOldestBackPressuredBlockingQueueTest {
         assertThat(testedQueue).contains(fakeNewItem)
         verify(mockOnThresholdReached).invoke()
         verifyNoInteractions(mockOnItemsDropped)
+    }
+
+    // endregion
+
+    // region Future tasks
+
+    @Test
+    fun `M cancel dropped task W offer() { queue already at threshold }`(
+        @StringForgery fakeExecutorContext: String
+    ) {
+        // Given
+        val testedTaskQueue = BackPressuredBlockingQueue<Runnable>(
+            mockLogger,
+            fakeExecutorContext,
+            BackPressureStrategy(
+                fakeBackPressureThreshold,
+                mockOnThresholdReached,
+                mockOnItemsDropped,
+                BackPressureMitigation.DROP_OLDEST
+            ),
+            timeProvider = mock()
+        )
+        val fakeQueuedTasks = List(fakeBackPressureThreshold) { FutureTask {} }
+        fakeQueuedTasks.forEach { testedTaskQueue.offer(it) }
+        val fakeNewTask = FutureTask {}
+
+        // When
+        testedTaskQueue.offer(fakeNewTask)
+
+        // Then
+        assertThat(fakeQueuedTasks.first().isCancelled).isTrue()
+        assertThat(fakeQueuedTasks.drop(1) + fakeNewTask).noneMatch { it.isCancelled }
+        verify(mockOnItemsDropped).invoke(fakeQueuedTasks.first())
     }
 
     // endregion

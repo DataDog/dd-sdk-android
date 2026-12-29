@@ -26,6 +26,7 @@ import com.datadog.trace.core.propagation.W3CHttpCodec
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -49,6 +50,7 @@ import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.Locale
 import java.util.stream.Stream
 
 @Extensions(
@@ -962,6 +964,38 @@ internal class DatadogPropagationHelperTest {
         verify(mockRequestModifier).addHeader(
             B3HttpCodec.SAMPLING_PRIORITY_KEY,
             DatadogPropagationHelper.B3M_DROP_SAMPLING_DECISION
+        )
+    }
+
+    @Test
+    fun `M add W3C headers with hex span id W propagateNotSampledHeaders() {ALL injection type, TRACECONTEXT}`(
+        @StringForgery(regex = "[a-f0-9]{32}") fakeTraceId: String,
+        @LongForgery(min = 1) fakeSpanId: Long,
+        @StringForgery fakeOrigin: String
+    ) {
+        // Given
+        whenever(mockTraceId.toHexString()) doReturn fakeTraceId
+        whenever(mockSpanContext.spanId) doReturn fakeSpanId
+        val expectedSpanId = "%016x".format(Locale.US, fakeSpanId)
+
+        // When
+        testedHelper.propagateNotSampledHeaders(
+            mockRequestModifier,
+            mockTracer,
+            mockSpan,
+            setOf(TracingHeaderType.TRACECONTEXT),
+            TraceContextInjection.ALL,
+            fakeOrigin
+        )
+
+        // Then
+        verify(mockRequestModifier).addHeader(
+            W3CHttpCodec.TRACE_PARENT_KEY,
+            "00-$fakeTraceId-$expectedSpanId-00"
+        )
+        verify(mockRequestModifier).addHeader(
+            W3CHttpCodec.TRACE_STATE_KEY,
+            "dd=p:$expectedSpanId;s:0;o:$fakeOrigin"
         )
     }
 

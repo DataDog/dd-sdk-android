@@ -9,9 +9,12 @@ package com.datadog.gradle.plugin.apisurface
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.gradle.jvm.toolchain.JavaLauncher
 import org.gradle.process.ExecOperations
 import org.gradle.process.ProcessExecutionException
 import java.io.ByteArrayOutputStream
@@ -26,6 +29,10 @@ abstract class GenerateCompilerMetaTask @Inject constructor(
 
     @get:InputDirectory
     abstract val compiledClassesDirectory: DirectoryProperty
+
+    /** Launcher of the build's JDK toolchain, whose installation provides `javap`. */
+    @get:Nested
+    abstract val javaLauncher: Property<JavaLauncher>
 
     init {
         group = "datadog"
@@ -52,7 +59,8 @@ abstract class GenerateCompilerMetaTask @Inject constructor(
 
         // could try Class.forName, but some modules like Coil have only one class generated and loading it
         // requires 3rd party classpath to be available
-        val result = execOperations.execShell("javap", "-v", classFile.absolutePath)
+        val javap = javaLauncher.get().metadata.installationPath.file("bin/javap").asFile
+        val result = execOperations.execShell(javap.absolutePath, "-v", classFile.absolutePath)
             .lines()
             .map { it.trim() }
 

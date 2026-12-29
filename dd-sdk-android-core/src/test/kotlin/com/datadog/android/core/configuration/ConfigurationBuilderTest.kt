@@ -78,6 +78,8 @@ internal class ConfigurationBuilderTest {
             .isEqualTo(BackPressureMitigation.IGNORE_NEWEST)
         assertThat(config.coreConfig.backpressureStrategy.capacity).isEqualTo(1024)
         assertThat(config.coreConfig.remoteConfigurationId).isNull()
+        assertThat(config.coreConfig.remoteConfigurationMode)
+            .isEqualTo(Configuration.RemoteConfigurationMode.FetchAndApply)
         assertThat(config.crashReportsEnabled).isTrue
         assertThat(config.additionalConfig).isEmpty()
     }
@@ -552,6 +554,53 @@ internal class ConfigurationBuilderTest {
                 needsClearTextHttp = true
             )
         )
+    }
+
+    @Test
+    fun `M build config with store-only mode W setRemoteConfigurationStoreOnly() and build()`(
+        @BoolForgery fakeApplied: Boolean
+    ) {
+        // When
+        val config = testedBuilder.setRemoteConfigurationStoreOnly(fakeApplied).build()
+        val toggledConfig = testedBuilder.setRemoteConfigurationStoreOnly(!fakeApplied).build()
+
+        // Then
+        assertThat(config.coreConfig).isEqualTo(
+            Configuration.DEFAULT_CORE_CONFIG.copy(
+                remoteConfigurationMode = Configuration.RemoteConfigurationMode.StoreOnly(applied = fakeApplied)
+            )
+        )
+        assertThat(toggledConfig.coreConfig).isEqualTo(
+            Configuration.DEFAULT_CORE_CONFIG.copy(
+                remoteConfigurationMode = Configuration.RemoteConfigurationMode.StoreOnly(applied = !fakeApplied)
+            )
+        )
+    }
+
+    @Test
+    fun `M keep id and mode W setRemoteConfigurationId() and setRemoteConfigurationStoreOnly() in any order`(
+        @StringForgery fakeRemoteConfigurationId: String,
+        @BoolForgery fakeApplied: Boolean,
+        @StringForgery fakeClientToken: String,
+        @StringForgery fakeEnv: String
+    ) {
+        // When
+        val idFirst = testedBuilder
+            .setRemoteConfigurationId(fakeRemoteConfigurationId)
+            .setRemoteConfigurationStoreOnly(fakeApplied)
+            .build()
+        val modeFirst = Configuration.Builder(fakeClientToken, fakeEnv)
+            .setRemoteConfigurationStoreOnly(fakeApplied)
+            .setRemoteConfigurationId(fakeRemoteConfigurationId)
+            .build()
+
+        // Then
+        val expectedCoreConfig = Configuration.DEFAULT_CORE_CONFIG.copy(
+            remoteConfigurationId = fakeRemoteConfigurationId,
+            remoteConfigurationMode = Configuration.RemoteConfigurationMode.StoreOnly(applied = fakeApplied)
+        )
+        assertThat(idFirst.coreConfig).isEqualTo(expectedCoreConfig)
+        assertThat(modeFirst.coreConfig).isEqualTo(expectedCoreConfig)
     }
 
     companion object {

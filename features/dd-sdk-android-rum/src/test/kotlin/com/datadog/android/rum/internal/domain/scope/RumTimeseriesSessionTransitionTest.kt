@@ -376,6 +376,7 @@ internal class RumTimeseriesSessionTransitionTest {
                 statusCode = 200L,
                 size = null,
                 kind = RumResourceKind.NATIVE,
+                cacheDelivery = null,
                 attributes = emptyMap(),
                 eventTime = currentTime()
             )
@@ -420,7 +421,8 @@ internal class RumTimeseriesSessionTransitionTest {
     private fun startViewEvent(key: String) = RumRawEvent.StartView(
         key = RumScopeKey.from(key),
         attributes = emptyMap(),
-        eventTime = currentTime()
+        eventTime = currentTime(),
+        instrumentationType = null
     )
 
     private fun writtenEvents(): List<Any> {

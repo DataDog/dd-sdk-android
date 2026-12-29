@@ -441,7 +441,10 @@ internal class CapturedSnapshotValidation(
     private val CapturedWireframe.isHiddenSlot: Boolean
         get() = when (this) {
             is CapturedWireframe.WebView -> isVisible == false
-            else -> false
+            is CapturedWireframe.Shape,
+            is CapturedWireframe.Text,
+            is CapturedWireframe.Pixel,
+            is CapturedWireframe.PrivacyPlaceholder -> false
         }
 
     private fun MutableMap<Long, Int>.increment(id: Long) {

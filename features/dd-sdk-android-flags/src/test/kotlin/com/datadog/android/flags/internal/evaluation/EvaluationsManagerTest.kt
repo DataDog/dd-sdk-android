@@ -18,9 +18,13 @@ import com.datadog.android.flags.EvaluationContextCallback
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsAssignmentAuthorizationException
 import com.datadog.android.flags.FlagsContextSupersededException
+import com.datadog.android.flags.FlagsExpiredException
 import com.datadog.android.flags.FlagsInitializationTimeoutException
 import com.datadog.android.flags.FlagsInvalidContextException
+import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.FlagsStateListener
+import com.datadog.android.flags.ResponseSigningFailureReason
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.FlagsStateManager
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
@@ -34,20 +38,27 @@ import com.datadog.android.flags.internal.net.NetworkRequestFailedException
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsReader
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResponse
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsResult
+import com.datadog.android.flags.internal.net.SignedAssignmentsResponse
 import com.datadog.android.flags.internal.repository.DefaultFlagsRepository
 import com.datadog.android.flags.internal.repository.FlagsAssignmentsSnapshot
 import com.datadog.android.flags.internal.repository.FlagsInstallation
 import com.datadog.android.flags.internal.repository.FlagsRepository
 import com.datadog.android.flags.internal.repository.NoOpFlagsRepository
+import com.datadog.android.flags.internal.repository.RequestTime
 import com.datadog.android.flags.internal.repository.net.PrecomputeMapper
+import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
+import com.datadog.android.flags.internal.signing.ResponseSigningState
+import com.datadog.android.flags.internal.signing.VerifiedResponse
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.FlagsClientState
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
+import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -69,12 +80,14 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.isA
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -98,6 +111,149 @@ import java.util.concurrent.atomic.AtomicReference
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class EvaluationsManagerTest {
+    @ParameterizedTest(name = "expireVerifiedFlags={0}")
+    @ValueSource(booleans = [false, true])
+    fun `M fail with expired-proof W installation refuses the proof {required, clock behind verifiedAt}`(
+        expireVerifiedFlags: Boolean,
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given a verified response, and a device clock 31 s before its verification time
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(
+            ResponseSigningMode.REQUIRED,
+            expireVerifiedFlags = expireVerifiedFlags
+        )
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.now()) doReturn verifiedAt - ResponseSigningState.CLOCK_STEP_ALLOWANCE_SECONDS - 1
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn null
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = { _, _ -> {} },
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut()
+        )
+        val failures = mutableListOf<Throwable>()
+
+        // When
+        manager.updateEvaluationsForContext(
+            EvaluationContext("subject"),
+            object : EvaluationContextCallback {
+                override fun onSuccess() = Unit
+
+                override fun onFailure(error: Throwable) {
+                    failures += error
+                }
+            }
+        )
+
+        // Then
+        val failure = failures.single()
+        assertThat(failure).isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failure as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ResponseSigningMode::class, names = ["OBSERVE", "REQUIRED"])
+    fun `M recheck persistence only in required mode W signed fetch fails under the policy lock`(
+        mode: ResponseSigningMode,
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(mode)
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = { _, _ -> {} },
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut()
+        )
+        // When
+        manager.updateEvaluationsForContext(EvaluationContext("subject"))
+        // Then: OBSERVE keeps the context captured before admission, so no persistence wait holds the lock.
+        if (mode == ResponseSigningMode.REQUIRED) {
+            verify(mockFlagsRepository).hasConfiguration()
+        } else {
+            verify(mockFlagsRepository, never()).hasConfiguration()
+        }
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = [0L, 5000L])
+    fun `M not publish Reconciling W signed request superseded before its fetch {initialization timeout}`(
+        timeoutMs: Long,
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given: a newer request took the signing generation after this one registered.
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doReturn false
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = timeoutMs.takeIf { it > 0 }, initializationTimeoutScheduler = { _, _ -> {} },
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut()
+        )
+        // When
+        manager.updateEvaluationsForContext(EvaluationContext("subject"))
+        // Then
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Reconciling)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ExperimentationOptOutMode::class)
+    fun `M keep latest signing generation W updatePreparedEvaluations() {registration reordered}`(
+        mode: ExperimentationOptOutMode,
+        @Mock mockSigning: ResponseSigningState,
+        @Mock mockCallback: EvaluationContextCallback
+    ) {
+        // Given
+        val policy = ExperimentationOptOut(mode)
+        val older = policy.prepare(EvaluationContext("older"))
+        val newer = policy.prepare(EvaluationContext("newer"))
+        whenever(mockSigning.begin(newer.context)) doReturn 1L
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = { _, _ -> {} },
+            signing = mockSigning, experimentationOptOut = policy
+        )
+        var finished = false
+        // When
+        manager.updatePreparedEvaluations(newer, null) {}
+        manager.updatePreparedEvaluations(older, mockCallback) { finished = true }
+        // Then
+        verify(mockSigning).begin(newer.context)
+        verify(mockSigning, never()).begin(older.context)
+        verify(mockExecutorService).execute(any())
+        verify(mockCallback).onFailure(isA<FlagsContextSupersededException>())
+        assertThat(finished).isTrue()
+    }
 
     @ParameterizedTest
     @EnumSource(ExperimentationOptOutMode::class)
@@ -115,10 +271,16 @@ internal class EvaluationsManagerTest {
         val caller = Thread.currentThread()
         val calls = AtomicInteger()
         val callback = object : EvaluationContextCallback {
-            override fun onSuccess() { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            override fun onSuccess() {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
             override fun onFailure(
                 error: Throwable
-            ) { callbackThread.set(Thread.currentThread()); completed.countDown() }
+            ) {
+                callbackThread.set(Thread.currentThread())
+                completed.countDown()
+            }
         }
         whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), any())).thenAnswer {
             readerEntered.countDown()
@@ -138,7 +300,7 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, fetchExecutor, mockInternalLogger, mockFlagsRepository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            null, { _, _ -> {} }, ExperimentationOptOut(mode), callbackExecutor
+            null, { _, _ -> {} }, null, ExperimentationOptOut(mode), callbackExecutor
         )
 
         try {
@@ -176,11 +338,17 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, fetchExecutor, mockInternalLogger, mockFlagsRepository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            100, { _, action -> timeout = action; {} }, ExperimentationOptOut(mode), callbackExecutor
+            100, { _, action ->
+                timeout = action;
+                {}
+            }, null, ExperimentationOptOut(mode), callbackExecutor
         )
         val callback = object : EvaluationContextCallback {
             override fun onSuccess() = Unit
-            override fun onFailure(error: Throwable) { failure.set(error); completed.countDown() }
+            override fun onFailure(error: Throwable) {
+                failure.set(error)
+                completed.countDown()
+            }
         }
 
         try {
@@ -256,6 +424,12 @@ internal class EvaluationsManagerTest {
     @Mock
     lateinit var mockFlagsFeatureScope: FeatureScope
 
+    @Mock
+    lateinit var mockIdleExecutorService: ExecutorService
+
+    @Mock
+    lateinit var mockTimeProvider: TimeProvider
+
     @StringForgery
     lateinit var fakeTargetingKey: String
 
@@ -301,7 +475,7 @@ internal class EvaluationsManagerTest {
             fakeDatadogContext
         }
 
-        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any())).thenAnswer {
+        whenever(mockFlagsRepository.installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())).thenAnswer {
             FlagsInstallation { onInstalled -> onInstalled() }
         }
 
@@ -468,7 +642,7 @@ internal class EvaluationsManagerTest {
         val states = FlagsStateManager(observedHolder)
         val manager = EvaluationsManager(
             mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
-            mockAssignmentsDownloader, mockPrecomputeMapper, states, null, { _, _ -> {} }, policy
+            mockAssignmentsDownloader, mockPrecomputeMapper, states, null, { _, _ -> {} }, null, policy
         )
         val listener = Thread {
             states.addListener(object : FlagsStateListener {
@@ -512,7 +686,7 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, mockExecutorService, mockInternalLogger, repository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            null, { _, _ -> {} }, policy
+            null, { _, _ -> {} }, null, policy
         )
         val completed = mutableListOf<Boolean>()
         fun probe() {
@@ -559,7 +733,7 @@ internal class EvaluationsManagerTest {
         val manager = EvaluationsManager(
             mockSdkCore, mockExecutorService, mockInternalLogger, repository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            null, { _, _ -> {} }, policy
+            null, { _, _ -> {} }, null, policy
         )
         val savedContexts = mutableListOf<EvaluationContext>()
         doAnswer {
@@ -681,7 +855,9 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context)
 
         // Then
-        verify(mockFlagsRepository).installFlagsAndContext(context, expectedFlags, null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(expectedFlags), isNull(), eq(false), anyOrNull())
         verify(mockInternalLogger, times(2)).log(
             eq(InternalLogger.Level.DEBUG),
             eq(InternalLogger.Target.MAINTAINER),
@@ -742,7 +918,7 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(context, callback)
 
         // Then
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Ready)
         verify(callback).onFailure(any())
@@ -938,7 +1114,9 @@ internal class EvaluationsManagerTest {
         evaluationsManager.updateEvaluationsForContext(publicContext)
 
         // Then
-        verify(mockFlagsRepository).installFlagsAndContext(sanitizedContext, emptyMap(), null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(sanitizedContext), eq(emptyMap()), isNull(), eq(false), anyOrNull())
     }
 
     @Test
@@ -1021,7 +1199,9 @@ internal class EvaluationsManagerTest {
         // Then
         verify(mockCallback).onSuccess()
         verify(mockCallback, never()).onFailure(any())
-        verify(mockFlagsRepository).installFlagsAndContext(publicContext, emptyMap(), null, fakeConsent)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(publicContext), eq(emptyMap()), isNull(), eq(fakeConsent), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -1382,6 +1562,70 @@ internal class EvaluationsManagerTest {
     }
 
     @Test
+    fun `M report the authorization rejection W updateEvaluationsForContext() {timeout fallback retired}`() {
+        // Given
+        val token = "header.payload.signature"
+        val requestedContext = EvaluationContext(
+            "subject",
+            mapOf(AssignmentAuthorization.ATTRIBUTE to token, "plan" to "requested")
+        )
+        val sanitizedContext = EvaluationContext("subject", mapOf("plan" to "requested"))
+        val installedContext = EvaluationContext("subject", mapOf("plan" to "cached"))
+        val stateManager = FlagsStateManager(
+            DDCoreStateHolder.create(
+                initialState = FlagsClientState.NotReady,
+                onStateChanged = FlagsStateListener::onStateChanged
+            )
+        )
+        val experimentationOptOut = ExperimentationOptOut()
+        val assignmentAuthorization = AssignmentAuthorization(mockInternalLogger, experimentationOptOut.stateLock)
+        var cacheLoaded = false
+        lateinit var timeoutAction: () -> Unit
+        whenever(mockFlagsRepository.hasConfiguration()).thenAnswer { cacheLoaded }
+        whenever(mockFlagsRepository.getEvaluationContext()) doReturn installedContext
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()).thenAnswer {
+            if (cacheLoaded) FlagsAssignmentsSnapshot(emptyMap(), installedContext) else null
+        }
+        whenever(
+            mockAssignmentsDownloader.readPrecomputedFlags(
+                eq(sanitizedContext),
+                eq(fakeDatadogContext),
+                any(),
+                eq(token)
+            )
+        ).thenAnswer {
+            cacheLoaded = true
+            timeoutAction()
+            retireFlags(installedContext)
+            PrecomputedAssignmentsResult.AuthorizationRejected
+        }
+        val testedManager = EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = stateManager,
+            initializationTimeoutMs = 2_500L,
+            initializationTimeoutScheduler = { _, action ->
+                timeoutAction = action
+                {}
+            },
+            experimentationOptOut = experimentationOptOut,
+            assignmentAuthorization = assignmentAuthorization
+        )
+
+        // When
+        testedManager.updateEvaluationsForContext(requestedContext)
+
+        // Then
+        val state = stateManager.getCurrentState()
+        check(state is FlagsClientState.Error) { "Expected an Error state, got $state" }
+        assertThat(state.error).isInstanceOf(FlagsAssignmentAuthorizationException::class.java)
+    }
+
+    @Test
     fun `M keep ready state W updateEvaluationsForContext() { newer request completed before timeout }`() {
         // Given
         val mockFirstCallback = mock<EvaluationContextCallback>()
@@ -1657,7 +1901,9 @@ internal class EvaluationsManagerTest {
         // Then
         verify(mockCallback).onFailure(any<FlagsInitializationTimeoutException>())
         verify(mockCallback, never()).onSuccess()
-        verify(mockFlagsRepository).installFlagsAndContext(context, emptyMap(), null, false)
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), isNull(), eq(false), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -1904,6 +2150,52 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(stateWhenCallbackInvoked).isEqualTo(FlagsClientState.Ready)
+    }
+
+    @Test
+    fun `M stay Ready W checkAge() {new flags installed after the unlocked age check}`() {
+        // Given
+        val realStateManager = FlagsStateManager(
+            DDCoreStateHolder.create(
+                initialState = FlagsClientState.NotReady,
+                onStateChanged = FlagsStateListener::onStateChanged
+            )
+        )
+        val testedManager = EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = realStateManager,
+            initializationTimeoutMs = null,
+            initializationTimeoutScheduler = { _, _ -> {} },
+            experimentationOptOut = ExperimentationOptOut(),
+            expireAfterMs = 1_000L
+        )
+        val publicContext = EvaluationContext(fakeTargetingKey, emptyMap())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>()))
+            .thenReturn(PrecomputedAssignmentsResponse(EMPTY_FLAGS_RESPONSE_JSON, null))
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE_JSON)).thenReturn(PrecomputedAssignments(emptyMap()))
+        testedManager.updateEvaluationsForContext(publicContext)
+        var installedDuringCheck = false
+        whenever(mockFlagsRepository.isExpired()).thenAnswer {
+            if (installedDuringCheck) {
+                false
+            } else {
+                // A refresh installs new flags between the unlocked check and the state lock.
+                installedDuringCheck = true
+                testedManager.updateEvaluationsForContext(publicContext)
+                true
+            }
+        }
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        assertThat(realStateManager.getCurrentState()).isEqualTo(FlagsClientState.Ready)
     }
 
     @Test
@@ -2299,7 +2591,9 @@ internal class EvaluationsManagerTest {
             additionalProperties = mapOf("reason" to fakeIgnoredReason)
         )
         assertThat(capturedLogMessages()).contains("Successfully processed context $fakeTargetingKey with 0 flags")
-        verify(mockFlagsRepository).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false))
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
         verify(mockFlagsStateManager).updateState(FlagsClientState.Ready)
     }
 
@@ -2323,7 +2617,7 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2348,7 +2642,7 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(any(), any(), anyOrNull(), any(), anyOrNull())
         verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
     }
 
@@ -2398,7 +2692,9 @@ internal class EvaluationsManagerTest {
 
         // Then
         assertThat(capturedLogMessages()).noneMatch { "flagSelection" in it || "Flag selection" in it }
-        verify(mockFlagsRepository).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false))
+        verify(
+            mockFlagsRepository
+        ).installFlagsAndContext(eq(context), eq(emptyMap()), anyOrNull(), eq(false), anyOrNull())
     }
 
     @Test
@@ -2647,13 +2943,45 @@ internal class EvaluationsManagerTest {
         verify(firstCallback).onFailure(isA<FlagsInitializationTimeoutException>())
     }
 
+    @Test
+    fun `M not publish Stale from the older cache W initialization timeout {OBSERVE signing, newer context queued}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        // A has cached flags in the repository. B is queued behind A, and neither fetch has run.
+        val fakeFirst = EvaluationContext("first")
+        val fakeNewer = EvaluationContext("newer")
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.OBSERVE)
+        whenever(mockSigning.isIdentityCurrent()) doReturn true
+        whenever(mockFlagsRepository.getAssignmentsSnapshot()) doReturn FlagsAssignmentsSnapshot(emptyMap(), fakeFirst)
+        val tasks = mutableListOf<Runnable>()
+        val timeouts = mutableListOf<() -> Unit>()
+        val testedManager = queuedManager(
+            ExperimentationOptOutMode.DISABLED,
+            tasks,
+            timeouts,
+            signing = mockSigning
+        )
+        testedManager.updateEvaluationsForContext(fakeFirst)
+        testedManager.updateEvaluationsForContext(fakeNewer)
+
+        // When
+        timeouts.single().invoke()
+
+        // Then
+        // With signing, the cache scope follows the latest context, so A's cache is not a fallback for B.
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
     private fun queuedManager(
         mode: ExperimentationOptOutMode,
         tasks: MutableList<Runnable>,
         timeouts: MutableList<() -> Unit>? = null,
         scheduled: MutableList<Long> = mutableListOf(),
         onCancel: () -> Unit = {},
-        stateManager: FlagsStateManager = mockFlagsStateManager
+        stateManager: FlagsStateManager = mockFlagsStateManager,
+        signing: ResponseSigningState? = null
     ): EvaluationsManager {
         doAnswer {
             tasks += it.getArgument<Runnable>(0)
@@ -2673,7 +3001,7 @@ internal class EvaluationsManagerTest {
                 timeouts?.add(action)
                 onCancel
             },
-            ExperimentationOptOut(mode)
+            signing, ExperimentationOptOut(mode)
         )
     }
     private fun createRepository(): DefaultFlagsRepository {
@@ -2731,6 +3059,10 @@ internal class EvaluationsManagerTest {
 
     companion object {
         private const val QUEUED_TIMEOUT_MS = 1_000L
+        private const val EXPIRE_AFTER_MS = 60_000L
+        private const val INITIALIZATION_TIMEOUT_MS = 2_500L
+        private const val FRESH_STALE_AFTER_REMAINING_MS = 20_000L
+        private const val FRESH_EXPIRE_AFTER_REMAINING_MS = 60_000L
         private val ENCODED_RESPONSE_JSON = """
             {"data":{"attributes":{
               "obfuscated":true,
@@ -2767,7 +3099,7 @@ internal class EvaluationsManagerTest {
         testedManager = EvaluationsManager(
             mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
             mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
-            null, { _, _ -> {} }, ExperimentationOptOut(mode)
+            null, { _, _ -> {} }, null, ExperimentationOptOut(mode)
         )
 
         // When
@@ -2777,7 +3109,7 @@ internal class EvaluationsManagerTest {
         verify(newerCallback).onSuccess()
         verify(firstCallback).onFailure(isA<FlagsContextSupersededException>())
         verify(firstCallback, never()).onSuccess()
-        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any())
+        verify(mockFlagsRepository, never()).installFlagsAndContext(eq(first), any(), anyOrNull(), any(), anyOrNull())
     }
 
     @ParameterizedTest
@@ -2821,5 +3153,597 @@ internal class EvaluationsManagerTest {
             verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
         }
         verify(mockFlagsRepository).hasConfigurationForContext(fakeNewer)
+    }
+
+    // region expireAfter
+
+    @Test
+    fun `M start the expireAfter timer again W the timer runs {flags not expired}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeNewRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val scheduledCount = scheduler.delays.size
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeNewRemainingMs
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(scheduledCount + 1)
+        assertThat(scheduler.delays.last()).isEqualTo(fakeNewRemainingMs)
+    }
+
+    @Test
+    fun `M start the expireAfter timer W cached flags load {fetch in flight}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, executorService = mock())
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn null
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val listener = argumentCaptor<() -> Unit>().apply {
+            verify(mockFlagsRepository).setCachedFlagsListener(capture())
+        }.firstValue
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+
+        // When
+        listener()
+
+        // Then
+        assertThat(scheduler.delays).containsExactly(fakeRemainingMs)
+    }
+
+    @Test
+    fun `M go to Error W cached flags load {fetch in flight, cached flags expired}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler(), executorService = mock())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val listener = argumentCaptor<() -> Unit>().apply {
+            verify(mockFlagsRepository).setCachedFlagsListener(capture())
+        }.firstValue
+        retireFlags(EvaluationContext(fakeTargetingKey))
+
+        // When
+        listener()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeast(1)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
+    fun `M schedule no timer and change no state W checkAge() {no limit}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, expireAfterMs = null)
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        assertThat(scheduler.delays).isEmpty()
+        verify(mockFlagsStateManager, never()).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @Test
+    fun `M publish Error W checkAge() {Reconciling, flags past expireAfter}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler(), executorService = mockIdleExecutorService)
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(2)).updateState(capture())
+            assertThat(firstValue).isEqualTo(FlagsClientState.Reconciling)
+            assertThat(
+                (secondValue as FlagsClientState.Error).error
+            ).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
+    fun `M change no state W checkAge() {NotReady}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler())
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        verifyNoInteractions(mockFlagsStateManager)
+    }
+
+    @Test
+    fun `M change no state W checkAge() {Error from a failed fetch}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(2)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(NetworkRequestFailedException::class.java)
+        }
+    }
+
+    @Test
+    fun `M keep FlagsExpiredException W updateEvaluationsForContext() fails {flags retired}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
+    fun `M report the authorization rejection W updateEvaluationsForContext() rejected {flags retired}`() {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
+            PrecomputedAssignmentsResult.AuthorizationRejected
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(FlagsAssignmentAuthorizationException::class.java)
+        }
+    }
+
+    @Test
+    fun `M report the request error W updateEvaluationsForContext() fails {flags of another context retired}`(
+        @StringForgery fakeOtherTargetingKey: String
+    ) {
+        // Given
+        val testedManager = expireAfterManager(RecordingScheduler())
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        retireFlags(EvaluationContext(fakeTargetingKey))
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn null
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey + fakeOtherTargetingKey))
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, times(4)).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(NetworkRequestFailedException::class.java)
+        }
+    }
+
+    @Test
+    fun `M install the flags with the request time W updateEvaluationsForContext()`(
+        @LongForgery(min = 0L, max = 1_000_000_000L) fakeElapsedMs: Long,
+        @LongForgery(min = 1_700_000_000_000L, max = 1_900_000_000_000L) fakeTimestampMs: Long,
+        @LongForgery(min = 1L, max = 60_000L) fakeRequestDurationMs: Long
+    ) {
+        // Given
+        whenever(mockSdkCore.timeProvider) doReturn mockTimeProvider
+        whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs
+        val testedManager = expireAfterManager(RecordingScheduler())
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doAnswer {
+            whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doReturn fakeElapsedMs + fakeRequestDurationMs
+            whenever(mockTimeProvider.getDeviceTimestampMillis()) doReturn fakeTimestampMs + fakeRequestDurationMs
+            EMPTY_FLAGS_RESPONSE
+        }
+
+        // When
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // Then
+        verify(mockFlagsRepository).installFlagsAndContext(
+            any(),
+            any(),
+            anyOrNull(),
+            any(),
+            eq(RequestTime(fakeElapsedMs, fakeTimestampMs))
+        )
+    }
+
+    @Test
+    fun `M change to Error W the timer runs {expireAfter passes after the first check}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        whenever(mockFlagsRepository.isExpired()).doReturn(false, true)
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+    }
+
+    @Test
+    fun `M schedule an immediate check W the timer runs {staleAfter passes after the check, Ready}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeStaleRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, expireAfterMs = null, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn null
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn fakeStaleRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val scheduledCount = scheduler.delays.size
+        whenever(mockFlagsRepository.staleAfterRemainingMs()).doReturn(fakeStaleRemainingMs, 0L)
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(scheduledCount + 1)
+        assertThat(scheduler.delays.last()).isEqualTo(0L)
+    }
+
+    @Test
+    fun `M keep the newer timer W the timer runs {timer runs before its scheduling call ends}`(
+        @LongForgery(min = 1L, max = 86_400_000L) fakeRemainingMs: Long
+    ) {
+        // Given
+        val scheduler = RecordingScheduler()
+        var runNextTimerInline = false
+        val inlineScheduler = InitializationTimeoutScheduler { delayMs, action ->
+            val cancel = scheduler.schedule(delayMs, action)
+            if (runNextTimerInline) {
+                runNextTimerInline = false
+                action()
+            }
+            cancel
+        }
+        val testedManager = expireAfterManager(inlineScheduler)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn fakeRemainingMs
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        val inlineTimerIndex = scheduler.delays.size
+        runNextTimerInline = true
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        assertThat(scheduler.delays).hasSize(inlineTimerIndex + 2)
+        assertThat(scheduler.cancelled).contains(inlineTimerIndex)
+        assertThat(scheduler.cancelled).doesNotContain(inlineTimerIndex + 1)
+    }
+
+    @Test
+    fun `M keep the staleAfter timer of new flags W the timer runs {flags installed during its reads}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = FRESH_STALE_AFTER_REMAINING_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        var staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doAnswer { staleAfterRemainingMs }
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        staleAfterRemainingMs = 0L
+        testedManager.checkAge()
+        var installed = false
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doAnswer {
+            if (!installed) {
+                installed = true
+                staleAfterRemainingMs = FRESH_STALE_AFTER_REMAINING_MS
+                testedManager.updateEvaluationsForContext(EvaluationContext("new-$fakeTargetingKey"))
+            }
+            FRESH_EXPIRE_AFTER_REMAINING_MS
+        }
+
+        // When
+        scheduler.actions.last().invoke()
+
+        // Then
+        val freshStaleTimerIndex = scheduler.delays.lastIndexOf(FRESH_STALE_AFTER_REMAINING_MS)
+        assertThat(scheduler.delays.last()).isEqualTo(FRESH_EXPIRE_AFTER_REMAINING_MS)
+        assertThat(scheduler.cancelled).doesNotContain(freshStaleTimerIndex)
+    }
+
+    @Test
+    fun `M not publish Stale W checkAge() {staleAfter equal to expireAfter, both limits pass during the reads}`() {
+        // Given
+        val scheduler = RecordingScheduler()
+        val testedManager = expireAfterManager(scheduler, staleAfterMs = EXPIRE_AFTER_MS)
+        whenever(mockFlagsRepository.expireAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn FRESH_EXPIRE_AFTER_REMAINING_MS
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+        // The expiry read sees fresh flags; the clock then passes both limits before the staleAfter read.
+        whenever(mockFlagsRepository.isExpired()) doReturn false
+        whenever(mockFlagsRepository.staleAfterRemainingMs()) doReturn 0L
+
+        // When
+        testedManager.checkAge()
+
+        // Then
+        verify(mockFlagsStateManager, never()).updateState(FlagsClientState.Stale)
+    }
+
+    @Test
+    fun `M change to Error with the expiry W the initialization timeout runs {flags of the context expired}`() {
+        // Given
+        val fakeContext = EvaluationContext(fakeTargetingKey)
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn fakeContext
+        val mockCallback = mock<EvaluationContextCallback>()
+        testedManager.updateEvaluationsForContext(fakeContext, mockCallback)
+
+        // When
+        timeout()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error).isInstanceOf(FlagsExpiredException::class.java)
+        }
+        verify(mockCallback).onFailure(isA<FlagsInitializationTimeoutException>())
+    }
+
+    @Test
+    fun `M not publish a second Error W the initialization timeout runs {expiry already published}`() {
+        // Given
+        val fakeContext = EvaluationContext(fakeTargetingKey)
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        testedManager.updateEvaluationsForContext(fakeContext)
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn fakeContext
+        testedManager.checkAge()
+
+        // When
+        timeout()
+
+        // Then
+        verify(mockFlagsStateManager).updateState(isA<FlagsClientState.Error>())
+    }
+
+    @Test
+    fun `M change to Error with the timeout W the initialization timeout runs {flags of another context expired}`() {
+        // Given
+        var timeout: () -> Unit = {}
+        val testedManager = timeoutExpireAfterManager { timeout = it }
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn EvaluationContext("other-$fakeTargetingKey")
+        testedManager.updateEvaluationsForContext(EvaluationContext(fakeTargetingKey))
+
+        // When
+        timeout()
+
+        // Then
+        argumentCaptor<FlagsClientState> {
+            verify(mockFlagsStateManager, atLeastOnce()).updateState(capture())
+            assertThat((lastValue as FlagsClientState.Error).error)
+                .isInstanceOf(FlagsInitializationTimeoutException::class.java)
+        }
+    }
+
+    // endregion
+
+    private fun retireFlags(context: EvaluationContext) {
+        whenever(mockFlagsRepository.isExpired()) doReturn true
+        whenever(mockFlagsRepository.expiredContext()) doReturn context
+    }
+
+    // The request stays in flight, so only the initialization timeout ends it.
+    private fun timeoutExpireAfterManager(onTimeoutScheduled: (() -> Unit) -> Unit): EvaluationsManager {
+        doAnswer { null }.whenever(mockExecutorService).execute(any())
+        return EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = mockExecutorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = mockFlagsStateManager,
+            initializationTimeoutMs = INITIALIZATION_TIMEOUT_MS,
+            initializationTimeoutScheduler = { _, action ->
+                onTimeoutScheduled(action)
+                val noCancel: () -> Unit = {}
+                noCancel
+            },
+            experimentationOptOut = ExperimentationOptOut(),
+            expireAfterMs = EXPIRE_AFTER_MS,
+            ageCheckScheduler = RecordingScheduler()
+        )
+    }
+
+    private fun expireAfterManager(
+        scheduler: InitializationTimeoutScheduler,
+        expireAfterMs: Long? = EXPIRE_AFTER_MS,
+        executorService: ExecutorService = mockExecutorService,
+        staleAfterMs: Long? = null
+    ): EvaluationsManager {
+        whenever(mockAssignmentsDownloader.readPrecomputedFlags(any(), any(), isA<Diagnostics>())) doReturn
+            EMPTY_FLAGS_RESPONSE
+        whenever(mockPrecomputeMapper.map(EMPTY_FLAGS_RESPONSE_JSON)) doReturn PrecomputedAssignments(emptyMap())
+        return EvaluationsManager(
+            sdkCore = mockSdkCore,
+            executorService = executorService,
+            internalLogger = mockInternalLogger,
+            flagsRepository = mockFlagsRepository,
+            assignmentsReader = mockAssignmentsDownloader,
+            precomputeMapper = mockPrecomputeMapper,
+            flagStateManager = mockFlagsStateManager,
+            initializationTimeoutMs = null,
+            initializationTimeoutScheduler = { _, _ -> {} },
+            experimentationOptOut = ExperimentationOptOut(),
+            expireAfterMs = expireAfterMs,
+            ageCheckScheduler = scheduler,
+            staleAfterMs = staleAfterMs
+        )
+    }
+
+    @Test
+    fun `M schedule the proof expiry on the shared age scheduler W verified response installed {required}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(ResponseSigningMode.REQUIRED)
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.now()) doReturn verifiedAt
+        whenever(mockSigning.expiryNow(any())) doReturn verifiedAt
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn FlagsInstallation { onInstalled -> onInstalled() }
+        val timeoutScheduler = RecordingScheduler()
+        val ageScheduler = RecordingScheduler()
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = timeoutScheduler,
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut(),
+            ageCheckScheduler = ageScheduler
+        )
+
+        // When
+        manager.updateEvaluationsForContext(EvaluationContext("subject"))
+
+        // Then
+        // The proof timer shares the feature scheduler: initializationTimeoutScheduler makes an executor for each call.
+        assertThat(timeoutScheduler.delays).isEmpty()
+        assertThat(ageScheduler.delays).contains(300_000L)
+    }
+
+    @Test
+    fun `M report the live expiry W queued success delivered after the proof expired {required}`(
+        @Mock mockSigning: ResponseSigningState
+    ) {
+        // Given: a verified response installs, and its success callback waits on the callback executor
+        val verifiedAt = 1_800_000_000L
+        val proof = VerifiedResponse(
+            scope = "scope",
+            verifiedAt = verifiedAt,
+            issuedAt = verifiedAt,
+            expiresAt = verifiedAt + 300,
+            responseHeaders = emptyMap(),
+            anchorId = "anchor",
+            verifiedEffectiveAt = verifiedAt,
+            verifiedElapsedMs = 0L
+        )
+        whenever(mockSigning.configuration) doReturn ResponseSigningConfiguration(
+            ResponseSigningMode.REQUIRED,
+            expireVerifiedFlags = true
+        )
+        whenever(mockSigning.begin(any())) doReturn 1L
+        whenever(mockSigning.admit(eq(1L), any())) doAnswer {
+            it.getArgument<() -> Unit>(1).invoke()
+            true
+        }
+        whenever(mockSigning.isIdentityCurrent()) doReturn true
+        whenever(mockSigning.now()) doReturn verifiedAt
+        whenever(mockSigning.expiryNow(any())) doReturn verifiedAt
+        whenever(
+            mockAssignmentsDownloader.readSignedPrecomputedFlags(any(), any(), any(), anyOrNull(), eq(1L), any())
+        ) doReturn SignedAssignmentsResponse("response", proof)
+        whenever(mockPrecomputeMapper.map(eq("response"), anyOrNull())) doReturn PrecomputedAssignments(emptyMap())
+        whenever(
+            mockFlagsRepository.installSignedFlagsAndContext(any(), any(), anyOrNull(), anyOrNull(), any(), anyOrNull())
+        ) doReturn FlagsInstallation { onInstalled -> onInstalled() }
+        val queuedCallbacks = mutableListOf<Runnable>()
+        val manager = EvaluationsManager(
+            mockSdkCore, mockExecutorService, mockInternalLogger, mockFlagsRepository,
+            mockAssignmentsDownloader, mockPrecomputeMapper, mockFlagsStateManager,
+            initializationTimeoutMs = null, initializationTimeoutScheduler = RecordingScheduler(),
+            signing = mockSigning, experimentationOptOut = ExperimentationOptOut(),
+            callbackExecutor = { queuedCallbacks += it }
+        )
+        var succeeded = false
+        val failures = mutableListOf<Throwable>()
+        manager.updateEvaluationsForContext(
+            EvaluationContext("subject"),
+            object : EvaluationContextCallback {
+                override fun onSuccess() {
+                    succeeded = true
+                }
+
+                override fun onFailure(error: Throwable) {
+                    failures += error
+                }
+            }
+        )
+
+        // When: the proof expires before the queued success runs
+        whenever(mockSigning.now()) doReturn proof.expiresAt
+        whenever(mockSigning.expiryNow(any())) doReturn proof.expiresAt
+        queuedCallbacks.forEach { it.run() }
+
+        // Then: the callback reports the live expiry, not the success that was queued
+        assertThat(succeeded).isFalse()
+        val failure = failures.single()
+        assertThat(failure).isInstanceOf(FlagsResponseSigningException::class.java)
+        assertThat((failure as FlagsResponseSigningException).reason)
+            .isEqualTo(ResponseSigningFailureReason.EXPIRED_PROOF)
+    }
+
+    private class RecordingScheduler : InitializationTimeoutScheduler {
+        val delays = mutableListOf<Long>()
+        val actions = mutableListOf<() -> Unit>()
+        val cancelled = mutableListOf<Int>()
+
+        override fun schedule(timeoutMs: Long, action: () -> Unit): () -> Unit {
+            val index = delays.size
+            delays += timeoutMs
+            actions += action
+            return { cancelled += index }
+        }
     }
 }

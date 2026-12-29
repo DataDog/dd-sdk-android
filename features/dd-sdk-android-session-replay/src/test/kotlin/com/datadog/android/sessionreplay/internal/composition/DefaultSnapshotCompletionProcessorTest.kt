@@ -182,7 +182,9 @@ internal class DefaultSnapshotCompletionProcessorTest {
                     val fakeChildren = fakeData.updates.orEmpty().lastOrNull()?.children
                     fakeReferencedIds = fakeChildren?.map { it.id }?.toSet() ?: fakeReferencedIds
                 }
-                else -> error("Unexpected incremental record")
+                is MobileSegment.MobileIncrementalData.TouchData,
+                is MobileSegment.MobileIncrementalData.ViewportResizeData,
+                is MobileSegment.MobileIncrementalData.PointerInteractionData -> error("Unexpected incremental record")
             }
             assertThat(fakeAvailableIds).containsAll(fakeReferencedIds)
         }

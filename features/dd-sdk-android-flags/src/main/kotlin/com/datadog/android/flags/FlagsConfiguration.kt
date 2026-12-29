@@ -7,6 +7,9 @@
 package com.datadog.android.flags
 
 import com.datadog.android.flags.internal.selection.FlagSelection
+import com.datadog.android.flags.internal.signing.ResponseSigningComponents
+import com.datadog.android.flags.internal.signing.ResponseSigningConfiguration
+import com.datadog.android.flags.internal.signing.ResponseSigningFactory
 import com.datadog.android.flags.model.ErrorCode
 
 private const val DEFAULT_INITIALIZATION_TIMEOUT_MS = 5_000L
@@ -25,10 +28,18 @@ data class FlagsConfiguration internal constructor(
     internal val rumIntegrationEnabled: Boolean,
     internal val gracefulModeEnabled: Boolean,
     internal val initializationTimeoutMs: Long?,
-    internal val flagSelection: FlagSelection?
+    internal val responseSigning: ResponseSigningConfiguration,
+    internal val flagSelection: FlagSelection?,
+    // Set only by Builder.experimentalResponseSigning, so R8 can remove the signing stack from apps that never opt in.
+    internal val responseSigningFactory: ResponseSigningFactory? = null,
+    // The maximum age of served flags from their request; null is no limit.
+    internal val expireAfterMs: Long? = null,
+    // The age from the request after which served flags have reason STALE; null is no limit.
+    internal val staleAfterMs: Long? = null
 ) {
     /**
-     * Copies this configuration and preserves the initialization timeout and the flag selection.
+     * Copies this configuration and preserves the initialization timeout, the flag selection, and the `expireAfter`
+     * and `staleAfter` limits.
      *
      * This overload keeps the public JVM signature that existed before the initialization timeout was added.
      */
@@ -51,12 +62,17 @@ data class FlagsConfiguration internal constructor(
         rumIntegrationEnabled = rumIntegrationEnabled,
         gracefulModeEnabled = gracefulModeEnabled,
         initializationTimeoutMs = initializationTimeoutMs,
-        flagSelection = flagSelection
+        responseSigning = responseSigning,
+        flagSelection = flagSelection,
+        responseSigningFactory = responseSigningFactory,
+        expireAfterMs = expireAfterMs,
+        staleAfterMs = staleAfterMs
     )
 
     /**
      * A Builder class for a [FlagsConfiguration].
      */
+    @Suppress("TooManyFunctions") // Each option has one builder method.
     class Builder {
         private var trackExposures: Boolean = true
         private var trackEvaluations: Boolean = true
@@ -67,7 +83,60 @@ data class FlagsConfiguration internal constructor(
         private var rumIntegrationEnabled: Boolean = true
         private var gracefulModeEnabled: Boolean = true
         private var initializationTimeoutMs: Long? = DEFAULT_INITIALIZATION_TIMEOUT_MS
+        private var responseSigning = ResponseSigningConfiguration()
+        private var responseSigningFactory: ResponseSigningFactory? = null
         private var flagSelection: FlagSelection? = null
+        private var expireAfterMs: Long? = null
+        private var staleAfterMs: Long? = null
+
+        /**
+         * Experimental. Response signing is in preview. The API can change or be removed in a minor release, based on
+         * customer feedback.
+         *
+         * Opts into assignment response verification. Signing is off by default.
+         *
+         * Signing works with the default flags endpoint of each Datadog site: US1, US3, US5, EU1, AP1, AP2, UK1 and
+         * staging. The SDK pins the Remote Config root R1 and accepts any valid leaf and intermediate chain under it, so
+         * routine certificate rotation needs no SDK update. The mode is the only setting: a customer cannot add a root.
+         * With a custom or proxy flags endpoint ([useCustomFlagEndpoint]):
+         * - [ResponseSigningMode.REQUIRED] fails closed. The client logs an error, sends no assignment request, and
+         *   fails every fetch with [FlagsResponseSigningException] and
+         *   [ResponseSigningFailureReason.UNSUPPORTED_SITE].
+         * - [ResponseSigningMode.OBSERVE] has no effect. The client logs a warning and sends unsigned requests, so
+         *   flags are not verified.
+         *
+         * @param mode OFF by default; OBSERVE accepts unverified data, REQUIRED uses verified memory only.
+         * @return this builder.
+         */
+        internal fun experimentalResponseSigning(mode: ResponseSigningMode): Builder {
+            responseSigning = responseSigning.copy(mode = mode)
+            responseSigningFactory = ResponseSigningComponents
+            return this
+        }
+
+        /**
+         * Experimental. Response signing is in preview. The API can change or be removed in a minor release, based on
+         * customer feedback.
+         *
+         * Sets what happens to verified flags when the proof of the last verified response expires. This option has
+         * an effect only with [ResponseSigningMode.REQUIRED].
+         * - `false` (default): the client keeps serving the last verified flags, and its state changes to
+         *   [com.datadog.android.flags.model.FlagsClientState.Stale]. A network attacker can block refreshes and keep
+         *   the flags at their last verified values. The attacker cannot forge values. The guarantee is "verified
+         *   once", not "fresh".
+         * - `true`: the client stops serving the flags, its state changes to
+         *   [com.datadog.android.flags.model.FlagsClientState.Error], and evaluations return defaults. This gives the
+         *   strict guarantee.
+         *
+         * A new verified response returns the client to [com.datadog.android.flags.model.FlagsClientState.Ready].
+         *
+         * @param enabled `true` to stop serving verified flags at proof expiry.
+         * @return this builder.
+         */
+        internal fun expireVerifiedFlags(enabled: Boolean): Builder {
+            responseSigning = responseSigning.copy(expireVerifiedFlags = enabled)
+            return this
+        }
 
         /**
          * Sets whether exposures should be logged to the dedicated exposures intake endpoint.
@@ -209,6 +278,55 @@ data class FlagsConfiguration internal constructor(
         }
 
         /**
+         * Sets the maximum age of the served flags, measured from the time the SDK sent the request for them.
+         *
+         * When the age reaches the limit, the client stops serving the flags, and its state changes to
+         * [com.datadog.android.flags.model.FlagsClientState.Error] with a [FlagsExpiredException]. Evaluations
+         * return the default value with [ErrorCode.GENERAL]. This limits how long a network attacker, or a proxy
+         * that blocks refreshes, can keep old flags in use.
+         *
+         * The client requests new flags only when the app calls [FlagsClient.setEvaluationContext]. After the limit,
+         * evaluations return the default values until the app calls it again and the request succeeds. Call it more
+         * often than the limit to keep the flags in use.
+         *
+         * For flags in memory, the age is measured on the elapsed-time clock, so a change of the device clock does
+         * not extend it. For flags loaded from the local cache, the age uses the device clock and the request time
+         * stored with the flags.
+         *
+         * By default, there is no limit.
+         *
+         * @param expireAfterMs the maximum age in milliseconds. A negative value becomes 0. With 0, the client
+         * stops serving each response when it arrives.
+         * @return this [Builder] instance for method chaining.
+         */
+        fun expireAfter(expireAfterMs: Long): Builder = apply {
+            this.expireAfterMs = expireAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
+         * Sets the age of the served flags after which they are stale, measured from the time the SDK sent the
+         * request for them.
+         *
+         * When the age reaches the limit, the client still serves the flags. Evaluations return the flag value with
+         * [com.datadog.android.flags.model.ResolutionReason.STALE], and the client state changes from
+         * [com.datadog.android.flags.model.FlagsClientState.Ready] to
+         * [com.datadog.android.flags.model.FlagsClientState.Stale]. A new response that is younger than the limit
+         * returns the client to [com.datadog.android.flags.model.FlagsClientState.Ready].
+         *
+         * Use [expireAfter] for the age after which the client stops serving the flags. If this limit is not less
+         * than the [expireAfter] limit, the flags expire without a stale period, and the SDK logs a warning.
+         *
+         * By default, there is no limit.
+         *
+         * @param staleAfterMs the age in milliseconds. A negative value becomes 0. With 0, every served value has
+         * the reason [com.datadog.android.flags.model.ResolutionReason.STALE].
+         * @return this [Builder] instance for method chaining.
+         */
+        fun staleAfter(staleAfterMs: Long): Builder = apply {
+            this.staleAfterMs = staleAfterMs.coerceAtLeast(0L)
+        }
+
+        /**
          * Sets whether RUM evaluation logging is enabled.
          * This adds the result of evaluating a feature flag to the view.
          * Enabled by default.
@@ -254,7 +372,11 @@ data class FlagsConfiguration internal constructor(
             rumIntegrationEnabled = rumIntegrationEnabled,
             gracefulModeEnabled = gracefulModeEnabled,
             initializationTimeoutMs = initializationTimeoutMs,
-            flagSelection = flagSelection
+            responseSigning = responseSigning,
+            flagSelection = flagSelection,
+            responseSigningFactory = responseSigningFactory,
+            expireAfterMs = expireAfterMs,
+            staleAfterMs = staleAfterMs
         )
 
         internal companion object {

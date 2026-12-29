@@ -48,6 +48,10 @@
             "anrTriggerEnabled": {
               "type": "boolean",
               "description": "Whether a profile is collected when an ANR occurs"
+            },
+            "oomTriggerEnabled": {
+              "type": "boolean",
+              "description": "Whether a profile is collected when an OOM occurs"
             }
           }
         }

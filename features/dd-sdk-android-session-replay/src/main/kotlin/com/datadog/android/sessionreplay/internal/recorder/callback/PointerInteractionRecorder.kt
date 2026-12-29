@@ -31,10 +31,6 @@ internal class PointerInteractionRecorder(
     private val rumContextProvider: RumContextProvider,
     touchPrivacyManager: TouchPrivacyManager,
     private val onFlush: (List<MobileSegment.MobileRecord>) -> Boolean,
-    private val copyEvent: (MotionEvent) -> MotionEvent = {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-        MotionEvent.obtain(it)
-    },
     private val motionEventUtils: MotionEventUtils = MotionEventUtils,
     private val motionUpdateThresholdInNs: Long = MOTION_UPDATE_DELAY_THRESHOLD_NS,
     private val flushPositionBufferThresholdInNs: Long = FLUSH_BUFFER_THRESHOLD_NS,
@@ -59,13 +55,7 @@ internal class PointerInteractionRecorder(
         }
         if (!shouldRecordMotion) return
 
-        @Suppress("UnsafeThirdPartyFunctionCall") // internal safe call
-        val copy = copyEvent(event)
-        try {
-            handleEvent(copy)
-        } finally {
-            copy.recycle()
-        }
+        handleEvent(event)
     }
 
     @MainThread

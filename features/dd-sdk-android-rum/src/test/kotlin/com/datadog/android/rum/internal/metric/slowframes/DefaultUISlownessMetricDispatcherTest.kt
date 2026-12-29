@@ -31,8 +31,10 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.quality.Strictness
 
@@ -209,6 +211,19 @@ internal class DefaultUISlownessMetricDispatcherTest {
             )
             assertThat(firstValue.invoke()).isEqualTo("No telemetry found for viewId=$fakeViewId")
         }
+    }
+
+    @Test
+    fun `M not send metric W discardMetric + sendMetric`() {
+        // Given
+        testedDispatcher.onViewCreated(fakeViewId)
+
+        // When
+        testedDispatcher.discardMetric(fakeViewId)
+        testedDispatcher.sendMetric(fakeViewId, fakeViewDurationNs)
+
+        // Then
+        verify(mockInternalLogger, never()).logMetric(any(), any(), any(), anyOrNull())
     }
 
     @Test

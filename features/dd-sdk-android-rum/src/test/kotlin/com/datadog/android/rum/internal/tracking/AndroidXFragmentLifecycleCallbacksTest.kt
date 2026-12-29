@@ -57,7 +57,13 @@ internal class AndroidXFragmentLifecycleCallbacksTest {
     lateinit var mockFragment: Fragment
 
     @Mock
+    lateinit var mockChildFragment: Fragment
+
+    @Mock
     lateinit var mockFragmentActivity: FragmentActivity
+
+    @Mock
+    lateinit var mockOtherActivity: FragmentActivity
 
     @Mock
     lateinit var mockFragmentManager: FragmentManager
@@ -102,6 +108,8 @@ internal class AndroidXFragmentLifecycleCallbacksTest {
         whenever(mockRumFeature.actionTrackingStrategy) doReturn mockUserActionTrackingStrategy
         whenever(mockUserActionTrackingStrategy.getGesturesTracker()) doReturn mockGesturesTracker
         whenever(mockFragmentActivity.supportFragmentManager).thenReturn(mockFragmentManager)
+        whenever(mockFragment.activity) doReturn mockFragmentActivity
+        whenever(mockChildFragment.activity) doReturn mockFragmentActivity
         whenever(mockSdkCore.createScheduledExecutorService(any())) doReturn mockScheduledExecutorService
         whenever(
             mockScheduledExecutorService.schedule(
@@ -276,6 +284,123 @@ internal class AndroidXFragmentLifecycleCallbacksTest {
 
         // Then
         verifyNoInteractions(mockRumMonitor)
+    }
+
+    // endregion
+
+    // region Stop RUM Views
+
+    @Test
+    fun `M stop RUM View W onFragmentResumed() + stopViews()`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
+    }
+
+    @Test
+    fun `M stop all started RUM Views W onFragmentResumed() + stopViews() {parent and child fragments}`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        whenever(mockPredicate.accept(mockChildFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockChildFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
+        verify(mockRumMonitor).stopView(mockChildFragment, emptyMap())
+    }
+
+    @Test
+    fun `M stop RUM View W onFragmentResumed() + stopViews() {predicate rejects after start}`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+        whenever(mockPredicate.accept(mockFragment)) doReturn false
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
+    }
+
+    @Test
+    fun `M not stop RUM View W onFragmentResumed() + stopViews() {predicate rejected at start}`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn false
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verifyNoInteractions(mockRumMonitor)
+    }
+
+    @Test
+    fun `M not stop RUM View W onFragmentResumed() + stopViews() {fragment of another activity}`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        whenever(mockFragment.activity) doReturn mockOtherActivity
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor, never()).stopView(any(), any())
+    }
+
+    @Test
+    fun `M stop RUM View W onFragmentResumed() + onFragmentPaused() + stopViews()`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+        testedLifecycleCallbacks.onFragmentPaused(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
+    }
+
+    @Test
+    fun `M stop RUM View once W onFragmentResumed() + onFragmentStopped() + stopViews()`() {
+        // Given
+        testedLifecycleCallbacks.register(mockFragmentActivity, mockSdkCore)
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+        testedLifecycleCallbacks.onFragmentStopped(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
+    }
+
+    @Test
+    fun `M stop RUM View once W stopViews() twice {fragment not resumed in between}`() {
+        // Given
+        whenever(mockPredicate.accept(mockFragment)) doReturn true
+        testedLifecycleCallbacks.onFragmentResumed(mockFragmentManager, mockFragment)
+
+        // When
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+        testedLifecycleCallbacks.stopViews(mockFragmentActivity)
+
+        // Then
+        verify(mockRumMonitor).stopView(mockFragment, emptyMap())
     }
 
     // endregion

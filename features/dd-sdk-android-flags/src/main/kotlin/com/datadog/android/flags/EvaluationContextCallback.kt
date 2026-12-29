@@ -21,6 +21,8 @@ interface EvaluationContextCallback {
      * Invoked when the evaluation context update completes successfully.
      *
      * This method is called on a background executor thread after the state transitions to [FlagsClientState.Ready].
+     * If the request of the response is already past [FlagsConfiguration.Builder.staleAfter], the state transitions to
+     * [FlagsClientState.Stale] instead.
      * A newer context can replace the installed assignments before delivery.
      * In enabled experimentation opt-out modes, resolutions return defaults until assignments match the current context.
      * In disabled mode, previous assignments normally remain available until replaced, but subject authorization can
@@ -36,6 +38,10 @@ interface EvaluationContextCallback {
      * [FlagsClientState.Error] (network failed with no cached flags). An initialization timeout uses
      * the same state selection based on matching cached assignments. The request continues and can
      * transition the client to [FlagsClientState.Ready] later.
+     *
+     * If the request of the response is already past [FlagsConfiguration.Builder.expireAfter], the update fails with
+     * [FlagsExpiredException], and the state transitions to [FlagsClientState.Error]. Both limits count the age from
+     * the start of the request. Flags that become stale do not start a new request.
      *
      * In enabled experimentation opt-out modes, malformed timestamps fail with [FlagsInvalidContextException]
      * without an assignment request. An exact subject-authorization rejection fails with

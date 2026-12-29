@@ -13,11 +13,11 @@ package com.datadog.android.internal.rum
  */
 enum class RumSessionState(val asString: String) {
     /** Session is not sampled for RUM event collection. */
-    NOT_TRACKED("NOT_TRACKED"),
+    NOT_TRACKED(RumSessionConstants.SESSION_STATE_NOT_TRACKED),
 
     /** Session is sampled for RUM event collection. */
-    TRACKED(RumSessionConstants.TRACKED_SESSION_STATE),
+    TRACKED(RumSessionConstants.SESSION_STATE_TRACKED),
 
     /** Session has expired due to inactivity. */
-    EXPIRED("EXPIRED")
+    EXPIRED(RumSessionConstants.SESSION_STATE_EXPIRED)
 }

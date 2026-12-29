@@ -45,6 +45,7 @@ internal class AndroidComposeViewMapper(
         val density = rootSemanticsNode.layoutInfo.density.density
         // positionInRoot is relative to the view, not the screen — offset to match other SR mappers.
         val windowOffset = view.resolveComposeWindowOffset(density)
+        view.context.applicationContext?.let { rootSemanticsNodeMapper.registerMemoryCallbacks(it, internalLogger) }
         return rootSemanticsNodeMapper.createComposeWireframes(
             rootSemanticsNode,
             density,

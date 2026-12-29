@@ -180,8 +180,10 @@ internal class PointerInteractionRecorderTest {
         timeProvider = mockTimeProvider,
         rumContextProvider = mockRumContextProvider,
         touchPrivacyManager = mockTouchPrivacyManager,
-        onFlush = { flushedBatches += it; true },
-        copyEvent = { it },
+        onFlush = {
+            flushedBatches += it
+            true
+        },
         motionEventUtils = mockEventUtils,
         motionUpdateThresholdInNs = TEST_MOTION_UPDATE_DELAY_THRESHOLD_NS,
         flushPositionBufferThresholdInNs = TEST_FLUSH_BUFFER_THRESHOLD_NS

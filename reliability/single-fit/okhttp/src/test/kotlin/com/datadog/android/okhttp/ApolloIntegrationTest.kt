@@ -99,6 +99,8 @@ class ApolloIntegrationTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
     private lateinit var apolloClient: ApolloClient
     private lateinit var rumMonitor: RumMonitor
@@ -157,7 +159,6 @@ class ApolloIntegrationTest {
         GlobalDatadogTracer.clear()
         unregisterGlobalRumMonitor(stubSdkCore)
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     // region graphQL headers

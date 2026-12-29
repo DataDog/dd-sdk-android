@@ -63,6 +63,8 @@ internal class SeekBarWireframeMapperTest : AbstractWireframeMapperTest<SeekBar,
     @IntForgery(min = 512, max = 65536)
     var fakeMaxValue: Int = 0
 
+    var fakeProgressRatio: Float = 0f
+
     var fakeProgress: Float = 0f
 
     @IntForgery
@@ -110,7 +112,7 @@ internal class SeekBarWireframeMapperTest : AbstractWireframeMapperTest<SeekBar,
 
     @BeforeEach
     fun `set up`(forge: Forge) {
-        fakeProgress = forge.anInt(0, 100) / 100f
+        fakeProgressRatio = forge.anInt(0, 100) / 100f
         testedWireframeMapper = SeekBarWireframeMapper(
             mockViewIdentifierResolver,
             mockColorStringFormatter,
@@ -411,6 +413,10 @@ internal class SeekBarWireframeMapperTest : AbstractWireframeMapperTest<SeekBar,
     private fun prepareMockSeekBar() {
         val fakeStateIntArray = fakeDrawableState.toIntArray()
 
+        val fakeRange = fakeMaxValue - fakeMinValue
+        val fakeProgressValue = (fakeRange * fakeProgressRatio).toInt() + fakeMinValue
+        fakeProgress = if (fakeRange == 0) 0f else (fakeProgressValue - fakeMinValue) / fakeRange.toFloat()
+
         withUiMode(fakeUiTypeMode)
 
         prepareMockView<SeekBar> { mockView ->
@@ -422,7 +428,7 @@ internal class SeekBarWireframeMapperTest : AbstractWireframeMapperTest<SeekBar,
 
             whenever(mockView.min) doReturn fakeMinValue
             whenever(mockView.max) doReturn fakeMaxValue
-            whenever(mockView.progress) doReturn ((fakeMaxValue - fakeMinValue) * fakeProgress).toInt() + fakeMinValue
+            whenever(mockView.progress) doReturn fakeProgressValue
         }
 
         whenever(mockThumbTintList.getColorForState(eq(fakeStateIntArray), any())) doReturn fakeThumbColor

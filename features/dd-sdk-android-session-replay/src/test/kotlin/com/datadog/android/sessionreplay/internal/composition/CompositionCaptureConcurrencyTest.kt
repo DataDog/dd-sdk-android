@@ -186,7 +186,10 @@ internal class CompositionCaptureConcurrencyTest {
         // Given
         val fakeRace = ForcedInterceptionRace()
         val mockWindow = mockTouchableWindow()
-        whenever(mockWindow.callback).thenAnswer { fakeRace.pauseFirstAccess(); null }
+        whenever(mockWindow.callback).thenAnswer {
+            fakeRace.pauseFirstAccess()
+            null
+        }
         val testedInterceptor = touchInterceptor()
 
         // When
@@ -204,7 +207,10 @@ internal class CompositionCaptureConcurrencyTest {
         val mockObserver = mock<ViewTreeObserver>()
         whenever(mockObserver.isAlive).thenReturn(true)
         val mockView = mock<View>()
-        whenever(mockView.viewTreeObserver).thenAnswer { fakeRace.pauseFirstAccess(); mockObserver }
+        whenever(mockView.viewTreeObserver).thenAnswer {
+            fakeRace.pauseFirstAccess()
+            mockObserver
+        }
         val testedInterceptor = drawInterceptor()
 
         // When
@@ -452,8 +458,14 @@ internal class CompositionCaptureConcurrencyTest {
             },
             consumer = CompletedSnapshotConsumer { capture -> consumedGenerationIds += capture.generation.id },
             timeProvider = { System.nanoTime() },
-            captureScheduler = { _, task -> task(); CancellableCaptureWork.NONE },
-            mainThreadExecutor = { task -> task(); CancellableCaptureWork.NONE },
+            captureScheduler = { _, task ->
+                task()
+                CancellableCaptureWork.NONE
+            },
+            mainThreadExecutor = { task ->
+                task()
+                CancellableCaptureWork.NONE
+            },
             expiryScheduler = ExecutorCaptureTaskScheduler(expiryExecutor, mock()),
             generationBudgetNs = generationBudgetNs,
             internalLogger = mock()

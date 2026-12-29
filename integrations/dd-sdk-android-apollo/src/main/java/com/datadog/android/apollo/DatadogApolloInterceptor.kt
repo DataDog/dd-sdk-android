@@ -9,7 +9,10 @@ package com.datadog.android.apollo
 import com.apollographql.apollo.api.ApolloRequest
 import com.apollographql.apollo.api.ApolloResponse
 import com.apollographql.apollo.api.CustomScalarAdapters
+import com.apollographql.apollo.api.Mutation
 import com.apollographql.apollo.api.Operation
+import com.apollographql.apollo.api.Query
+import com.apollographql.apollo.api.Subscription
 import com.apollographql.apollo.api.composeJsonRequest
 import com.apollographql.apollo.api.json.buildJsonString
 import com.apollographql.apollo.interceptor.ApolloInterceptor
@@ -19,6 +22,7 @@ import com.datadog.android.apollo.internal.VariablesExtractor
 import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.internal.utils.toBase64
 import kotlinx.coroutines.flow.Flow
+import okio.IOException
 
 /**
  * A Datadog Apollo interceptor for GraphQL operations.
@@ -66,8 +70,9 @@ class DatadogApolloInterceptor(
         }
 
         if (sendGraphQLPayloads) {
-            val operationPayload = extractPayload(operation, adapters).toBase64()
-            requestBuilder.addHttpHeader(GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue, operationPayload)
+            extractPayload(operation, adapters)?.toBase64()?.let {
+                requestBuilder.addHttpHeader(GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue, it)
+            }
         }
 
         val newRequest = requestBuilder.build()
@@ -75,17 +80,30 @@ class DatadogApolloInterceptor(
         return chain.proceed(newRequest)
     }
 
-    private fun <D : Operation.Data> extractType(operation: Operation<D>) =
-        when {
-            operation.document().contains("mutation") -> "mutation"
+    private fun <D : Operation.Data> extractType(operation: Operation<D>): String? =
+        when (operation) {
+            is Query<*> -> "query"
+            is Mutation<*> -> "mutation"
             // subscriptions not currently tracked
-            operation.document().contains("subscription") -> "subscription"
-            operation.document().contains("query") -> "query"
-            else -> null // failed to get type
+            is Subscription<*> -> "subscription"
+            else -> null // custom Operation implementation
         }
 
-    private fun <D : Operation.Data> extractPayload(operation: Operation<D>, adapters: CustomScalarAdapters) =
-        buildJsonString {
-            operation.composeJsonRequest(this, adapters)
+    private fun <D : Operation.Data> extractPayload(
+        operation: Operation<D>,
+        adapters: CustomScalarAdapters
+    ): String? =
+        try {
+            buildJsonString {
+                operation.composeJsonRequest(this, adapters)
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalStateException) {
+            // Apollo-generated operations throw it when document generation is disabled
+            null
+        } catch (@Suppress("TooGenericExceptionCaught") _: NullPointerException) {
+            // document() can return null despite its non-null Kotlin signature
+            null
         }
 }

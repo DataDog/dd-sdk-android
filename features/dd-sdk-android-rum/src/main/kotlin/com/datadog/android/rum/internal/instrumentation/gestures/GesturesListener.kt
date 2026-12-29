@@ -44,9 +44,8 @@ internal class GesturesListener(
     private val androidActionTrackingStrategy: ActionTrackingStrategy = AndroidActionTrackingStrategy()
 ) : GestureListenerCompat() {
 
-    private var scrollEventType: RumActionType? = null
+    private var scrollState: ScrollState = ScrollState.NotResolved
     private var gestureDirection = ""
-    private var scrollTargetReference: ViewTarget? = null
     private var onTouchDownXPos = 0f
     private var onTouchDownYPos = 0f
 
@@ -91,7 +90,10 @@ internal class GesturesListener(
         velocityX: Float,
         velocityY: Float
     ): Boolean {
-        scrollEventType = RumActionType.SWIPE
+        scrollState = when (val state = scrollState) {
+            is ScrollState.Tracking -> ScrollState.Tracking(state.target, RumActionType.SWIPE)
+            ScrollState.NotResolved, ScrollState.NoTarget, ScrollState.UntrackedSwipe -> ScrollState.UntrackedSwipe
+        }
         return false
     }
 
@@ -102,27 +104,25 @@ internal class GesturesListener(
         distanceX: Float,
         distanceY: Float
     ): Boolean {
-        val rumMonitor = GlobalRumMonitor.get(sdkCore)
+        // The target depends only on the down event, so it is resolved once per gesture
+        // instead of traversing the view tree on every move event.
+        if (scrollState != ScrollState.NotResolved) return false
         val decorView = windowReference.get()?.decorView ?: return false
 
-        // we only start the user action once
-        if (scrollEventType == null) {
-            // check if we find a valid target
-            val scrollTarget = startDownEvent?.let {
-                findTarget(decorView, it.x, startDownEvent.y, isScroll = true)
-            }
-            scrollTarget?.let { target ->
-                scrollTargetReference = target
-                val attributes = resolveAttributes(target, null)
-                // although we report scroll here, while it can be a swipe in the end, it is fine,
-                // because the final type is taken from stopAction call anyway
-                rumMonitor.startAction(
-                    RumActionType.SCROLL,
-                    resolveViewTargetName(interactionPredicate, target),
-                    attributes
-                )
-                scrollEventType = RumActionType.SCROLL
-            } ?: return false
+        val scrollTarget = startDownEvent?.let {
+            findTarget(decorView, it.x, it.y, isScroll = true)
+        }
+        scrollState = if (scrollTarget == null) {
+            ScrollState.NoTarget
+        } else {
+            // although we report scroll here, while it can be a swipe in the end, it is fine,
+            // because the final type is taken from stopAction call anyway
+            GlobalRumMonitor.get(sdkCore).startAction(
+                RumActionType.SCROLL,
+                resolveViewTargetName(interactionPredicate, scrollTarget),
+                resolveAttributes(scrollTarget, null)
+            )
+            ScrollState.Tracking(scrollTarget, RumActionType.SCROLL)
         }
         return false
     }
@@ -220,11 +220,10 @@ internal class GesturesListener(
     }
 
     private fun closeScrollOrSwipeEventIfAny(decorView: View?, onUpEvent: MotionEvent) {
-        val type = scrollEventType
-        if (type == null) {
-            closeScrollAsTap(decorView, onUpEvent)
-        } else {
-            closeScrollOrSwipeEvent(type, decorView, onUpEvent)
+        when (val state = scrollState) {
+            ScrollState.NotResolved, ScrollState.NoTarget -> closeScrollAsTap(decorView, onUpEvent)
+            is ScrollState.Tracking -> closeScrollOrSwipeEvent(state, decorView, onUpEvent)
+            ScrollState.UntrackedSwipe -> Unit
         }
     }
 
@@ -246,24 +245,25 @@ internal class GesturesListener(
         }
     }
 
-    private fun closeScrollOrSwipeEvent(type: RumActionType, decorView: View?, onUpEvent: MotionEvent) {
-        val registeredRumMonitor = GlobalRumMonitor.get(sdkCore)
-        val scrollTarget = scrollTargetReference
-        if (decorView == null || scrollTarget == null) {
+    private fun closeScrollOrSwipeEvent(
+        state: ScrollState.Tracking,
+        decorView: View?,
+        onUpEvent: MotionEvent
+    ) {
+        if (decorView == null) {
             return
         }
 
-        val attributes = resolveAttributes(scrollTarget, onUpEvent)
-        registeredRumMonitor.stopAction(
-            type,
-            resolveViewTargetName(interactionPredicate, scrollTarget),
+        val attributes = resolveAttributes(state.target, onUpEvent)
+        GlobalRumMonitor.get(sdkCore).stopAction(
+            state.type,
+            resolveViewTargetName(interactionPredicate, state.target),
             attributes
         )
     }
 
     private fun resetScrollEventParameters() {
-        scrollTargetReference = null
-        scrollEventType = null
+        scrollState = ScrollState.NotResolved
         gestureDirection = ""
         onTouchDownYPos = 0f
         onTouchDownXPos = 0f
@@ -365,6 +365,17 @@ internal class GesturesListener(
     }
 
     // endregion
+
+    private sealed class ScrollState {
+        object NotResolved : ScrollState()
+
+        object NoTarget : ScrollState()
+
+        class Tracking(val target: ViewTarget, val type: RumActionType) : ScrollState()
+
+        /** A fling without a scroll target: neither a scroll action nor a tap is reported. */
+        object UntrackedSwipe : ScrollState()
+    }
 
     companion object {
 

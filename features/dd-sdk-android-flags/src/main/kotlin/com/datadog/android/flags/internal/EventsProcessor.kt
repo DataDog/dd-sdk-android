@@ -8,10 +8,13 @@ package com.datadog.android.flags.internal
 
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.tools.annotation.NoOpImplementation
 
 @NoOpImplementation
 internal interface EventsProcessor {
+    fun updateTrackingConsent(previousConsent: TrackingConsent?, newConsent: TrackingConsent)
+
     /**
      * Records the exposure and writes it when it was not recorded yet.
      * @return true if the same exposure was already recorded for this subject.

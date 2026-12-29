@@ -7,10 +7,13 @@
 package com.datadog.android.rum.tracking
 
 import android.app.Application
+import android.app.Dialog
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import android.view.View
+import android.view.Window
+import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -26,6 +29,8 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.rum.internal.RumFeature
+import com.datadog.android.rum.internal.instrumentation.gestures.GesturesTracker
+import com.datadog.android.rum.internal.tracking.UserActionTrackingStrategy
 import com.datadog.android.rum.utils.config.GlobalRumMonitorTestConfiguration
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
@@ -36,6 +41,7 @@ import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -45,17 +51,20 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
 internal typealias NavLifecycleCallbacks =
-    NavigationViewTrackingStrategy.NavControllerFragmentLifecycleCallbacks
+    NavigationViewTrackingStrategy.DialogGesturesFragmentLifecycleCallbacks
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -97,6 +106,27 @@ internal class NavigationViewTrackingStrategyTest {
     @Mock
     lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    lateinit var mockRumFeature: RumFeature
+
+    @Mock
+    lateinit var mockUserActionTrackingStrategy: UserActionTrackingStrategy
+
+    @Mock
+    lateinit var mockGesturesTracker: GesturesTracker
+
+    @Mock
+    lateinit var mockDialogFragment: DialogFragment
+
+    @Mock
+    lateinit var mockDialog: Dialog
+
+    @Mock
+    lateinit var mockWindow: Window
+
+    @Mock
+    lateinit var mockContext: Context
+
     @IntForgery
     var fakeNavViewId: Int = 0
 
@@ -117,8 +147,10 @@ internal class NavigationViewTrackingStrategyTest {
         }
         mockNavDestination = mockNavDestination(forge, fakeDestinationName)
 
+        whenever(mockRumFeature.actionTrackingStrategy) doReturn mockUserActionTrackingStrategy
+        whenever(mockUserActionTrackingStrategy.getGesturesTracker()) doReturn mockGesturesTracker
         val mockRumFeatureScope = mock<FeatureScope>()
-        whenever(mockRumFeatureScope.unwrap<RumFeature>()) doReturn mock()
+        whenever(mockRumFeatureScope.unwrap<RumFeature>()) doReturn mockRumFeature
         whenever(
             rumMonitor.mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)
         ) doReturn mockRumFeatureScope
@@ -250,6 +282,43 @@ internal class NavigationViewTrackingStrategyTest {
             verify(mockFragmentManager).registerFragmentLifecycleCallbacks(capture(), eq(true))
             verify(mockFragmentManager).unregisterFragmentLifecycleCallbacks(firstValue)
         }
+    }
+
+    @Test
+    fun `M remove then add destination listener W onActivityStarted() + startTracking()`() {
+        // Given
+        testedStrategy.onActivityStarted(mockActivity)
+
+        // When
+        testedStrategy.startTracking()
+
+        // Then
+        inOrder(mockNavController) {
+            verify(mockNavController).addOnDestinationChangedListener(testedStrategy)
+            verify(mockNavController).removeOnDestinationChangedListener(testedStrategy)
+            verify(mockNavController).addOnDestinationChangedListener(testedStrategy)
+        }
+    }
+
+    @Test
+    fun `M unregister every callback W onActivityStarted() + startTracking() + stopTracking()`(
+        @IntForgery(min = 2, max = 6) fakeStartCount: Int
+    ) {
+        // Given
+        testedStrategy.onActivityStarted(mockActivity)
+        repeat(fakeStartCount - 1) { testedStrategy.startTracking() }
+
+        // When
+        testedStrategy.stopTracking()
+
+        // Then
+        val registered = argumentCaptor<NavLifecycleCallbacks>()
+        verify(mockFragmentManager, times(fakeStartCount))
+            .registerFragmentLifecycleCallbacks(registered.capture(), eq(true))
+        val unregistered = argumentCaptor<FragmentManager.FragmentLifecycleCallbacks>()
+        verify(mockFragmentManager, times(fakeStartCount))
+            .unregisterFragmentLifecycleCallbacks(unregistered.capture())
+        assertThat(unregistered.allValues).containsExactlyElementsOf(registered.allValues)
     }
 
     @Test
@@ -457,34 +526,56 @@ internal class NavigationViewTrackingStrategyTest {
 
     // endregion
 
-    // FragmentLifecycleCallbacks
+    // region FragmentLifecycleCallbacks
 
     @Test
-    fun `will do nothing when fragment resumed is NavHostFragment`() {
+    fun `M start gestures tracking W onFragmentViewCreated() {DialogFragment}`() {
         // Given
-        val navHostFragment: NavHostFragment = mock()
-        whenever(mockNavController.currentDestination).thenReturn(mockNavDestination)
+        whenever(mockDialogFragment.context) doReturn mockContext
+        whenever(mockDialogFragment.dialog) doReturn mockDialog
+        whenever(mockDialog.window) doReturn mockWindow
         val callback = setupFragmentCallbacks()
 
         // When
-        callback.onFragmentResumed(mock(), navHostFragment)
+        callback.onFragmentViewCreated(mockFragmentManager, mockDialogFragment, mockNavView, null)
 
         // Then
-        verifyNoInteractions(rumMonitor.mockInstance)
+        verify(mockGesturesTracker).startTracking(mockWindow, mockContext, rumMonitor.mockSdkCore)
     }
 
     @Test
-    fun `will do nothing when there is no currentDestination`() {
+    fun `M not start gestures tracking W onFragmentViewCreated() {Fragment}`() {
         // Given
-        whenever(mockNavController.currentDestination).thenReturn(null)
+        whenever(mockFragment.context) doReturn mockContext
         val callback = setupFragmentCallbacks()
 
         // When
-        callback.onFragmentResumed(mock(), mockFragment)
+        callback.onFragmentViewCreated(mockFragmentManager, mockFragment, mockNavView, null)
 
         // Then
-        verifyNoInteractions(rumMonitor.mockInstance)
+        verifyNoInteractions(mockGesturesTracker)
     }
+
+    @Test
+    fun `M not create executor W onActivityStarted() + onFragmentStopped() + onActivityStopped()`() {
+        // Given
+        testedStrategy.register(rumMonitor.mockSdkCore, mockAppContext)
+
+        // When
+        repeat(2) {
+            testedStrategy.onActivityStarted(mockActivity)
+            argumentCaptor<NavLifecycleCallbacks> {
+                verify(mockFragmentManager, atLeastOnce()).registerFragmentLifecycleCallbacks(capture(), eq(true))
+                lastValue.onFragmentStopped(mockFragmentManager, mockFragment)
+            }
+            testedStrategy.onActivityStopped(mockActivity)
+        }
+
+        // Then
+        verify(rumMonitor.mockSdkCore, never()).createScheduledExecutorService(any())
+    }
+
+    // endregion
 
     // region Internal
 

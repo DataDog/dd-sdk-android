@@ -36,8 +36,9 @@ internal abstract class TextAndInputPrivacyTestBase<R : Activity> : BaseSessionR
                 val data = record.asJsonObject.get("data")?.asJsonObject
                 data?.getAsJsonArray("wireframes") ?: JsonArray()
             }
-            .map { it.asJsonObject }
-            .filter { it.get("type")?.asString == WIREFRAME_TYPE_TEXT }
+            .mapNotNull { wireframe ->
+                wireframe.asJsonObject.takeIf { it.get("type")?.asString == WIREFRAME_TYPE_TEXT }
+            }
     }
 
     /**

@@ -6,7 +6,10 @@
 
 package com.datadog.android.flags.internal
 
+import android.app.Application
 import android.content.Context
+import android.content.Context.MODE_PRIVATE
+import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import com.datadog.android.api.InternalLogger
@@ -18,6 +21,7 @@ import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.evaluation.InitializationTimeoutScheduler
 import com.datadog.android.flags.internal.net.ExposuresRequestFactory
 import com.datadog.android.flags.internal.net.PrecomputedAssignmentsRequestFactory
@@ -25,10 +29,17 @@ import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
 import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
 import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.internal.selection.logDroppedFlagSelection
+import com.datadog.android.flags.internal.signing.InMemoryMinimumNotBeforeStore
+import com.datadog.android.flags.internal.signing.MinimumNotBeforeStore
+import com.datadog.android.flags.internal.signing.SharedPreferencesMinimumNotBeforeStore
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.internal.storage.RecordWriter
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
+import com.datadog.android.privacy.TrackingConsent
+import com.datadog.android.privacy.TrackingConsentProviderCallback
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -42,7 +53,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
-) : StorageBackedFeature {
+) : StorageBackedFeature, TrackingConsentProviderCallback {
 
     @Volatile
     internal var processor: EventsProcessor = NoOpEventsProcessor()
@@ -65,6 +76,20 @@ internal class FlagsFeature(
      * This map stores all clients created for this feature instance.
      */
     private val registeredClients: MutableMap<String, FlagsClient> = mutableMapOf()
+
+    /** Persistent once the feature starts with signing on; shared by this feature's clients. */
+    @Volatile
+    internal var minimumNotBefore: MinimumNotBeforeStore = InMemoryMinimumNotBeforeStore()
+
+    // Timers pause in deep sleep, so the clients recheck their served flags when the app returns to the foreground.
+    @Volatile
+    private var processLifecycle: Pair<Application, ProcessLifecycleMonitor>? = null
+
+    internal val signingContext = if (flagsConfiguration.responseSigning.mode == ResponseSigningMode.OFF) {
+        null
+    } else {
+        flagsConfiguration.responseSigningFactory?.context()
+    }
 
     // region Storage Feature
 
@@ -118,6 +143,32 @@ internal class FlagsFeature(
         cancellation
     }
 
+    // One executor for every expireAfter timer of this feature, created at the first timer.
+    private val ageCheckExecutorLock = Any()
+    private var ageCheckExecutor: ScheduledExecutorService? = null
+
+    // Set when the feature stops, so a late timer cannot create an executor that nothing shuts down.
+    private var ageCheckStopped = false
+
+    internal val ageCheckScheduler = InitializationTimeoutScheduler { delayMs, action ->
+        // Scheduling under the lock keeps onStop from shutting the executor down between its lookup and the call.
+        val scheduled = synchronized(ageCheckExecutorLock) {
+            getOrCreateAgeCheckExecutorLocked()?.let { executor ->
+                executor to executor.scheduleSafe(
+                    operationName = AGE_CHECK_OPERATION_NAME,
+                    delay = delayMs.coerceAtLeast(0),
+                    unit = TimeUnit.MILLISECONDS,
+                    internalLogger = sdkCore.internalLogger,
+                    runnable = { action() }
+                )
+            }
+        }
+        val cancellation: () -> Unit = {
+            scheduled?.let { (executor, future) -> cancelAgeCheckTimer(executor, future) }
+        }
+        cancellation
+    }
+
     // endregion
 
     override val name: String = FLAGS_FEATURE_NAME
@@ -133,27 +184,96 @@ internal class FlagsFeature(
         }
         isDebugBuild = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         isInitialized = true
+        // Signing off keeps its earlier lifecycle and registers no foreground monitor.
+        val signingApplication = if (signingContext != null) appContext as? Application else null
+        signingApplication?.let { application ->
+            val monitor = ProcessLifecycleMonitor(ForegroundCallback { checkServedFlags() })
+            application.registerActivityLifecycleCallbacks(monitor)
+            processLifecycle = application to monitor
+        }
+        signingContext?.let {
+            it.start()
+            // Some test or wrapper contexts return no preferences; the floor then lives in memory only.
+            val preferences: SharedPreferences? = appContext.getSharedPreferences(
+                SharedPreferencesMinimumNotBeforeStore.PREFERENCES_NAME,
+                MODE_PRIVATE
+            )
+            val factory = flagsConfiguration.responseSigningFactory
+            if (preferences != null && factory != null) minimumNotBefore = factory.minimumNotBeforeStore(preferences)
+        }
+        synchronized(ageCheckExecutorLock) { ageCheckStopped = false }
         (flagSelectionResult as? FlagSelectionResult.Dropped)?.let {
             sdkCore.internalLogger.logDroppedFlagSelection(it.error)
         }
-        dataWriter = createDataWriter()
+        val staleAfterMs = flagsConfiguration.staleAfterMs
+        val expireAfterMs = flagsConfiguration.expireAfterMs
+        if (staleAfterMs != null && expireAfterMs != null && staleAfterMs >= expireAfterMs) {
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.USER,
+                { STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE }
+            )
+        }
+        dataWriter = ExposureEventRecordWriter()
         // With exposure tracking off the cache still records, so evaluations keep correct exposure verdicts.
         processor = ExposureEventsProcessor(
             writer = dataWriter,
+            sdkCore = sdkCore,
             timeProvider = sdkCore.timeProvider,
             writeEvents = flagsConfiguration.trackExposures
         )
     }
 
+    override fun onConsentUpdated(previousConsent: TrackingConsent, newConsent: TrackingConsent) {
+        processor.updateTrackingConsent(previousConsent, newConsent)
+    }
+
     override fun onStop() {
+        signingContext?.stop()
+        processLifecycle?.let { (application, monitor) -> application.unregisterActivityLifecycleCallbacks(monitor) }
+        processLifecycle = null
         dataWriter = NoOpRecordWriter()
         isInitialized = false // Allow re-initialization if feature is restarted
-        synchronized(registeredClients) {
-            registeredClients.clear()
+        val clients = synchronized(registeredClients) {
+            registeredClients.values.toList().also { registeredClients.clear() }
+        }
+        clients.forEach { (it as? DatadogFlagsClient)?.stop() }
+        synchronized(ageCheckExecutorLock) {
+            ageCheckStopped = true
+            ageCheckExecutor.also { ageCheckExecutor = null }
+        }?.shutdownSafely()
+    }
+
+    private fun checkServedFlags() {
+        val clients = synchronized(registeredClients) { registeredClients.values.toList() }
+        clients.forEach { (it as? DatadogFlagsClient)?.checkServedFlags() }
+    }
+
+    // Callers hold ageCheckExecutorLock.
+    private fun getOrCreateAgeCheckExecutorLocked(): ScheduledExecutorService? = when {
+        ageCheckStopped -> null
+        else -> ageCheckExecutor ?: createAgeCheckExecutor().also { ageCheckExecutor = it }
+    }
+
+    // Cancelling a running future makes LoggingScheduledThreadPoolExecutor log a false error, so only a
+    // queued timer is removed. A timer that already runs finishes, and its check changes nothing.
+    private fun cancelAgeCheckTimer(executor: ScheduledExecutorService, future: ScheduledFuture<*>?) {
+        if (executor is ScheduledThreadPoolExecutor && future is Runnable) {
+            executor.remove(future)
+        } else {
+            future?.cancel(false)
         }
     }
 
-    private fun createDataWriter(): RecordWriter = ExposureEventRecordWriter(sdkCore)
+    private fun createAgeCheckExecutor(): ScheduledExecutorService {
+        val executor = sdkCore.createScheduledExecutorService(AGE_CHECK_EXECUTOR_NAME)
+        // A replaced timer leaves the queue at once, and shutdown drops the timers that are left.
+        if (executor is ScheduledThreadPoolExecutor) {
+            executor.removeOnCancelPolicy = true
+            executor.executeExistingDelayedTasksAfterShutdownPolicy = false
+        }
+        return executor
+    }
 
     // region FlagsClient Management
 
@@ -247,10 +367,24 @@ internal class FlagsFeature(
         }
     }
 
+    private class ForegroundCallback(private val onForeground: () -> Unit) : ProcessLifecycleMonitor.Callback {
+        override fun onStarted() = onForeground()
+
+        override fun onResumed() = Unit
+
+        override fun onStopped() = Unit
+
+        override fun onPaused() = Unit
+    }
+
     internal companion object {
         private const val LOG_TAG = "[Datadog Flags]"
         private const val INITIALIZATION_TIMEOUT_EXECUTOR_NAME = "flags-initialization-timeout"
         private const val INITIALIZATION_TIMEOUT_OPERATION_NAME = "Wait for Flags initialization"
+        internal const val STALE_AFTER_NOT_LESS_THAN_EXPIRE_AFTER_MESSAGE =
+            "`staleAfter` is not less than `expireAfter`, so flags expire before they become stale."
+        private const val AGE_CHECK_EXECUTOR_NAME = "flags-age-check"
+        private const val AGE_CHECK_OPERATION_NAME = "Check the Flags age limits"
     }
 }
 

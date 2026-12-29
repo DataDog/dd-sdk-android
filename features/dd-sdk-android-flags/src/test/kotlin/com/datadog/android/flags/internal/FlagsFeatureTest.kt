@@ -6,6 +6,8 @@
 
 package com.datadog.android.flags.internal
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.datadog.android.api.InternalLogger
@@ -14,6 +16,7 @@ import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
+import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.evaluation.ExperimentationOptOut
 import com.datadog.android.flags.internal.model.PrecomputedFlag
 import com.datadog.android.flags.internal.selection.CanonicalFlagSelection
@@ -21,6 +24,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionError
 import com.datadog.android.flags.internal.storage.ExposureEventRecordWriter
 import com.datadog.android.flags.internal.storage.NoOpRecordWriter
 import com.datadog.android.flags.model.EvaluationContext
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -178,7 +182,38 @@ internal class FlagsFeatureTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `M send exposures only when tracking them W onInitialize() + processEvent()`(
+    fun `M report a repeat W processEvent() twice {consent denied}`(
+        trackExposures: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        testedFeature = FlagsFeature(mockSdkCore, FlagsConfiguration.Builder().trackExposures(trackExposures).build())
+        val flag = PrecomputedFlag(
+            "boolean",
+            "true",
+            true,
+            forge.anAlphabeticalString(),
+            forge.anAlphabeticalString(),
+            JSONObject(),
+            "TARGETING_MATCH"
+        )
+        val context = EvaluationContext(forge.anAlphabeticalString())
+        val flagKey = forge.anAlphabeticalString()
+        testedFeature.onInitialize(mockContext)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.NOT_GRANTED)
+
+        // When
+        val first = testedFeature.processor.processEvent(flagKey, context, flag)
+        val second = testedFeature.processor.processEvent(flagKey, context, flag)
+
+        // Then
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `M preserve startup deduplication W processEvent() + updateTrackingConsent() + processEvent()`(
         trackExposures: Boolean,
         forge: Forge
     ) {
@@ -200,10 +235,13 @@ internal class FlagsFeatureTest {
         // When
         val first = testedFeature.processor.processEvent(flagKey, context, flag)
         val second = testedFeature.processor.processEvent(flagKey, context, flag)
+        testedFeature.processor.updateTrackingConsent(null, TrackingConsent.GRANTED)
+        val afterGrant = testedFeature.processor.processEvent(flagKey, context, flag)
 
         // Then
         assertThat(first).isFalse()
         assertThat(second).isTrue()
+        assertThat(afterGrant).isTrue()
         if (trackExposures) {
             verify(mockSdkCore).getFeature(FLAGS_FEATURE_NAME)
         } else {
@@ -307,6 +345,64 @@ internal class FlagsFeatureTest {
     }
 
     @Test
+    fun `M recheck served flags W app returns to the foreground { signing on }`() {
+        // Given
+        testedFeature = FlagsFeature(
+            mockSdkCore,
+            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
+        )
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        val mockClient = mock<DatadogFlagsClient>()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.getOrRegisterNewClient("client") { mockClient }
+        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
+        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+
+        // When
+        callbacks.firstValue.onActivityStarted(mock<Activity>())
+
+        // Then
+        verify(mockClient).checkServedFlags()
+    }
+
+    @Test
+    fun `M not register lifecycle callbacks W onInitialize() { signing off }`() {
+        // Given
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+
+        // When
+        testedFeature.onInitialize(mockApplication)
+
+        // Then
+        verify(mockApplication, never()).registerActivityLifecycleCallbacks(any())
+    }
+
+    @Test
+    fun `M stop clients and remove the lifecycle callbacks W onStop()`() {
+        // Given
+        testedFeature = FlagsFeature(
+            mockSdkCore,
+            FlagsConfiguration.Builder().experimentalResponseSigning(ResponseSigningMode.OBSERVE).build()
+        )
+        val mockApplication = mock<Application>()
+        whenever(mockApplication.applicationInfo) doReturn ApplicationInfo()
+        val mockClient = mock<DatadogFlagsClient>()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.getOrRegisterNewClient("client") { mockClient }
+        val callbacks = argumentCaptor<Application.ActivityLifecycleCallbacks>()
+        verify(mockApplication).registerActivityLifecycleCallbacks(callbacks.capture())
+
+        // When
+        testedFeature.onStop()
+
+        // Then
+        verify(mockClient).stop()
+        verify(mockApplication).unregisterActivityLifecycleCallbacks(callbacks.firstValue)
+    }
+
+    @Test
     fun `M reset dataWriter to NoOp W onStop`() {
         // Given
         testedFeature.onInitialize(mockContext) // Initialize with real dataWriter
@@ -347,6 +443,119 @@ internal class FlagsFeatureTest {
         } finally {
             releaseFirst.countDown()
             executors.forEach { it.shutdownNow() }
+        }
+    }
+
+    @Test
+    fun `M use one executor W ageCheckScheduler() { several timers }`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+
+        try {
+            // When
+            val cancelFirst = testedFeature.ageCheckScheduler.schedule(60_000) {}
+            testedFeature.ageCheckScheduler.schedule(60_000) {}
+            cancelFirst()
+
+            // Then
+            verify(mockSdkCore).createScheduledExecutorService("flags-age-check")
+            assertThat(executor.queue).hasSize(1)
+            assertThat(executor.isShutdown).isFalse()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M not cancel running task W ageCheckScheduler() { timer replaced while it runs }`() {
+        // Given
+        val executionError = AtomicReference<Throwable?>()
+        val executor = object : ScheduledThreadPoolExecutor(1) {
+            override fun afterExecute(runnable: Runnable, throwable: Throwable?) {
+                super.afterExecute(runnable, throwable)
+                executionError.set(
+                    throwable ?: runCatching { (runnable as Future<*>).get() }.exceptionOrNull()
+                )
+            }
+        }
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        val timerStarted = CountDownLatch(1)
+        val releaseTimer = CountDownLatch(1)
+        val timerCompleted = CountDownLatch(1)
+
+        try {
+            val cancelTimer = testedFeature.ageCheckScheduler.schedule(0) {
+                timerStarted.countDown()
+                releaseTimer.await(1, TimeUnit.SECONDS)
+                timerCompleted.countDown()
+            }
+            check(timerStarted.await(1, TimeUnit.SECONDS))
+
+            // When
+            cancelTimer()
+            releaseTimer.countDown()
+
+            // Then
+            assertThat(timerCompleted.await(1, TimeUnit.SECONDS)).isTrue()
+            executor.shutdown()
+            assertThat(executor.awaitTermination(1, TimeUnit.SECONDS)).isTrue()
+            assertThat(executionError.get()).isNull()
+        } finally {
+            releaseTimer.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M shut down the expireAfter executor W onStop()`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+        try {
+            // When
+            testedFeature.onStop()
+
+            // Then
+            assertThat(executor.isShutdown).isTrue()
+            assertThat(executor.queue).isEmpty()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `M create no executor W ageCheckScheduler() { feature stopped }`() {
+        // Given
+        testedFeature.onStop()
+
+        // When
+        val cancel = testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+        // Then
+        verify(mockSdkCore, never()).createScheduledExecutorService(any())
+        assertDoesNotThrow { cancel() }
+    }
+
+    @Test
+    fun `M create an executor W ageCheckScheduler() { feature restarted }`() {
+        // Given
+        val executor = ScheduledThreadPoolExecutor(1)
+        whenever(mockSdkCore.createScheduledExecutorService("flags-age-check")) doReturn executor
+        testedFeature.onInitialize(mockContext)
+        testedFeature.onStop()
+        testedFeature.onInitialize(mockContext)
+
+        try {
+            // When
+            testedFeature.ageCheckScheduler.schedule(60_000) {}
+
+            // Then
+            assertThat(executor.queue).hasSize(1)
+        } finally {
+            executor.shutdownNow()
         }
     }
 

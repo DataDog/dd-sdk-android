@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import dev.detekt.gradle.Detekt
+import dev.detekt.gradle.DetektCreateBaselineTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
@@ -13,10 +15,10 @@ plugins {
 
     // Analysis tools
     id("ktlint")
+    id("detekt-common")
 }
 
 dependencies {
-    compileOnly(libs.kotlinBuildscript)
     compileOnly(libs.detektApi)
 
     testImplementation(libs.bundles.jUnit5)
@@ -24,10 +26,22 @@ dependencies {
     testImplementation(libs.detektTest)
 }
 
+val kotlinVersion = KotlinVersion.KOTLIN_2_4
+
 datadogBuild {
     applyKotlinConfig(
-        kotlinApiVersion = KotlinVersion.KOTLIN_2_2,
-        kotlinLanguageVersion = KotlinVersion.KOTLIN_2_2
+        kotlinApiVersion = kotlinVersion,
+        kotlinLanguageVersion = kotlinVersion
     )
     applyJunitConfig()
+}
+
+tasks.withType<Detekt>().configureEach {
+    apiVersion.set(kotlinVersion.version)
+    languageVersion.set(kotlinVersion.version)
+}
+
+tasks.withType<DetektCreateBaselineTask>().configureEach {
+    apiVersion.set(kotlinVersion.version)
+    languageVersion.set(kotlinVersion.version)
 }

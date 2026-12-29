@@ -482,7 +482,10 @@ internal class CompositionWindowTouchInterceptorTest {
         val testedInterceptor = buildInterceptor(mockPrivacyManager, fakeSource, mockRumProvider)
 
         init {
-            doAnswer { fakeCurrentCallback = it.getArgument(0); null }
+            doAnswer {
+                fakeCurrentCallback = it.getArgument(0)
+                null
+            }
                 .whenever(mockWindow).callback = anyOrNull()
         }
 

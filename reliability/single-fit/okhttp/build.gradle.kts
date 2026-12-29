@@ -4,17 +4,17 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import com.android.build.api.variant.HasUnitTest
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.library")
     id("datadogBuildConfig")
 
     // Analysis tools
+    id("ktlint")
+    id("detekt-common")
     id("test-pyramid-api-usage")
 
     // Tests
@@ -64,7 +64,9 @@ apollo {
         packageName.set("com.datadog.android.testgraphql")
         schemaFiles.from("src/test/resources/graphql/schema.graphqls")
         outputDirConnection {
-            connectToAndroidTestComponents(kotlin = true)
+            androidComponents.onVariants { variant ->
+                (variant as? HasUnitTest)?.unitTest?.let { connectToAndroidComponent(it, kotlin = true) }
+            }
         }
     }
 }

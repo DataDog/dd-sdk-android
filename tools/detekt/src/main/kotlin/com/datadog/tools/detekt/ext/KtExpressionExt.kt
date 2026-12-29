@@ -10,10 +10,16 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.symbols.KaFunctionSymbol
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtScript
 import org.jetbrains.kotlin.psi.psiUtil.containingClass
 import org.jetbrains.kotlin.psi.psiUtil.isPublic
-import org.jetbrains.kotlin.util.containingNonLocalDeclaration
+import org.jetbrains.kotlin.psi.psiUtil.parents
 
 internal fun KtExpression.isContainingClassPublic(): Boolean {
     return containingClass().let { ktClass ->
@@ -22,15 +28,20 @@ internal fun KtExpression.isContainingClassPublic(): Boolean {
 }
 
 internal fun KtExpression.isContainingDeclarationPublic(): Boolean {
-    return containingNonLocalDeclaration().let { ktDeclaration ->
-        ktDeclaration == null || ktDeclaration.isPublic
-    }
+    val nonLocalDeclarations = parents.filterIsInstance<KtDeclaration>().filterNot { KtPsiUtil.isLocal(it) }
+    val declaration = nonLocalDeclarations.firstOrNull {
+        it is KtDeclarationWithBody || it is KtClassOrObject || it is KtScript
+    } ?: nonLocalDeclarations.firstOrNull { it is KtProperty }
+    return declaration == null || declaration.isPublic
 }
 
 internal fun KtExpression.isContainingEntryPointPublic(): Boolean {
     return isContainingClassPublic() && isContainingDeclarationPublic()
 }
 
-internal fun KaSession.resolveCalledFunction(expression: KtCallExpression): KaFunctionSymbol? {
-    return expression.resolveToCall()?.successfulFunctionCallOrNull()?.signature?.symbol
+context(session: KaSession)
+internal fun resolveCalledFunction(expression: KtCallExpression): KaFunctionSymbol? {
+    return with(session) {
+        expression.resolveToCall()?.successfulFunctionCallOrNull()?.signature?.symbol
+    }
 }

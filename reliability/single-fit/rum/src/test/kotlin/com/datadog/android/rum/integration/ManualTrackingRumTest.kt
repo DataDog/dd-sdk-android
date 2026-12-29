@@ -17,6 +17,7 @@ import com.datadog.android.rum.RumErrorSource
 import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
 import com.datadog.android.rum.configuration.ViewEventWriteConfig
+import com.datadog.android.rum.integration.tests.assertj.RumEventAssert
 import com.datadog.android.rum.integration.tests.assertj.hasRumEvent
 import com.datadog.android.rum.integration.tests.assertj.hasRumViewUpdateEvent
 import com.datadog.android.rum.integration.tests.elmyr.RumIntegrationForgeConfigurator
@@ -28,6 +29,7 @@ import com.datadog.android.tests.assertj.StubEventsAssert.Companion.assertThat
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
 import com.datadog.tools.unit.extensions.TestConfigurationExtension
 import com.datadog.tools.unit.extensions.config.TestConfiguration
+import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
@@ -1143,8 +1145,8 @@ class ManualTrackingRumTest {
                 hasUsrId(fakeUserId)
                 hasUsrName(fakeUserName)
                 hasUsrEmail(fakeUserEmail)
-                userAdditionalAttributes.forEach { (key, value) ->
-                    hasUsrAdditionalAttributes(key, value)
+                userAdditionalAttributes.forEach { (attributeKey, value) ->
+                    hasUsrAdditionalAttributes(attributeKey, value)
                 }
                 hasActionCount(0)
                 doesNotHaveField("feature_flag")
@@ -1184,8 +1186,8 @@ class ManualTrackingRumTest {
                 hasViewName(name)
                 hasAccountId(fakeAccountId)
                 hasAccountName(fakeAccountName)
-                accountExtraInfo.forEach { (key, value) ->
-                    hasAccountExtraInfo(key, value)
+                accountExtraInfo.forEach { (attributeKey, value) ->
+                    hasAccountExtraInfo(attributeKey, value)
                 }
                 hasActionCount(0)
                 doesNotHaveField("feature_flag")
@@ -1324,6 +1326,49 @@ class ManualTrackingRumTest {
                 hasActionName(actionName)
                 hasContextAttribute(attributeKey, attributeValue)
             }
+    }
+
+    // endregion
+
+    // region View attributes after view switch
+
+    @RepeatedTest(16)
+    fun `M not leak view attribute into view A W startView(A) + startResource() + startView(B) + addViewAttributes()`(
+        @StringForgery fakeViewKeyA: String,
+        @StringForgery fakeViewKeyB: String,
+        @StringForgery fakeResourceKey: String,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") fakeResourceUrl: String,
+        @StringForgery fakeAttributeKey: String,
+        @StringForgery fakeAttributeValue: String
+    ) {
+        // Given
+        val testedMonitor = GlobalRumMonitor.get(stubSdkCore)
+
+        // When
+        testedMonitor.startView(fakeViewKeyA, fakeViewKeyA)
+        testedMonitor.startResource(fakeResourceKey, RumResourceMethod.GET, fakeResourceUrl)
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.startView(fakeViewKeyB, fakeViewKeyB)
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.addViewAttributes(mapOf(fakeAttributeKey to fakeAttributeValue))
+        stubSdkCore.advanceTimeBy(50)
+        testedMonitor.stopResource(fakeResourceKey, 200, 10L, RumResourceKind.NATIVE)
+        stubSdkCore.advanceTimeBy(50)
+
+        // Then
+        val events = stubSdkCore.eventsWritten(Feature.RUM_FEATURE_NAME)
+            .map { JsonParser.parseString(it.eventData).asJsonObject }
+        // view updates are diffs without view.name, so filter by view.id
+        val viewAId = events
+            .first {
+                it.get("type")?.asString == "view" && it.getAsJsonObject("view")?.get("name")?.asString == fakeViewKeyA
+            }
+            .getAsJsonObject("view").get("id").asString
+        val viewAEvents = events.filter { it.getAsJsonObject("view")?.get("id")?.asString == viewAId }
+        assertThat(viewAEvents).isNotEmpty
+        viewAEvents.forEach {
+            RumEventAssert.assertThat(it).doesNotHaveField("context.$fakeAttributeKey")
+        }
     }
 
     // endregion

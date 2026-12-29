@@ -382,8 +382,8 @@ internal class AndroidWindowTraversal(
     }
 
     /** Only copies live Views here; native subtree construction remains on the processing executor. */
-    @UiThread
     // Filtered/expired subtrees contribute nothing.
+    @UiThread
     private fun copyNativeSubtree(
         view: View,
         identity: CapturedIdentity,

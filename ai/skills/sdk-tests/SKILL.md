@@ -6,10 +6,6 @@ description: >-
 when_to_use: >-
   Writing new tests, adding regression coverage, fixing failing tests,
   or refactoring test fixtures and assertions.
-paths:
-  - "**/src/test/**/*.kt"
-  - "**/src/testFixtures/**/*.kt"
-  - "**/*Test.kt"
 ---
 
 # dd-sdk-android Test Writing Guide

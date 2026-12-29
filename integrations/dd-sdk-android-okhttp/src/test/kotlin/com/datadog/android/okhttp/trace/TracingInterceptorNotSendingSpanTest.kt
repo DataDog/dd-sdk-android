@@ -363,11 +363,11 @@ internal open class TracingInterceptorNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -411,11 +411,11 @@ internal open class TracingInterceptorNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -548,11 +548,11 @@ internal open class TracingInterceptorNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -859,11 +859,11 @@ internal open class TracingInterceptorNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -1208,12 +1208,21 @@ internal open class TracingInterceptorNotSendingSpanTest {
     fun `M do nothing W intercept() for request with unknown host`(
         @IntForgery(min = 200, max = 300) statusCode: Int
     ) {
+        // Given
+        val fakeHttpUrl = fakeUrl.toHttpUrl()
+        testedInterceptor = instantiateTestedInterceptor(
+            fakeLocalHosts.withoutHostsMatching(fakeHttpUrl),
+            localTracerFactory = { _, _ -> mockLocalTracer },
+            globalTracerProvider = { mockTracer }
+        )
         fakeRequest = forgeRequest()
-        whenever(mockResolver.isFirstPartyUrl(fakeUrl.toHttpUrl())).thenReturn(false)
+        whenever(mockResolver.isFirstPartyUrl(fakeHttpUrl)).thenReturn(false)
         stubChain(mockChain, statusCode)
 
+        // When
         val response = testedInterceptor.intercept(mockChain)
 
+        // Then
         verifyNoInteractions(mockTracer, mockLocalTracer)
         assertThat(response).isSameAs(fakeResponse)
     }

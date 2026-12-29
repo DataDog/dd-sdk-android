@@ -9,8 +9,14 @@ package com.datadog.android.rum.internal.profiling
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.internal.FeatureContextKeys
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
+import com.datadog.android.rum.internal.domain.scope.toErrorQuotaReason
+import com.datadog.android.rum.model.ErrorEvent
 import com.datadog.android.rum.utils.forge.Configurator
+import com.datadog.android.rum.utils.withProfilingContext
+import com.datadog.android.rum.utils.withProfilingFeatureContext
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -33,13 +39,103 @@ internal class ProfilingFeatureContextTest {
     lateinit var fakeSessionId: String
 
     @Test
+    fun `M return the published state W isProfilerRunning()`(
+        @BoolForgery fakeIsRunning: Boolean
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isProfilerRunning = fakeIsRunning)
+        )
+
+        // When
+        val result = datadogContext.isProfilerRunning()
+
+        // Then
+        assertThat(result).isEqualTo(fakeIsRunning)
+    }
+
+    @Test
+    fun `M return false W isProfilerRunning() {no profiling feature context}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.copy(
+            featuresContext = fakeDatadogContext.featuresContext - Feature.PROFILING_FEATURE_NAME
+        )
+
+        // When
+        val result = datadogContext.isProfilerRunning()
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return false W isProfilerRunning() {profiling context has unexpected type}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingFeatureContext(
+            FeatureContextKeys.PROFILING_CONTEXT to true
+        )
+
+        // When
+        val result = datadogContext.isProfilerRunning()
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return the published state W isProfilingOomTriggerRegistered()`(
+        @BoolForgery fakeActive: Boolean
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = fakeActive)
+        )
+
+        // When
+        val result = datadogContext.isProfilingOomTriggerRegistered()
+
+        // Then
+        assertThat(result).isEqualTo(fakeActive)
+    }
+
+    @Test
+    fun `M return false W isProfilingOomTriggerRegistered() {no profiling feature context}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.copy(
+            featuresContext = fakeDatadogContext.featuresContext - Feature.PROFILING_FEATURE_NAME
+        )
+
+        // When
+        val result = datadogContext.isProfilingOomTriggerRegistered()
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return false W isProfilingOomTriggerRegistered() {profiling context has unexpected type}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingFeatureContext(
+            FeatureContextKeys.PROFILING_CONTEXT to true
+        )
+
+        // When
+        val result = datadogContext.isProfilingOomTriggerRegistered()
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
     fun `M return quota reason W resolveProfilingQuotaReason() {reason for current session}`(
         @Forgery fakeQuotaReason: QuotaReason
     ) {
         // Given
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeSessionId
+            ProfilingContext(
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeSessionId
+            )
         )
 
         // When
@@ -56,8 +152,10 @@ internal class ProfilingFeatureContextTest {
     ) {
         // Given
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
+            ProfilingContext(
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -73,7 +171,9 @@ internal class ProfilingFeatureContextTest {
     ) {
         // Given
         val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason
+            ProfilingContext(
+                quotaDeniedReason = fakeQuotaReason
+            )
         )
 
         // When
@@ -84,13 +184,12 @@ internal class ProfilingFeatureContextTest {
     }
 
     @Test
-    fun `M return null W resolveProfilingQuotaReason() {reason is not a QuotaReason}`(
+    fun `M return null W resolveProfilingQuotaReason() {profiling context has unexpected type}`(
         @Forgery fakeQuotaReason: QuotaReason
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.withProfilingContext(
-            FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason.rawValue,
-            FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeSessionId
+        val datadogContext = fakeDatadogContext.withProfilingFeatureContext(
+            FeatureContextKeys.PROFILING_CONTEXT to fakeQuotaReason
         )
 
         // When
@@ -114,7 +213,87 @@ internal class ProfilingFeatureContextTest {
         assertThat(result).isNull()
     }
 
-    private fun DatadogContext.withProfilingContext(vararg entries: Pair<String, Any?>): DatadogContext {
-        return copy(featuresContext = featuresContext + (Feature.PROFILING_FEATURE_NAME to mapOf(*entries)))
+    @Test
+    fun `M return RUNNING W resolveOomErrorProfilingStatus() {trigger registered, no quota denial}`() {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(status = ErrorEvent.ProfilingStatus.RUNNING)
+        )
+    }
+
+    @Test
+    fun `M return STOPPED with quotaReason W resolveOomErrorProfilingStatus() {trigger registered, quota denied}`(
+        @Forgery fakeQuotaReason: QuotaReason
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeSessionId
+            )
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(
+                status = ErrorEvent.ProfilingStatus.STOPPED,
+                quotaReason = fakeQuotaReason.toErrorQuotaReason()
+            )
+        )
+    }
+
+    @Test
+    fun `M return RUNNING W resolveOomErrorProfilingStatus() {trigger registered, stale quota denial}`(
+        @Forgery fakeQuotaReason: QuotaReason,
+        @StringForgery fakeOtherSessionId: String
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isEqualTo(
+            ErrorEvent.Profiling(status = ErrorEvent.ProfilingStatus.RUNNING)
+        )
+    }
+
+    @Test
+    fun `M return null W resolveOomErrorProfilingStatus() {trigger not registered}`(
+        @Forgery fakeQuotaReason: QuotaReason
+    ) {
+        // Given
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeSessionId
+            )
+        )
+
+        // When
+        val result = datadogContext.resolveOomErrorProfilingStatus(fakeSessionId)
+
+        // Then
+        assertThat(result).isNull()
     }
 }

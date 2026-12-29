@@ -12,11 +12,13 @@ import com.datadog.android.sessionreplay.internal.processor.WireframeUtils.Resol
 import com.datadog.android.sessionreplay.internal.recorder.Node
 import com.datadog.android.sessionreplay.model.MobileSegment
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.extension.ExtendWith
@@ -27,7 +29,9 @@ import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -256,7 +260,7 @@ internal class NodeFlattenerTest {
 
     @ParameterizedTest
     @ValueSource(ints = [1, 10, 100])
-    fun `M resolve bounds once per wireframe per phase W flattenNode()`(
+    fun `M resolve bounds once per wireframe W flattenNode() { no parents }`(
         wireframeCount: Int,
         forge: Forge,
         @Mock mockBoundsUtils: BoundsUtils
@@ -277,9 +281,145 @@ internal class NodeFlattenerTest {
         // Then
         assertThat(wireframes).containsExactlyElementsOf(fakeWireframes)
         argumentCaptor<MobileSegment.Wireframe>().apply {
-            verify(mockBoundsUtils, times(wireframeCount * 2)).resolveBounds(capture())
-            assertThat(allValues).containsExactlyElementsOf(fakeWireframes + fakeWireframes)
+            verify(mockBoundsUtils, times(wireframeCount)).resolveBounds(capture())
+            assertThat(allValues).containsExactlyElementsOf(fakeWireframes)
         }
+    }
+
+    @Test
+    fun `M resolve each parent bounds once W flattenNode() { siblings share parents }`(
+        @IntForgery(min = 2, max = 10) fakeSiblingCount: Int,
+        forge: Forge,
+        @Mock mockBoundsUtils: BoundsUtils
+    ) {
+        // Given
+        val fakeParents = List(forge.anInt(min = 1, max = 10)) { forge.anOpaqueWireframe() }
+        val fakeSiblings = List(fakeSiblingCount) {
+            Node(wireframes = listOf(forge.anOpaqueWireframe()), parents = fakeParents)
+        }
+        whenever(mockBoundsUtils.resolveBounds(any())).thenAnswer { invocation ->
+            BoundsUtils.resolveBounds(invocation.getArgument(0))
+        }
+        testedNodeFlattener = NodeFlattener(WireframeUtils(mockBoundsUtils))
+
+        // When
+        testedNodeFlattener.flattenNode(Node(wireframes = emptyList(), children = fakeSiblings))
+
+        // Then
+        fakeParents.forEach { verify(mockBoundsUtils).resolveBounds(it) }
+    }
+
+    @Test
+    fun `M not resolve parents bounds W flattenNode() { node without wireframes }`(forge: Forge) {
+        // Given
+        val fakeEmptyNodeParents = listOf(forge.anOpaqueWireframe())
+        val fakeChildParents = listOf(forge.anOpaqueWireframe(), forge.anOpaqueWireframe())
+        val fakeChild = Node(wireframes = listOf(forge.anOpaqueWireframe()), parents = fakeChildParents)
+        val fakeEmptyNode = Node(wireframes = emptyList(), children = listOf(fakeChild), parents = fakeEmptyNodeParents)
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(fakeEmptyNode)
+
+        // Then
+        assertThat(wireframes).hasSize(1)
+        verify(mockWireframeUtils).resolveParentsBounds(fakeChildParents)
+        verify(mockWireframeUtils, never()).resolveParentsBounds(fakeEmptyNodeParents)
+    }
+
+    @Test
+    fun `M not check coverage W flattenNode() { invalid non-opaque wireframe }`(
+        @Forgery fakeWireframe: MobileSegment.Wireframe.ImageWireframe
+    ) {
+        // Given
+        whenever(mockWireframeUtils.checkWireframeIsValid(any())).thenReturn(false)
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(Node(wireframes = listOf(fakeWireframe)))
+
+        // Then
+        assertThat(wireframes).isEmpty()
+        verify(mockWireframeUtils, never()).checkWireframeIsCovered(any(), any())
+    }
+
+    @Test
+    fun `M remove wireframes covered by an invalid opaque wireframe W flattenNode()`(forge: Forge) {
+        // Given
+        val fakeBottomWireframe = forge.anOpaqueWireframe()
+        val fakeInvalidTopWireframe = fakeBottomWireframe.copy(id = fakeBottomWireframe.id + 1)
+        val realWireframeUtils = WireframeUtils()
+        whenever(mockWireframeUtils.checkWireframeIsValid(any())).thenAnswer { invocation ->
+            invocation.getArgument<ResolvedWireframe>(0).wireframe != fakeInvalidTopWireframe
+        }
+        whenever(mockWireframeUtils.checkWireframeIsCovered(any(), any())).thenAnswer { invocation ->
+            realWireframeUtils.checkWireframeIsCovered(invocation.getArgument(0), invocation.getArgument(1))
+        }
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(
+            Node(wireframes = listOf(fakeBottomWireframe, fakeInvalidTopWireframe))
+        )
+
+        // Then
+        assertThat(wireframes).isEmpty()
+    }
+
+    @Test
+    fun `M remove all wireframes below a covering opaque wireframe W flattenNode() { stacked }`(forge: Forge) {
+        // Given
+        val fakeBottomWireframe = forge.anOpaqueWireframe()
+        val fakeMiddleWireframe = fakeBottomWireframe.copy(
+            id = fakeBottomWireframe.id + 1,
+            width = fakeBottomWireframe.width + 1
+        )
+        val fakeTopWireframe = fakeMiddleWireframe.copy(
+            id = fakeBottomWireframe.id + 2,
+            height = fakeMiddleWireframe.height + 1
+        )
+        val fakeNode = Node(wireframes = listOf(fakeBottomWireframe, fakeMiddleWireframe, fakeTopWireframe))
+        testedNodeFlattener = NodeFlattener()
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(fakeNode)
+
+        // Then
+        assertThat(wireframes).containsExactly(fakeTopWireframe)
+    }
+
+    @Test
+    fun `M keep wireframes above an outer opaque wireframe W flattenNode()`(forge: Forge) {
+        // Given
+        val fakeInnerWireframe = forge.anOpaqueWireframe()
+        val fakeCoveredWireframe = fakeInnerWireframe.copy(id = fakeInnerWireframe.id + 1)
+        val fakeOuterWireframe = fakeInnerWireframe.copy(
+            id = fakeInnerWireframe.id + 2,
+            width = fakeInnerWireframe.width * 2
+        )
+        val fakeTopInnerWireframe = fakeInnerWireframe.copy(id = fakeInnerWireframe.id + 3)
+        val fakeNode = Node(wireframes = listOf(fakeCoveredWireframe, fakeOuterWireframe, fakeTopInnerWireframe))
+        testedNodeFlattener = NodeFlattener()
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(fakeNode)
+
+        // Then
+        assertThat(wireframes).containsExactly(fakeOuterWireframe, fakeTopInnerWireframe)
+    }
+
+    @RepeatedTest(16)
+    fun `M remove wireframes covered by any later opaque wireframe W flattenNode() { overlapping wireframes }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeWireframes = forge.aList(size = forge.anInt(min = 1, max = 64)) {
+            anOverlappingWireframe(id = anInt(min = 0, max = 1000).toLong())
+        }
+        testedNodeFlattener = NodeFlattener()
+
+        // When
+        val wireframes = testedNodeFlattener.flattenNode(Node(wireframes = fakeWireframes))
+
+        // Then
+        assertThat(wireframes).isEqualTo(pairwiseVisibleWireframes(fakeWireframes))
     }
 
     @Test
@@ -376,38 +516,26 @@ internal class NodeFlattenerTest {
     }
 
     @Test
-    fun `M not have ConcurrentModificationException W modifying nodes concurrently`(forge: Forge) {
+    fun `M not have ConcurrentModificationException W flattenNode() { node wireframes modified during iteration }`(
+        @IntForgery(min = 2, max = 100) fakeWireframeCount: Int,
+        forge: Forge
+    ) {
         // Given
-        val maxWidth = forge.aLong(2, 1000)
-        val maxHeight = forge.aLong(2, 1000)
-        val wireframeSize = forge.anInt(min = 10, max = 100)
-        val expectedList: MutableList<MobileSegment.Wireframe> =
-            Array<MobileSegment.Wireframe>(wireframeSize) {
-                // just to avoid collisions we will add the wireframes manually
-                val width = forge.aLong(min = 1, max = maxWidth)
-                val height = forge.aLong(min = 1, max = maxHeight)
-                val x = it * maxWidth
-                val y = it * maxHeight
-                forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
-                    .copy(width = width, height = height, x = x, y = y)
-            }.toMutableList()
-        // Own copy so the concurrent thread mutates a different list — in production
-        // wireframes are always immutable.
-        val fakeSnapshot = generateFlattenNodeFromList(ArrayList(expectedList))
+        val fakeSourceWireframes = MutableList<MobileSegment.Wireframe>(fakeWireframeCount) {
+            forge.getForgery<MobileSegment.Wireframe.ShapeWireframe>()
+        }
+        whenever(mockWireframeUtils.resolveWireframeClip(any(), anyOrNull())).thenAnswer {
+            fakeSourceWireframes.removeAt(0)
+            null
+        }
 
         // When
-        val thread = Thread {
-            repeat(forge.anInt(1, wireframeSize - 1)) {
-                expectedList.removeAt(0)
-            }
+        val wireframes = assertDoesNotThrow {
+            testedNodeFlattener.flattenNode(generateFlattenNodeFromList(fakeSourceWireframes))
         }
 
         // Then
-        assertDoesNotThrow {
-            thread.start()
-            testedNodeFlattener.flattenNode(fakeSnapshot)
-            thread.join()
-        }
+        assertThat(wireframes).hasSize(fakeWireframeCount)
     }
 
     // region permanentId / heatmap identifier copy
@@ -506,6 +634,44 @@ internal class NodeFlattenerTest {
         )
     }
 
+    private fun Forge.anOverlappingWireframe(id: Long): MobileSegment.Wireframe {
+        val x = aLong(min = 0, max = 8)
+        val y = aLong(min = 0, max = 8)
+        val width = aLong(min = 0, max = 8)
+        val height = aLong(min = 0, max = 8)
+        val opaqueStyle = MobileSegment.ShapeStyle(backgroundColor = "#ffffffff", opacity = 1f)
+        val translucentStyle = MobileSegment.ShapeStyle(backgroundColor = "#ffffff80", opacity = 1f)
+        return when (anInt(min = 0, max = 4)) {
+            0 -> MobileSegment.Wireframe.ShapeWireframe(id, x, y, width, height, shapeStyle = opaqueStyle)
+            1 -> MobileSegment.Wireframe.ShapeWireframe(id, x, y, width, height, shapeStyle = translucentStyle)
+            2 -> MobileSegment.Wireframe.ImageWireframe(id, x, y, width, height)
+            else -> getForgery<MobileSegment.Wireframe.EmbeddedContentWireframe>().copy(
+                id = id,
+                x = x,
+                y = y,
+                width = width,
+                height = height,
+                clip = null,
+                shapeStyle = null
+            )
+        }
+    }
+
+    private fun pairwiseVisibleWireframes(wireframes: List<MobileSegment.Wireframe>): List<MobileSegment.Wireframe> {
+        val wireframeUtils = WireframeUtils()
+        val resolvedWireframes = wireframes.map { wireframeUtils.resolveWireframe(it) }
+        return resolvedWireframes.filterIndexed { index, resolved ->
+            val wireframe = resolved.wireframe
+            val isHiddenEmbedded =
+                wireframe is MobileSegment.Wireframe.EmbeddedContentWireframe && wireframe.isVisible == false
+            val isCovered = !isHiddenEmbedded &&
+                resolvedWireframes.subList(index + 1, resolvedWireframes.size).any {
+                    it.hasOpaqueBackground && BoundsUtils.isCovering(it.bounds, resolved.bounds)
+                }
+            wireframeUtils.checkWireframeIsValid(resolved) && !isCovered
+        }.map { it.wireframe }
+    }
+
     private fun generateFlattenNodeFromList(list: List<MobileSegment.Wireframe>): Node {
         return Node(
             wireframes = list,
@@ -545,7 +711,7 @@ internal class NodeFlattenerTest {
 
     private fun MobileSegment.Wireframe.toNode(parent: Node? = null): Node {
         val parents = parent?.parents ?: emptyList()
-        whenever(mockWireframeUtils.resolveWireframeClip(this, parents))
+        whenever(mockWireframeUtils.resolveWireframeClip(this, null))
             .thenReturn(this.clip())
         return Node(
             wireframes = listOf(this),

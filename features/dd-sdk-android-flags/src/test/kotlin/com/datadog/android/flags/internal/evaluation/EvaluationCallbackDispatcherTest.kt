@@ -45,7 +45,10 @@ internal class EvaluationCallbackDispatcherTest {
 
     @BeforeEach
     fun setUp() {
-        doAnswer { pending.addLast(it.getArgument(0)); null }.whenever(mockWorker).execute(any())
+        doAnswer {
+            pending.addLast(it.getArgument(0))
+            null
+        }.whenever(mockWorker).execute(any())
         testedDispatcher = EvaluationCallbackDispatcher(mockLogger, scheduleRetry = { command, delay ->
             retryDelays.add(delay)
             retries.addLast(command)
@@ -115,7 +118,10 @@ internal class EvaluationCallbackDispatcherTest {
             "Unable to start or stop the feature flags callback worker.",
             fakeError
         )
-        doAnswer { pending.addLast(it.getArgument(0)); null }.whenever(mockWorker).execute(any())
+        doAnswer {
+            pending.addLast(it.getArgument(0))
+            null
+        }.whenever(mockWorker).execute(any())
         retries.removeFirst().run()
         pending.removeFirst().run()
         assertThat(delivered).isEqualTo(1)
@@ -134,7 +140,10 @@ internal class EvaluationCallbackDispatcherTest {
         assertDoesNotThrow {
             testedDispatcher.execute { delivered++ }
         }
-        doAnswer { pending.addLast(it.getArgument(0)); null }.whenever(mockWorker).execute(any())
+        doAnswer {
+            pending.addLast(it.getArgument(0))
+            null
+        }.whenever(mockWorker).execute(any())
         testedDispatcher.execute { delivered++ }
         while (retries.isNotEmpty()) retries.removeFirst().run()
         while (pending.isNotEmpty()) pending.removeFirst().run()
@@ -196,7 +205,10 @@ internal class EvaluationCallbackDispatcherTest {
             "Unable to start or stop the feature flags callback worker.",
             fakeError
         )
-        doAnswer { pending.addLast(it.getArgument(0)); null }.whenever(mockWorker).execute(any())
+        doAnswer {
+            pending.addLast(it.getArgument(0))
+            null
+        }.whenever(mockWorker).execute(any())
         retries.removeFirst().run()
         pending.removeFirst().run()
         assertThat(delivered).containsExactly(1, 2)
@@ -227,7 +239,10 @@ internal class EvaluationCallbackDispatcherTest {
             testedDispatcher.execute { delivered.add(2) }
             release.countDown()
             submitted.get(5, TimeUnit.SECONDS)
-            doAnswer { pending.addLast(it.getArgument(0)); null }.whenever(mockWorker).execute(any())
+            doAnswer {
+                pending.addLast(it.getArgument(0))
+                null
+            }.whenever(mockWorker).execute(any())
             retries.removeFirst().run()
             pending.removeFirst().run()
 

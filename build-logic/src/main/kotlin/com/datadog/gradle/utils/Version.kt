@@ -51,7 +51,7 @@ data class Version(
     // endregion
 
     init {
-        require(major < MAX_MAJOR) { "The minor component must be smaller than $MAX_MAJOR" }
+        require(major < MAX_MAJOR) { "The major component must be smaller than $MAX_MAJOR" }
         require(minor < MAX_MINOR) { "The minor component must be smaller than $MAX_MINOR" }
         require(hotfix < MAX_HOTFIX) { "The hotfix component must be smaller than $MAX_HOTFIX" }
     }

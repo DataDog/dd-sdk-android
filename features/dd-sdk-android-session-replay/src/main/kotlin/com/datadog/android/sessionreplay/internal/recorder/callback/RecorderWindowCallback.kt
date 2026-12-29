@@ -38,10 +38,6 @@ internal class RecorderWindowCallback(
     private val privacy: TextAndInputPrivacy,
     private val imagePrivacy: ImagePrivacy,
     private val touchPrivacyManager: TouchPrivacyManager,
-    copyEvent: (MotionEvent) -> MotionEvent = {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-        MotionEvent.obtain(it)
-    },
     motionEventUtils: MotionEventUtils = MotionEventUtils,
     motionUpdateThresholdInNs: Long = PointerInteractionRecorder.MOTION_UPDATE_DELAY_THRESHOLD_NS,
     flushPositionBufferThresholdInNs: Long = PointerInteractionRecorder.FLUSH_BUFFER_THRESHOLD_NS,
@@ -58,7 +54,6 @@ internal class RecorderWindowCallback(
         rumContextProvider = rumContextProvider,
         touchPrivacyManager = touchPrivacyManager,
         onFlush = ::flushToQueue,
-        copyEvent = copyEvent,
         motionEventUtils = motionEventUtils,
         motionUpdateThresholdInNs = motionUpdateThresholdInNs,
         flushPositionBufferThresholdInNs = flushPositionBufferThresholdInNs
@@ -192,8 +187,8 @@ internal class RecorderWindowCallback(
 
     @MainThread
     private fun flushToQueue(records: List<MobileSegment.MobileRecord>): Boolean {
-        val item = recordedDataQueueHandler.addTouchEventItem(records) ?: return false
-        if (item.isReady()) {
+        val item = recordedDataQueueHandler.addTouchEventItem(records)
+        if (item?.isReady() == true) {
             recordedDataQueueHandler.tryToConsumeItems()
         }
         return true

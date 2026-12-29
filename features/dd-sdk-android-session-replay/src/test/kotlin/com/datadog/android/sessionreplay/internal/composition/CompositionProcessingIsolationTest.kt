@@ -171,9 +171,15 @@ internal class CompositionProcessingIsolationTest {
         val testedPipeline: CompositionCapturePipeline
 
         init {
-            doAnswer { fakeConstructionTasks.addLast(it.getArgument(0)); null }
+            doAnswer {
+                fakeConstructionTasks.addLast(it.getArgument(0))
+                null
+            }
                 .whenever(mockConstructionExecutor).execute(any())
-            doAnswer { fakeCompletionTasks.addLast(it.getArgument(0)); null }
+            doAnswer {
+                fakeCompletionTasks.addLast(it.getArgument(0))
+                null
+            }
                 .whenever(mockCompletionExecutor).execute(any())
             whenever(mockMapping.map(any())).thenAnswer {
                 fakeConstructedCount++
@@ -232,7 +238,10 @@ internal class CompositionProcessingIsolationTest {
                     fakeCaptureTasks.addLast(task)
                     CancellableCaptureWork { fakeCaptureTasks.remove(task) }
                 },
-                mainThreadExecutor = CaptureMainThreadExecutor { task -> task(); CancellableCaptureWork.NONE },
+                mainThreadExecutor = CaptureMainThreadExecutor { task ->
+                    task()
+                    CancellableCaptureWork.NONE
+                },
                 expiryScheduler = CaptureTaskScheduler { _, _ -> CancellableCaptureWork.NONE },
                 captureDelayNs = 0L
             )
