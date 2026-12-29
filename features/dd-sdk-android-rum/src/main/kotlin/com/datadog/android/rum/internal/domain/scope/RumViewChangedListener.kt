@@ -6,9 +6,12 @@
 
 package com.datadog.android.rum.internal.domain.scope
 
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
+
 internal data class RumViewInfo(
     val key: RumScopeKey,
     val attributes: Map<String, Any?>,
+    val instrumentationType: ViewScopeInstrumentationType?,
     val isActive: Boolean
 )
 

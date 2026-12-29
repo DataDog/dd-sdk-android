@@ -176,9 +176,11 @@ fun <T> Future<T>.getSafe(
         )
         null
     } catch (e: CancellationException) {
+        // Raised by a legitimate cancel() call, e.g. when BackPressuredBlockingQueue drops the task,
+        // which already reports the drop, so it isn't sent to telemetry.
         internalLogger.log(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.USER,
             { ERROR_FUTURE_GET_FAILED.format(Locale.US, operationName) },
             e
         )
@@ -222,9 +224,11 @@ fun <T> Future<T>.getSafe(
         )
         null
     } catch (e: CancellationException) {
+        // Raised by a legitimate cancel() call, e.g. when BackPressuredBlockingQueue drops the task,
+        // which already reports the drop, so it isn't sent to telemetry.
         internalLogger.log(
             InternalLogger.Level.ERROR,
-            listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+            InternalLogger.Target.USER,
             { ERROR_FUTURE_GET_FAILED.format(Locale.US, operationName) },
             e
         )

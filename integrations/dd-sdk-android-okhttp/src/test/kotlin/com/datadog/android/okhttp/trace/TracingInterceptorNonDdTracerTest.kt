@@ -374,11 +374,11 @@ internal open class TracingInterceptorNonDdTracerTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )
@@ -515,11 +515,11 @@ internal open class TracingInterceptorNonDdTracerTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )
@@ -907,11 +907,11 @@ internal open class TracingInterceptorNonDdTracerTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )
@@ -1277,11 +1277,20 @@ internal open class TracingInterceptorNonDdTracerTest {
     fun `M do nothing W intercept() for request with unknown host`(
         @IntForgery(min = 200, max = 300) statusCode: Int
     ) {
-        whenever(mockResolver.isFirstPartyUrl(fakeUrl.toHttpUrl())).thenReturn(false)
+        // Given
+        val fakeHttpUrl = fakeUrl.toHttpUrl()
+        testedInterceptor = instantiateTestedInterceptor(
+            fakeLocalHosts.withoutHostsMatching(fakeHttpUrl),
+            localTracerFactory = { _, _ -> mockLocalTracer },
+            globalTracerProvider = { mockTracer }
+        )
+        whenever(mockResolver.isFirstPartyUrl(fakeHttpUrl)).thenReturn(false)
         stubChain(mockChain, statusCode)
 
+        // When
         val response = testedInterceptor.intercept(mockChain)
 
+        // Then
         verifyNoInteractions(mockTracer, mockLocalTracer)
         assertThat(response).isSameAs(fakeResponse)
     }

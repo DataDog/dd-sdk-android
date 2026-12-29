@@ -1,22 +1,16 @@
 #!/usr/bin/env bash
 
-local_ci_usage="Usage: local_ci.sh [-s|--setup] [-n|--clean] [-a|--analysis] [-c|--compile] [-t|--test] [-h|--help]"
+local_ci_usage="Usage: local_ci.sh [-n|--clean] [-a|--analysis] [-c|--compile] [-t|--test] [-h|--help]"
 
-SETUP=0
 CLEANUP=0
 ANALYSIS=0
 COMPILE=0
 TEST=0
-KTLINT_VERSION=1.5.0
 
 export CI=true
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-  -s | --setup)
-    SETUP=1
-    shift
-    ;;
   -n | --clean)
     CLEANUP=1
     shift
@@ -48,19 +42,6 @@ done
 # exit on errors
 set -e
 
-if [[ $SETUP == 1 ]]; then
-  echo "-- SETUP"
-
-  echo "---- Install KtLint $KTLINT_VERSION"
-  TARGET_KTLINT=$(command -v ktlint || echo "/usr/local/bin/ktlint")
-  sudo rm -f "$TARGET_KTLINT"
-  curl -sSLO https://github.com/pinterest/ktlint/releases/download/$KTLINT_VERSION/ktlint
-  chmod a+x ktlint
-  sudo mv ktlint "$TARGET_KTLINT"
-  hash -r
-  echo "  installed at $TARGET_KTLINT"
-fi
-
 if [[ $CLEANUP == 1 ]]; then
   echo "-- CLEANUP"
 
@@ -72,20 +53,8 @@ fi
 if [[ $ANALYSIS == 1 ]]; then
   echo "-- STATIC ANALYSIS"
 
-  echo "---- KtLint (changed files only)"
-  CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
-  if [ "$CURRENT_BRANCH" = "develop" ]; then
-    # On develop: check uncommitted + staged changes
-    CHANGED_KT_FILES=$(git diff --name-only --diff-filter=d HEAD -- '*.kt' '*.kts' | grep -v 'build/generated/' | grep -v 'build/kspCaches/' || true)
-  else
-    # On feature branch: check all changes vs develop (committed + uncommitted)
-    CHANGED_KT_FILES=$( (git diff --name-only --diff-filter=d develop... -- '*.kt' '*.kts'; git diff --name-only --diff-filter=d HEAD -- '*.kt' '*.kts') | sort -u | grep -v 'build/generated/' | grep -v 'build/kspCaches/' || true)
-  fi
-  if [ -n "$CHANGED_KT_FILES" ]; then
-    echo "$CHANGED_KT_FILES" | xargs ktlint -F
-  else
-    echo "  No changed .kt/.kts files, skipping"
-  fi
+  echo "---- KtLint"
+  ./gradlew ktlintCheckAll
 
   echo "---- Detekt"
   ./gradlew detekt --continue

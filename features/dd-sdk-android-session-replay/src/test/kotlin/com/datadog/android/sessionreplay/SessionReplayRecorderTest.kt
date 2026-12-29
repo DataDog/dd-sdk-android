@@ -287,6 +287,8 @@ internal class SessionReplayRecorderTest {
 
         // Then
         verify(appContext.mockInstance).unregisterActivityLifecycleCallbacks(mockLifecycleCallback)
+        verify(mockUiHandler).post(any())
+        verify(mockLifecycleCallback).unregisterFragmentLifecycleCallbacks()
         verify(mockResourceResolver).unregisterCallbacks()
     }
 

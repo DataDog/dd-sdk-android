@@ -166,7 +166,7 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
 
         // Then
         checkNotNull(request)
-        assertThat(request.url.toString()).isEqualTo("https://preview.ff-cdn.datadoghq.com/precompute-assignments")
+        assertThat(request.url.toString()).isEqualTo("https://compute.ff-cdn.datadoghq.com/precompute-assignments")
         assertThat(request.method).isEqualTo("POST")
         assertThat(request.header("dd-client-token")).isEqualTo(fakeDatadogContext.clientToken)
         assertThat(request.header("dd-application-id")).isEqualTo(fakeRumContext.applicationId)
@@ -359,11 +359,12 @@ internal class PrecomputedAssignmentsRequestFactoryTest {
             attributes.getJSONObject("subject").getJSONObject("targeting_attributes")
                 .getString(ExperimentationOptOut.ATTRIBUTE)
         ).isEqualTo("2026-10-01T00:00:00Z")
-        if (mode != ExperimentationOptOutMode.DISABLED) {
-            val expectedMode = when (mode) {
-                ExperimentationOptOutMode.IMMEDIATE -> "immediate"
-                else -> "future_experiments_only"
-            }
+        val expectedMode = when (mode) {
+            ExperimentationOptOutMode.IMMEDIATE -> "immediate"
+            ExperimentationOptOutMode.FUTURE_EXPERIMENTS_ONLY -> "future_experiments_only"
+            ExperimentationOptOutMode.DISABLED -> null
+        }
+        if (expectedMode != null) {
             assertThat(attributes.getJSONObject("evaluation_options").getString("experimentation_opt_out_mode"))
                 .isEqualTo(expectedMode)
         }

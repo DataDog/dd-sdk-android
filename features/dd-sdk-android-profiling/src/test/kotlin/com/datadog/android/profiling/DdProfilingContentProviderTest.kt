@@ -20,8 +20,10 @@ import com.datadog.android.profiling.internal.Profiler
 import com.datadog.android.profiling.internal.ProfilingStartReason
 import com.datadog.android.profiling.internal.ProfilingStorage
 import com.datadog.android.profiling.internal.perfetto.PerfettoProfiler.Companion.TELEMETRY_KEY_APP_START_INFO
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -35,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -177,6 +180,23 @@ class DdProfilingContentProviderTest {
 
         // When
         testedProvider.onStart(mockContext)
+
+        // Then
+        verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PROFILING_SAMPLE_RATE)
+    }
+
+    @Test
+    fun `M remove sample rate and rethrow W onCreate { profiler throws }`(
+        @StringForgery fakeMessage: String
+    ) {
+        // Given
+        val fakeError = IllegalStateException(fakeMessage)
+        whenever(mockApplicationStartInfo.reason)
+            .doReturn(ApplicationStartInfo.START_REASON_LAUNCHER)
+        whenever(mockProfiler.start(any(), any(), any(), any())) doThrow fakeError
+
+        // When
+        assertThatThrownBy { testedProvider.onStart(mockContext) }.isSameAs(fakeError)
 
         // Then
         verify(mockSharedPreferencesStorage).remove(ProfilingStorage.KEY_PROFILING_SAMPLE_RATE)

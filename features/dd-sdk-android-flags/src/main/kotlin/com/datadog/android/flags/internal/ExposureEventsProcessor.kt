@@ -7,23 +7,28 @@
 package com.datadog.android.flags.internal
 
 import androidx.collection.LruCache
+import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.flags.internal.model.ExposureEvent
-import com.datadog.android.flags.internal.model.PrecomputedFlag
-import com.datadog.android.flags.internal.model.SplitFeature
+import com.datadog.android.flags.internal.model.SplitFeatureDestinations
 import com.datadog.android.flags.internal.model.forDestination
 import com.datadog.android.flags.internal.storage.RecordWriter
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.UnparsedFlag
+import com.datadog.android.flags.model.UnparsedFlagWithFeatures
 import com.datadog.android.internal.time.TimeProvider
+import com.datadog.android.privacy.TrackingConsent
 
 /**
  * @param writer receives the exposure events to send.
  * @param timeProvider provides event timestamps.
+ * @param sdkCore resolves the consent-aware write scope when an event is queued.
  * @param writeEvents false to record exposures in the cache without building or writing events.
  */
 internal class ExposureEventsProcessor(
     private val writer: RecordWriter,
     private val timeProvider: TimeProvider,
+    private val sdkCore: FeatureSdkCore,
     private val writeEvents: Boolean = true
 ) : EventsProcessor {
 
@@ -41,11 +46,28 @@ internal class ExposureEventsProcessor(
     @Suppress("UnsafeThirdPartyFunctionCall") // maxSize > 0
     private val exposuresSentCache = LruCache<CacheKey, CacheValue>(MAX_CACHE_ENTRIES)
 
+    private var trackingConsent: TrackingConsent? = null
+
+    // A denied startup handoff stays invalid even if consent changes back before the context worker runs it.
+    private var startupWritesValid = true
+
+    override fun updateTrackingConsent(previousConsent: TrackingConsent?, newConsent: TrackingConsent) {
+        synchronized(exposuresSentCache) {
+            // A change notification can arrive before the initial context read.
+            val leftDenial = (trackingConsent ?: previousConsent) == TrackingConsent.NOT_GRANTED &&
+                newConsent != TrackingConsent.NOT_GRANTED
+            if (newConsent == TrackingConsent.NOT_GRANTED || leftDenial) startupWritesValid = false
+            if (leftDenial) exposuresSentCache.evictAll()
+            trackingConsent = newConsent
+        }
+    }
+
     override fun processEvent(flagKey: String, context: EvaluationContext, data: UnparsedFlag): Boolean {
         val cacheKey = CacheKey(targetingKey = context.targetingKey, flagKey = flagKey)
         val cacheValue = data.toCacheValue()
 
         synchronized(exposuresSentCache) {
+            // While a grant is queued, a miss can duplicate an exposure; a denied-cache hit can lose a one-time exposure.
             val isRecorded = exposuresSentCache[cacheKey] == cacheValue
             if (!isRecorded) {
                 if (writeEvents) writeExposureEvent(buildExposureEvent(flagKey, context, data))
@@ -76,15 +98,20 @@ internal class ExposureEventsProcessor(
                 )
             ),
             serialId = data.serialId,
-            features = (data as? PrecomputedFlag)?.features
-                ?.forDestination(SplitFeature.DESTINATION_EXPOSURE)
+            features = (data as? UnparsedFlagWithFeatures)?.features
+                ?.forDestination(SplitFeatureDestinations.DESTINATION_EXPOSURE)
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { ExposureEvent.Features(it.toMutableMap<String, Any?>()) }
         )
     }
 
     private fun writeExposureEvent(record: ExposureEvent) {
-        writer.write(record)
+        val provisional = trackingConsent == null
+        sdkCore.getFeature(FLAGS_FEATURE_NAME)?.withWriteContext { _, writeScope ->
+            if (!provisional || startupWritesValid) {
+                writeScope { batchWriter -> writer.write(record, batchWriter) }
+            }
+        }
     }
 
     companion object {

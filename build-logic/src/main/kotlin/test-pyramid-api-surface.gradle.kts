@@ -52,9 +52,8 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
             )
         }
 
-        classpath.setFrom(variant.compileClasspath, androidComponents.sdkComponents.bootClasspath)
+        libraries.setFrom(variant.compileClasspath, androidComponents.sdkComponents.bootClasspath)
         jvmTarget = "17"
-        buildUponDefaultConfig = false
         // Only `datadog-test-pyramid` matters here - skip Detekt's bundled default rule sets.
         disableDefaultRuleSets = true
 
@@ -106,4 +105,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     }
 }
 
-rootProject.dependencies.add("testPyramidApiSurfaceAggregation", project(project.path))
+rootProject.dependencies.add(
+    "testPyramidApiSurfaceAggregation",
+    rootProject.dependencies.project(project.path)
+)

@@ -496,7 +496,7 @@ internal class DatadogLogHandlerTest {
     @ValueSource(ints = [AndroidLog.ERROR, AndroidLog.ASSERT])
     fun `forward error log with feature attributes to RumMonitor`(
         logLevel: Int,
-        @StringForgery key: String,
+        @StringForgery(regex = "feature\\.[a-z]+") key: String,
         @StringForgery value: String
     ) {
         // Given
@@ -532,7 +532,7 @@ internal class DatadogLogHandlerTest {
         @StringForgery errorKind: String,
         @StringForgery errorMessage: String,
         @StringForgery errorStack: String,
-        @StringForgery key: String,
+        @StringForgery(regex = "feature\\.[a-z]+") key: String,
         @StringForgery value: String
     ) {
         // Given
@@ -843,9 +843,9 @@ internal class DatadogLogHandlerTest {
 
     @Test
     fun `M combine feature attributes with logged attributes W handleLog`(
-        @StringForgery key: String,
+        @StringForgery(regex = "feature\\.[a-z]+") key: String,
         @StringForgery value: String,
-        @StringForgery loggerKey: String,
+        @StringForgery(regex = "logger\\.[a-z]+") loggerKey: String,
         @StringForgery loggerValue: String
     ) {
         // Given

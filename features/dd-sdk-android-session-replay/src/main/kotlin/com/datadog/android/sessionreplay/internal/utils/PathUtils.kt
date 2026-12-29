@@ -11,12 +11,9 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.RectF
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapCachesManager
-import com.datadog.android.sessionreplay.internal.recorder.resources.HashGenerator
-import com.datadog.android.sessionreplay.internal.recorder.resources.MD5HashGenerator
 import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 
@@ -24,8 +21,7 @@ internal class PathUtils(
     private val logger: InternalLogger = InternalLogger.UNBOUND,
     private val bitmapCachesManager: BitmapCachesManager,
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(logger),
-    private val bitmapWrapper: BitmapWrapper = BitmapWrapper(),
-    private val md5Generator: HashGenerator = MD5HashGenerator(logger)
+    private val bitmapWrapper: BitmapWrapper = BitmapWrapper()
 ) {
     internal fun convertPathToBitmap(
         checkPath: Path,
@@ -137,41 +133,7 @@ internal class PathUtils(
         }
     }
 
-    internal fun generateKeyForPath(
-        path: Path,
-        maxPoints: Int = DEFAULT_MAX_PATH_LENGTH,
-        sampleInterval: Float = DEFAULT_SAMPLE_INTERVAL,
-        pathMeasure: PathMeasure = PathMeasure(path, false)
-    ): String? {
-        val pos = FloatArray(2)
-        val tan = FloatArray(2)
-        val sampledPoints = StringBuilder()
-        var pointCount = 0
-
-        var distance = 0f
-        while (distance < pathMeasure.length && pointCount < maxPoints) {
-            @Suppress("UnsafeThirdPartyFunctionCall") // pos and tan size not lt 2
-            pathMeasure.getPosTan(distance, pos, tan)
-
-            sampledPoints.append("${pos[0]},${pos[1]};")
-            pointCount++
-            distance += sampleInterval
-            if (!pathMeasure.nextContour()) break
-        }
-
-        val points = sampledPoints.toString()
-
-        return if (points == EMPTY_POINTS) {
-            null
-        } else {
-            md5Generator.generate(points.toByteArray())
-        }
-    }
-
     internal companion object {
         internal const val PATH_DRAW_ERROR = "Failed to draw Path to Canvas"
-        internal const val EMPTY_POINTS = "0.0,0.0;"
-        internal const val DEFAULT_MAX_PATH_LENGTH = 1000
-        internal const val DEFAULT_SAMPLE_INTERVAL = 10f
     }
 }

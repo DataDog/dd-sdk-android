@@ -32,8 +32,9 @@ import com.datadog.android.internal.rum.RumContext
  *
  * [setSessionActive] and [setForeground] invoke `onUpdated` when their update opens or closes the gate.
  * They mutate state inside a critical section but invoke the callback after leaving it to avoid accidental
- * deadlocks. [setRumContext] is deliberately not synchronized because it can be called for every RUM event.
- * Supplying a context can open the gate and trigger `onUpdated` without advancing the generation.
+ * deadlocks. [setRumContext] can be called for every RUM event, so it returns without locking when the
+ * context is unchanged, and synchronizes only when it actually replaces the context. Supplying a context
+ * can open the gate and trigger `onUpdated` without advancing the generation.
  */
 internal class Gate {
     @Volatile
@@ -123,9 +124,16 @@ internal class Gate {
         onUpdated: (Int, RumContext) -> Unit
     ) {
         if (this.rumContext == rumContext) return
-        val wasOpened = isGateOpened()
-        this.rumContext = rumContext
-        if (wasOpened != isGateOpened()) onUpdated(stateGeneration, rumContext)
+        val generation = synchronized(this) {
+            if (this.rumContext == rumContext) {
+                null
+            } else {
+                val wasOpened = isGateOpened()
+                this.rumContext = rumContext
+                if (wasOpened == isGateOpened()) null else stateGeneration
+            }
+        }
+        if (generation != null) onUpdated(generation, rumContext)
     }
 
     fun getRumContext(): RumContext? = synchronized(this) {

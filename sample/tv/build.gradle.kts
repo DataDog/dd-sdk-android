@@ -5,25 +5,24 @@
  */
 
 import com.datadog.gradle.config.AndroidConfig
+import com.datadog.gradle.config.configureCompileSdk
 import com.datadog.gradle.config.configureFlavorForTvApp
 import com.datadog.gradle.config.java17
 import com.datadog.gradle.config.taskConfig
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    // Apply ktlint before AGP: built-in Kotlin otherwise causes duplicate ktlint tasks.
-    id("ktlint")
-
     // Build
     id("com.android.application")
     id("datadogBuildConfig")
+    id("ktlint")
     id("detekt-common")
     alias(libs.plugins.datadogGradlePlugin)
 }
 
 android {
     namespace = "com.datadog.android.tv.sample"
-    compileSdk = AndroidConfig.TARGET_SDK
+    configureCompileSdk()
     buildToolsVersion = AndroidConfig.BUILD_TOOLS_VERSION
 
     defaultConfig {

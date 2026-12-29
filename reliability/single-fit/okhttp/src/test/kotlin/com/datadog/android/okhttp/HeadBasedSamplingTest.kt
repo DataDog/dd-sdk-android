@@ -64,6 +64,8 @@ class HeadBasedSamplingTest {
 
     @AutoClose
     private lateinit var stubSdkCore: StubSDKCore
+
+    @AutoClose
     private lateinit var mockServer: MockWebServer
 
     @BeforeEach
@@ -82,7 +84,6 @@ class HeadBasedSamplingTest {
     fun `tear down`() {
         unregisterGlobalTracer()
         Datadog.stopInstance(stubSdkCore.name)
-        mockServer.shutdown()
     }
 
     @Test
@@ -1127,8 +1128,11 @@ class HeadBasedSamplingTest {
 
     // endregion
 
-    private fun String.toTags(): Map<String, String> = split(",")
-        .associate { it.split("=").let { it[0] to it[1] } }
+    private fun String.toTags(): Map<String, String> =
+        split(",").associate { tag ->
+            val (key, value) = tag.split("=")
+            key to value
+        }
 
     private fun String.toHexPaddedFromHexString(): String = with(_TraceInternalProxy.spanIdConverter) {
         toHexStringPadded(fromHex(this@toHexPaddedFromHexString))

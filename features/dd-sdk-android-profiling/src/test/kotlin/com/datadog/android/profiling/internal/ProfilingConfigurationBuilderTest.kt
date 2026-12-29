@@ -44,6 +44,7 @@ internal class ProfilingConfigurationBuilderTest {
         assertThat(configuration.customEndpointUrl).isNull()
         assertThat(configuration.continuousSampleRate).isEqualTo(DEFAULT_CONTINUOUS_SAMPLE_RATE)
         assertThat(configuration.anrTriggerEnabled).isTrue()
+        assertThat(configuration.oomTriggerEnabled).isTrue()
     }
 
     @Test
@@ -83,5 +84,18 @@ internal class ProfilingConfigurationBuilderTest {
 
         // Then
         assertThat(configuration.anrTriggerEnabled).isEqualTo(fakeEnabled)
+    }
+
+    @Test
+    fun `M build config with OOM trigger flag W enableOutOfMemoryTrigger() and build()`(
+        @BoolForgery fakeEnabled: Boolean
+    ) {
+        // When
+        val configuration = testedBuilder
+            .enableOutOfMemoryTrigger(fakeEnabled)
+            .build()
+
+        // Then
+        assertThat(configuration.oomTriggerEnabled).isEqualTo(fakeEnabled)
     }
 }

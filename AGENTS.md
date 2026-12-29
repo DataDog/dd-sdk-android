@@ -1,8 +1,8 @@
 # Start here
 
 Read and follow all guidance in [CONTRIBUTING.md](CONTRIBUTING.md).
-Use the [documentation map](docs/README.md) to select current SDK guidance and
-Foundation validation commands. Follow the module rules and validation tasks below.
+Use the [documentation map](docs/README.md) to select current SDK guidance.
+Follow the module rules and validation tasks below.
 
 Assess documentation impact from changed behavior and reader needs. Include necessary
 documentation with each implementation change. Code-only or test-only fixes with no
@@ -16,17 +16,6 @@ after explicit adoption.
 Record actual validation evidence in task output or reports. Include validation in
 PR descriptions only when relevant to review, following the
 [PR preparation skill](ai/skills/sdk-pr-prepare/SKILL.md).
-Before a Foundation command, follow the [runtime selection route](docs/README.md#factorykit-runtime).
-Use the verified exact executable without shell activation. For staged documentation validation:
-
-```sh
-"$factorykit_executable" --root . foundation gate \
-  --entry-point ci/scripts/foundation_check.py --snapshot index --against HEAD --format json
-```
-
-Report an unavailable runtime as not-run evidence and follow the same installation
-route. Retain existing installation authority without another permission question.
-This manual gate supplements the existing module validation tasks.
 
 # Module Map
 
@@ -83,20 +72,19 @@ Sample app requires a flavor name:
 ./gradlew :sample:kotlin:assembleUs1Debug   # us1 is the default flavor
 ```
 
-Code formatting:
-```bash
-./gradlew <module_name>:ktlintFormat
+Kotlin style checks and formatting
 
-# or for all modules, with included build
-./gradlew ktlintFormatAll
+```bash
+./gradlew ktlintCheckAll          # check all modules and included builds
+./gradlew ktlintFormatAll         # format all modules and included builds
+./gradlew :<module>:ktlintFormat  # format one module
 ```
 
-Detekt checks:
-```bash
-./gradlew <module_name>:detekt
+Detekt checks
 
-# or for all modules
-./gradlew detekt
+```bash
+./gradlew detekt --continue  # check all modules with Detekt configured
+./gradlew :<module>:detekt   # check one module
 ```
 
 # Before You Finish
@@ -167,6 +155,10 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Read immutable configuration once (e.g. when the feature starts) instead of fetching it from the feature context on every call. Prefer a synchronous read of immutable state over setting it asynchronously and racing with its readers.
 - Multiple SDK core instances can coexist. Don't keep mutable state in `object`s or companion objects; scope it to the `SdkCore` instance, so that it doesn't leak between instances or get delivered to only one of them. If a feature holds shared state, add a test with two cores.
 
+## Performance
+
+- If code you write on a hot path, the main thread or another performance-sensitive path might add a performance penalty, benchmark it on an emulator with a profiler instead of assuming. If the `android` CLI tool isn't installed, suggest installing it: it makes working with the emulator and the profiler easier. Use the `android-cli` skill to manage the emulator and install the app, and the `android-profiler` skill to record and analyze traces. These skills aren't tracked in this repository; if they're missing, suggest installing them along with the `android` CLI.
+
 ## Logging and Errors
 
 - Log only via `InternalLogger`, obtained from the relevant SDK core. Never use `android.util.Log`, `println` or `System.err` in SDK code. The sample app uses Timber.
@@ -181,6 +173,7 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Place `@Suppress(...)` on the narrowest scope: the call site, not the whole method or class.
 - Use `Locale.US` for case conversions and formatting. The default locale gives wrong results in some locales (e.g. Turkish dotless `i`).
 - Dependencies go in `gradle/libs.versions.toml`. Prefer `implementation` over `api`. In a module's `dependencies { }` block, declare the main source set dependencies first (`api`, `implementation`, `compileOnly`, …), then test dependencies (`testImplementation`, …), then test fixtures dependencies (`testFixturesImplementation`, …). A new module must be registered in `settings.gradle.kts`. To make it publishable, apply the `maven-publish` and `signing` plugins and call `applyPublishingConfig(...)` in its `datadogBuild { }` block (see `integrations/dd-sdk-android-cronet/build.gradle.kts`). CI publishing (`publishToSonatype`) picks it up automatically. Internal-only modules skip Sonatype and are published to binaries.ddbuild.io instead: `tools/benchmark` passes `destination = PublishingDestination.INTERNAL` and is uploaded by the `publish:benchmark-internal` CI job, to `releases` or, for `-SNAPSHOT` versions, `snapshots`. A new internal module also needs its own CI publish job, since `publishToSonatype` doesn't upload it.
+- Keep Gradle projects isolated from each other, so that the build can support Gradle Isolated Projects in the future. Build logic in one project must not read or change another project's model: no `subprojects { }`/`allprojects { }`, no access to `project(":other").tasks`, `.extensions` or `.configurations`, and no changes to `rootProject` from a subproject (e.g. `rootProject.dependencies.add(...)`). To aggregate across projects, depend on tasks by path (`dependsOn(":other:task")`) or share outputs through a consumable configuration that the other project declares as a dependency.
 - Prefer JSON schemas and generated models over hand-written JSON parsing (see [Generated Models](#generated-models)).
 - Don't put code into `dd-sdk-android-internal` if only one module uses it.
 
@@ -193,10 +186,15 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Names and docs of time values state the clock base and the unit: epoch vs. boot or elapsed time, `Ns` vs. `Ms`.
 - Refer to Android versions by API level (`API 34`), not by release name.
 - Prefer the type system: sealed classes or enums over strings, `T : Any` over `T?`, Kotlin function types over `java.util.function.*`.
-- `when` over a sealed type or enum must be exhaustive, without an `else` branch, so that a new subtype fails to compile instead of being silently ignored.
+- List every enum and sealed-type `when` case explicitly outside type-resolved Detekt coverage.
 - Prefer an explicit call over function references in chains: `x?.let { foo(it) }` or a block body, not `x?.let(::foo)`.
 - Use named arguments when the meaning of a value isn't clear at the call site (e.g. several booleans or numbers in a row).
 - Reuse an existing helper instead of writing another copy; extract a shared utility when a second copy appears.
+- Read a computed property once per function and keep it in a local `val`. Check the getter before reading it again, including in a loop: some getters build a new object on every call, e.g. `HttpRequestInfo.headers` (OkHttp `toMultimap()`, Cronet `toMap()`), `DDSpan.tags`, `OtelSpan.spanContext` and `TextView.compoundDrawables`. Re-reading a plain field, or a value that may change between reads, is fine.
+
+## Compose Tracking Parity with KMP
+
+[`dd-sdk-kotlin-multiplatform`](https://github.com/DataDog/dd-sdk-kotlin-multiplatform) reimplements the Compose tracking logic of `integrations/dd-sdk-android-compose` in common code instead of delegating to it: Navigation (`Navigation.kt`) ↔ `integrations/compose-navigation`, Navigation 3 (`Navigation3.kt` and its resolvers) ↔ `integrations/compose-navigation3`, and action tracking (`InteractionTracking.kt`, `InteractionType.kt`) ↔ `integrations/compose-action`. When you change tracking behavior in these files (view naming, back stack handling, which interactions report actions, attributes), compare it with the KMP counterpart, and either port the change there or note the divergence in the PR description.
 
 # Testing
 
@@ -210,7 +208,7 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `instrumented/integration`, `reliability/core-it` and `reliability/with-backend` contain instrumented tests that run on a connected device or emulator.
 
-`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedReleaseAndroidTest`. Its README documents the exact-AAR option. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests.
+`reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest`. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
 
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests

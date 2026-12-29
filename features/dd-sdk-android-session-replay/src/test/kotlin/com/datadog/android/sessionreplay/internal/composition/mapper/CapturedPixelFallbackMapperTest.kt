@@ -259,7 +259,9 @@ internal class CapturedPixelFallbackMapperTest {
             PaintingLeafKind.IMAGE_VIEW_FOREGROUND -> mock<ImageView>()
             // A subclass may draw in onDraw().
             PaintingLeafKind.VIEW_SUBCLASS -> mock<CustomDrawnView>()
-            else -> mock<View>()
+            PaintingLeafKind.VIEW_DRAWABLE_BACKGROUND,
+            PaintingLeafKind.VIEW_VISIBLE_COLOR_BACKGROUND,
+            PaintingLeafKind.VIEW_FOREGROUND -> mock<View>()
         }
         when (kind) {
             // A gradient divider or scrim.
@@ -338,7 +340,10 @@ internal class CapturedPixelFallbackMapperTest {
         val fakeResult = AtomicReference<CapturedViewMapperResult>()
 
         // When
-        Thread { fakeResult.set(fakeCopy.map(fakeContext)) }.apply { start(); join() }
+        Thread { fakeResult.set(fakeCopy.map(fakeContext)) }.apply {
+            start()
+            join()
+        }
 
         // Then
         assertThat(fakeCopy.isOcclusionBounded).isTrue()

@@ -16,6 +16,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.storage.NoOpDataWriter
+import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.webview.internal.DatadogEventBridge
@@ -107,6 +108,7 @@ object WebViewTracking {
         webView.addJavascriptInterface(
             DatadogEventBridge(
                 webViewEventConsumer,
+                (featureSdkCore as InternalSdkCore).getPersistenceExecutorService(),
                 allowedHosts,
                 privacyLevel,
                 webViewRumFeature,

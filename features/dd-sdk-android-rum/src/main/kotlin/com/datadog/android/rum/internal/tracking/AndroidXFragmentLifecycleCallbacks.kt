@@ -9,7 +9,6 @@ package com.datadog.android.rum.internal.tracking
 import android.os.Bundle
 import android.view.View
 import androidx.annotation.MainThread
-import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -22,6 +21,7 @@ import com.datadog.android.rum.internal.RumFeature
 import com.datadog.android.rum.internal.utils.resolveViewName
 import com.datadog.android.rum.internal.utils.runIfValid
 import com.datadog.android.rum.tracking.ComponentPredicate
+import java.util.WeakHashMap
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -46,6 +46,8 @@ internal open class AndroidXFragmentLifecycleCallbacks(
             InternalLogger.UNBOUND
         }
 
+    private val startedViewFragments = WeakHashMap<Fragment, Unit>()
+
     // region FragmentLifecycleCallbacks
 
     override fun register(activity: FragmentActivity, sdkCore: SdkCore) {
@@ -57,6 +59,16 @@ internal open class AndroidXFragmentLifecycleCallbacks(
         activity.supportFragmentManager.unregisterFragmentLifecycleCallbacks(this)
     }
 
+    @MainThread
+    override fun stopViews(activity: FragmentActivity) {
+        startedViewFragments.keys
+            .filter { it.activity === activity }
+            .forEach { fragment ->
+                startedViewFragments.remove(fragment)
+                rumMonitor.stopView(resolveKey(fragment))
+            }
+    }
+
     // endregion
     override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
         super.onFragmentViewCreated(fm, f, v, savedInstanceState)
@@ -64,11 +76,9 @@ internal open class AndroidXFragmentLifecycleCallbacks(
     }
 
     private fun startGesturesTracking(f: Fragment) {
-        val context = f.context ?: return
-        if (f !is DialogFragment || !this::sdkCore.isInitialized) return
+        if (!this::sdkCore.isInitialized) return
 
-        rumFeature.actionTrackingStrategy.getGesturesTracker()
-            .startTracking(f.dialog?.window, context, sdkCore)
+        rumFeature.startDialogFragmentGesturesTracking(f, sdkCore)
     }
 
     @MainThread
@@ -79,12 +89,14 @@ internal open class AndroidXFragmentLifecycleCallbacks(
             val viewName = componentPredicate.resolveViewName(f)
             @Suppress("UnsafeThirdPartyFunctionCall") // internal safe call
             rumMonitor.startView(key, viewName, argumentsProvider(it))
+            startedViewFragments[f] = Unit
         }
     }
 
     @MainThread
     override fun onFragmentStopped(fm: FragmentManager, f: Fragment) {
         super.onFragmentStopped(fm, f)
+        startedViewFragments.remove(f)
         executor.scheduleSafe(
             "Delayed view stop",
             STOP_VIEW_DELAY_MS,

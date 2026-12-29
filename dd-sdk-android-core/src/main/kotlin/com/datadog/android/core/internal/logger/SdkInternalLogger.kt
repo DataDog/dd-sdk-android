@@ -16,12 +16,12 @@ import com.datadog.android.core.internal.DatadogCore
 import com.datadog.android.core.internal.metrics.MethodCalledTelemetry
 import com.datadog.android.core.metrics.PerformanceMetric
 import com.datadog.android.core.metrics.TelemetryMetricType
-import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.internal.attributes.LocalAttribute
 import com.datadog.android.internal.attributes.enrichWithNonNullAttribute
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.time.DefaultTimeProvider
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadLocalRandom
 
 internal class SdkInternalLogger(
     private val sdkCore: FeatureSdkCore?,
@@ -52,9 +52,9 @@ internal class SdkInternalLogger(
      */
     internal val maintainerLogger = maintainerLogHandlerFactory.invoke()
 
-    private val onlyOnceUserMessages = mutableSetOf<String>()
-    private val onlyOnceMaintainerMessages = mutableSetOf<String>()
-    private val onlyOnceTelemetryMessages = mutableSetOf<String>()
+    private val onlyOnceUserMessages = ConcurrentHashMap<String, Boolean>()
+    private val onlyOnceMaintainerMessages = ConcurrentHashMap<String, Boolean>()
+    private val onlyOnceTelemetryMessages = ConcurrentHashMap<String, Boolean>()
 
     private val onlyOnceApiUsages = ConcurrentHashMap<String, Boolean>()
 
@@ -174,8 +174,20 @@ internal class SdkInternalLogger(
 
     // region Internal
 
-    fun sample(samplingRate: Float): Boolean {
-        return RateBasedSampler<Unit>(samplingRate).sample(Unit)
+    private fun sample(samplingRate: Float): Boolean {
+        if (samplingRate !in 0f..SAMPLE_ALL_RATE) {
+            logToMaintainer(
+                level = InternalLogger.Level.WARN,
+                messageBuilder = { "Sampling rate value provided $samplingRate is out of [0;100] range." },
+                error = null,
+                onlyOnce = true
+            )
+        }
+        return when {
+            samplingRate <= 0f -> false
+            samplingRate >= SAMPLE_ALL_RATE -> true
+            else -> ThreadLocalRandom.current().nextFloat() * SAMPLE_ALL_RATE <= samplingRate
+        }
     }
 
     private fun logToUser(
@@ -218,18 +230,11 @@ internal class SdkInternalLogger(
         messageBuilder: () -> String,
         error: Throwable?,
         onlyOnce: Boolean,
-        knownSingleMessages: MutableSet<String>
+        knownSingleMessages: ConcurrentHashMap<String, Boolean>
     ) {
         if (!handler.canLog(level.toLogLevel())) return
         val message = messageBuilder().withSdkName()
-        if (onlyOnce) {
-            if (knownSingleMessages.contains(message)) {
-                // drop the message… wait should we log that we dropped it?
-                return
-            } else {
-                knownSingleMessages.add(message)
-            }
-        }
+        if (onlyOnce && knownSingleMessages.putIfAbsent(message, true) != null) return
         handler.log(level.toLogLevel(), message, error)
     }
 
@@ -242,14 +247,7 @@ internal class SdkInternalLogger(
     ) {
         val rumFeature = sdkCore?.getFeature(Feature.RUM_FEATURE_NAME) ?: return
         val message = messageBuilder()
-        if (onlyOnce) {
-            if (onlyOnceTelemetryMessages.contains(message)) {
-                // drop the message… wait should we log that we dropped it?
-                return
-            } else {
-                onlyOnceTelemetryMessages.add(message)
-            }
-        }
+        if (onlyOnce && onlyOnceTelemetryMessages.putIfAbsent(message, true) != null) return
         val telemetryEvent = if (
             level == InternalLogger.Level.ERROR ||
             level == InternalLogger.Level.WARN ||
@@ -304,6 +302,7 @@ internal class SdkInternalLogger(
     companion object {
         internal const val SDK_LOG_TAG = "DD_LOG"
         internal const val DEV_LOG_TAG = "Datadog"
+        private const val SAMPLE_ALL_RATE = 100f
     }
 
     // endregion

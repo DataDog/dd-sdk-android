@@ -53,25 +53,8 @@ internal object ComposeReflection {
     val BrushField = BackgroundElementClass?.getDeclaredFieldSafe("brush", isCritical = false)
     val AlphaField = BackgroundElementClass?.getDeclaredFieldSafe("alpha", isCritical = false)
 
-    val LinearGradientClass = getClassSafe("androidx.compose.ui.graphics.LinearGradient", isCritical = false)
-    val LinearGradientColorsField = LinearGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
-    val RadialGradientClass = getClassSafe("androidx.compose.ui.graphics.RadialGradient", isCritical = false)
-    val RadialGradientColorsField = RadialGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
-    val SweepGradientClass = getClassSafe("androidx.compose.ui.graphics.SweepGradient", isCritical = false)
-    val SweepGradientColorsField = SweepGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
-
     val DrawBehindElementClass = getClassSafe("androidx.compose.ui.draw.DrawBehindElement")
-    val CheckboxKtClass = getClassSafe("androidx.compose.material.CheckboxKt\$CheckboxImpl\$1\$1", false)
-    val RadioButtonKtClass = getClassSafe("androidx.compose.material.RadioButtonKt\$RadioButton\$2\$1", false)
-    val CheckDrawingCacheClass = getClassSafe("androidx.compose.material.CheckDrawingCache")
-
-    val BorderColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$borderColor\$delegate")
-    val BoxColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$boxColor\$delegate")
-    val CheckCacheField = CheckboxKtClass?.getDeclaredFieldSafe("\$checkCache")
-    val CheckColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$checkColor\$delegate")
-    val CheckPathField = CheckDrawingCacheClass?.getDeclaredFieldSafe("checkPath")
     val OnDrawField = DrawBehindElementClass?.getDeclaredFieldSafe("onDraw")
-    val RadioColorField = RadioButtonKtClass?.getDeclaredFieldSafe("\$radioColor")
 
     val PaddingElementClass = getClassSafe("androidx.compose.foundation.layout.PaddingElement")
     val StartField = PaddingElementClass?.getDeclaredFieldSafe("start")
@@ -103,73 +86,95 @@ internal object ComposeReflection {
     val AndroidImageBitmapClass = getClassSafe("androidx.compose.ui.graphics.AndroidImageBitmap")
     val BitmapField = AndroidImageBitmapClass?.getDeclaredFieldSafe("bitmap")
 
-    // Region of Coil
+    // Optional groups below are nested objects so that each one is resolved on first use only.
 
-    val ContentPainterModifierClass = getClassSafe(
-        "coil.compose.ContentPainterModifier",
-        isCritical = false
-    )
-    val PainterFieldOfContentPainterModifier =
-        ContentPainterModifierClass?.getDeclaredFieldSafe(
+    object Gradients {
+        val LinearGradientClass = getClassSafe("androidx.compose.ui.graphics.LinearGradient", isCritical = false)
+        val LinearGradientColorsField = LinearGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
+        val RadialGradientClass = getClassSafe("androidx.compose.ui.graphics.RadialGradient", isCritical = false)
+        val RadialGradientColorsField = RadialGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
+        val SweepGradientClass = getClassSafe("androidx.compose.ui.graphics.SweepGradient", isCritical = false)
+        val SweepGradientColorsField = SweepGradientClass?.getDeclaredFieldSafe("colors", isCritical = false)
+    }
+
+    object Material {
+        val CheckboxKtClass = getClassSafe("androidx.compose.material.CheckboxKt\$CheckboxImpl\$1\$1", false)
+        val RadioButtonKtClass = getClassSafe("androidx.compose.material.RadioButtonKt\$RadioButton\$2\$1", false)
+        val CheckDrawingCacheClass = getClassSafe("androidx.compose.material.CheckDrawingCache")
+
+        val BorderColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$borderColor\$delegate")
+        val BoxColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$boxColor\$delegate")
+        val CheckCacheField = CheckboxKtClass?.getDeclaredFieldSafe("\$checkCache")
+        val CheckColorField = CheckboxKtClass?.getDeclaredFieldSafe("\$checkColor\$delegate")
+        val CheckPathField = CheckDrawingCacheClass?.getDeclaredFieldSafe("checkPath")
+        val RadioColorField = RadioButtonKtClass?.getDeclaredFieldSafe("\$radioColor")
+    }
+
+    object Coil {
+        val ContentPainterModifierClass = getClassSafe(
+            "coil.compose.ContentPainterModifier",
+            isCritical = false
+        )
+        val PainterFieldOfContentPainterModifier =
+            ContentPainterModifierClass?.getDeclaredFieldSafe(
+                "painter",
+                isCritical = false
+            )
+
+        val ContentPainterElementClass = getClassSafe(
+            "coil.compose.ContentPainterElement",
+            isCritical = false
+        )
+        val PainterFieldOfContentPainterElement =
+            ContentPainterElementClass?.getDeclaredFieldSafe(
+                "painter",
+                isCritical = false
+            )
+
+        val AsyncImagePainterClass = getClassSafe(
+            "coil.compose.AsyncImagePainter",
+            isCritical = false
+        )
+    }
+
+    object Coil3 {
+        val PainterNodeClass = getClassSafe(
+            "coil3.compose.internal.ContentPainterNode",
+            isCritical = false
+        )
+
+        val PainterFieldOfPainterNode = PainterNodeClass?.getDeclaredFieldSafe(
             "painter",
             isCritical = false
         )
 
-    val ContentPainterElementClass = getClassSafe(
-        "coil.compose.ContentPainterElement",
-        isCritical = false
-    )
-    val PainterFieldOfContentPainterElement =
-        ContentPainterElementClass?.getDeclaredFieldSafe(
-            "painter",
+        val AsyncImagePainter3Class = getClassSafe(
+            "coil3.compose.AsyncImagePainter",
             isCritical = false
         )
+    }
 
-    val AsyncImagePainterClass = getClassSafe(
-        "coil.compose.AsyncImagePainter",
-        isCritical = false
-    )
-
-    // End region of Coil
-
-    // Region of Coil3
-
-    val PainterNodeClass = getClassSafe(
-        "coil3.compose.internal.ContentPainterNode",
-        isCritical = false
-    )
-
-    val PainterFieldOfPainterNode = PainterNodeClass?.getDeclaredFieldSafe(
-        "painter",
-        isCritical = false
-    )
-
-    val AsyncImagePainter3Class = getClassSafe(
-        "coil3.compose.AsyncImagePainter",
-        isCritical = false
-    )
-    // End region of Coil3
-
-    // Region of MultiParagraph text
-    val ParagraphInfoListField = MultiParagraph::class.java.getDeclaredFieldSafe(
-        "paragraphInfoList",
-        isCritical = false
-    )
-    val ParagraphInfoClass = getClassSafe("androidx.compose.ui.text.ParagraphInfo")
-    val ParagraphField = ParagraphInfoClass?.getDeclaredFieldSafe(
-        "paragraph",
-        isCritical = false
-    )
-    val AndroidParagraphClass = getClassSafe("androidx.compose.ui.text.AndroidParagraph")
-    val LayoutField = AndroidParagraphClass?.getDeclaredFieldSafe(
-        "layout",
-        isCritical = false
-    )
-    val TextLayoutClass = getClassSafe("androidx.compose.ui.text.android.TextLayout")
-    val StaticLayoutField = TextLayoutClass?.getDeclaredFieldSafe(
-        "layout",
-        isCritical = false
-    )
+    object MultiParagraphText {
+        val ParagraphInfoListField = MultiParagraph::class.java.getDeclaredFieldSafe(
+            "paragraphInfoList",
+            isCritical = false
+        )
+        val ParagraphInfoClass = getClassSafe("androidx.compose.ui.text.ParagraphInfo")
+        val ParagraphField = ParagraphInfoClass?.getDeclaredFieldSafe(
+            "paragraph",
+            isCritical = false
+        )
+        val AndroidParagraphClass = getClassSafe("androidx.compose.ui.text.AndroidParagraph")
+        val LayoutField = AndroidParagraphClass?.getDeclaredFieldSafe(
+            "layout",
+            isCritical = false
+        )
+        val TextLayoutClass = getClassSafe("androidx.compose.ui.text.android.TextLayout")
+        val StaticLayoutField = TextLayoutClass?.getDeclaredFieldSafe(
+            "layout",
+            isCritical = false
+        )
+    }
 }
 
 internal fun Field.accessible(): Field {
@@ -204,7 +209,8 @@ internal fun Field.getSafe(target: Any?): Any? {
 
 internal fun getClassSafe(className: String, isCritical: Boolean = true): Class<*>? {
     return try {
-        Class.forName(className)
+        // Load without running static initializers: only declared members are read here.
+        Class.forName(className, false, ComposeReflection::class.java.classLoader)
     } catch (e: ExceptionInInitializerError) {
         if (isCritical) {
             logReflectionException(className, LOG_TYPE_CLASS, LOG_REASON_INITIALIZATION_ERROR, e)

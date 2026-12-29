@@ -6,13 +6,8 @@
 
 package com.datadog.gradle.plugin.jsonschema
 
-import com.datadog.android.core.internal.utils.fromJsonElement
+import com.datadog.android.core.internal.utils.JsonSerializer
 import com.example.forgery.ModelForgeryConfigurator
-import com.example.model.Company
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
-import com.google.gson.JsonNull
-import com.google.gson.JsonObject
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -24,7 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import java.util.Date
+import java.util.function.BiPredicate
 
 @Extensions(
     ExtendWith(ForgeExtension::class)
@@ -42,9 +37,11 @@ class ModelValidationTest {
         val type = Class.forName("com.example.model.${outputInfo.className}")
         val toJson = type.getMethod("toJson")
         val schema = loadSchema(schemaResourcePath)
-        val file = javaClass.getResource("/input/").file
+        val schemaDirectory = checkNotNull(javaClass.getResource("/input/")) {
+            "Missing schema fixture directory /input/"
+        }
         val schemaLoader = SchemaLoader.builder()
-            .resolutionScope("file://$file")
+            .resolutionScope("file://${schemaDirectory.file}")
             .schemaJson(schema)
             .build()
         val validator = schemaLoader.load().build()
@@ -93,8 +90,7 @@ class ModelValidationTest {
                 )
                 .usingRecursiveComparison()
                 .withComparatorForType(numberTypeComparator, Number::class.java)
-                .withComparatorForType(mapTypeComparator, Map::class.java)
-                .withComparatorForType(informationComparator, Company.Information::class.java)
+                .withEqualsForFieldsMatchingRegexes(additionalPropertiesMatch, """(.+\.)?additionalProperties""")
                 .ignoringCollectionOrder()
                 .isEqualTo(entity)
         }
@@ -110,71 +106,16 @@ class ModelValidationTest {
         }
     }
 
-    private val mapTypeComparator = Comparator<Map<*, *>> { t1, t2 ->
-        if (t2.size == t1.size) {
-            val mismatches = t1.filter { (k, v1) ->
-                val v2 = t2[k]
-                compareMapValues(v1, v2)
-            }
-            mismatches.size
-        } else {
-            1
-        }
-    }
-
-    private val informationComparator = Comparator<Company.Information> { t1, t2 ->
-        if (t1.date != t2.date) {
-            -1
-        } else if (t1.priority != t2.priority) {
-            -2
-        } else {
-            mapTypeComparator.compare(t1.additionalProperties, t2.additionalProperties)
-        }
-    }
-
-    private fun compareMapValues(v1: Any?, v2: Any?): Boolean {
-        return if (v1 is JsonElement) {
-            compareJsonElement(v1, v2)
-        } else if (v1 is Map<*, *> && v2 is Map<*, *>) {
-            mapTypeComparator.compare(v1, v2) == 0
-        } else {
-            v2 != v1
-        }
-    }
-
-    private fun compareJsonElement(
-        v1: JsonElement,
-        v2: Any?
-    ): Boolean {
-        return when (v2) {
-            null -> v1 != JsonNull.INSTANCE
-            is Boolean -> v1.asBoolean != v2
-            is Int -> v1.asInt != v2
-            is Long -> v1.asLong != v2
-            is Float -> v1.asFloat != v2
-            is Double -> v1.asDouble != v2
-            is String -> v1.asString != v2
-            is Date -> v1.asLong != v2.time
-            is JsonObject -> v1.asJsonObject.toString() != v2.toString()
-            is JsonArray -> v1.asJsonArray != v2
-            is Iterable<*> -> v1.asJsonArray.toList() != v2
-            is Map<*, *> -> mapTypeComparator.compare(v1.asJsonObject.asDeepMap(), v2) == 0
-            else -> v1.asString != v2.toString()
-        }
+    private val additionalPropertiesMatch = BiPredicate<Map<*, *>, Map<*, *>> { actual, expected ->
+        val actualJson = JSONObject(JsonSerializer.toJsonElement(actual).toString())
+        val expectedJson = JSONObject(JsonSerializer.toJsonElement(expected).toString())
+        actualJson.similar(expectedJson)
     }
 
     private fun loadSchema(schemaResName: String): JSONObject {
         return javaClass.getResourceAsStream("/input/$schemaResName.json").use {
             JSONObject(JSONTokener(it))
         }
-    }
-
-    internal fun JsonObject.asDeepMap(): Map<String, Any?> {
-        val map = mutableMapOf<String, Any?>()
-        entrySet().forEach {
-            map[it.key] = it.value.fromJsonElement()
-        }
-        return map
     }
 
     companion object {

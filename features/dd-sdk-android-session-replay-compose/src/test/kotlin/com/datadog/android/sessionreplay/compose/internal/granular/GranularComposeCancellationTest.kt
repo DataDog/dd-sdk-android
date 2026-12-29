@@ -78,7 +78,8 @@ internal class GranularComposeCancellationTest {
             CancellationPoint.CLIPPED_SIBLINGS -> listOf(fakeFirst, fakeSecond) + List(30) {
                 node(forge, fakeBounds)
             }
-            else -> listOf(fakeFirst, fakeSecond)
+            CancellationPoint.BEFORE_START,
+            CancellationPoint.BETWEEN_SIBLINGS -> listOf(fakeFirst, fakeSecond)
         }
         val stubRoot = node(forge, fakeBounds, fakeRoots)
         whenever(mockSemanticsUtils.findRootSemanticsNode(mockHostView)).thenReturn(stubRoot)

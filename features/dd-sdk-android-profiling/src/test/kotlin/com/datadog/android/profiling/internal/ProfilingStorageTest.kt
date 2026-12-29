@@ -8,7 +8,12 @@ package com.datadog.android.profiling.internal
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.datadog.android.profiling.forge.Configurator
+import com.datadog.android.profiling.internal.trigger.PendingOomGatingEvent
+import com.datadog.android.profiling.internal.trigger.PendingOomProfile
 import fr.xgouchet.elmyr.annotation.FloatForgery
+import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -21,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -32,6 +38,7 @@ import java.util.concurrent.TimeUnit
     ExtendWith(ForgeExtension::class)
 )
 @MockitoSettings(strictness = Strictness.LENIENT)
+@ForgeConfiguration(Configurator::class)
 internal class ProfilingStorageTest {
 
     @Mock
@@ -46,6 +53,12 @@ internal class ProfilingStorageTest {
     @FloatForgery(min = 0f, max = 100f)
     var fakeSampleRate: Float = 0f
 
+    @Forgery
+    lateinit var fakePendingOomProfile: PendingOomProfile
+
+    @Forgery
+    lateinit var fakePendingOomGatingEvent: PendingOomGatingEvent
+
     @BeforeEach
     fun `set up`() {
         // Reset the singleton
@@ -59,6 +72,7 @@ internal class ProfilingStorageTest {
         whenever(mockEditor.putFloat(any(), any())) doReturn mockEditor
         whenever(mockEditor.putInt(any(), any())) doReturn mockEditor
         whenever(mockEditor.putString(any(), any())) doReturn mockEditor
+        whenever(mockEditor.commit()) doReturn true
     }
 
     @Test
@@ -160,6 +174,144 @@ internal class ProfilingStorageTest {
 
         // Then
         assertThat(actualSampleRate).isEqualTo(fakeSampleRate)
+    }
+
+    @Test
+    fun `M persist pending profile before returning W setPendingOomProfile()`() {
+        // Given
+        // Written while the process is dying, so it must not be deferred to QueuedWork.
+
+        // When
+        ProfilingStorage.setPendingOomProfile(mockContext, fakePendingOomProfile)
+
+        // Then
+        verify(mockEditor).putString(
+            "dd_profiling_pending_oom",
+            fakePendingOomProfile.toJson()
+        )
+        verify(mockEditor).commit()
+    }
+
+    @Test
+    fun `M get pending profile W getPendingOomProfile() {pending profile is set}`() {
+        // Given
+        whenever(mockPrefs.getString("dd_profiling_pending_oom", null))
+            .doReturn(fakePendingOomProfile.toJson())
+
+        // When
+        val actual = ProfilingStorage.getPendingOomProfile(mockContext)
+
+        // Then
+        assertThat(actual).isEqualTo(fakePendingOomProfile)
+    }
+
+    @Test
+    fun `M get null W getPendingOomProfile() {pending profile is not set}`() {
+        // Given
+        whenever(mockPrefs.getString("dd_profiling_pending_oom", null)) doReturn null
+
+        // When
+        val actual = ProfilingStorage.getPendingOomProfile(mockContext)
+
+        // Then
+        assertThat(actual).isNull()
+    }
+
+    @Test
+    fun `M get null W getPendingOomProfile() {pending profile is corrupted}`() {
+        // Given
+        // Half-written by the process death the pending profile exists to survive.
+        whenever(mockPrefs.getString("dd_profiling_pending_oom", null)) doReturn "{\"path\":"
+
+        // When
+        val actual = ProfilingStorage.getPendingOomProfile(mockContext)
+
+        // Then
+        assertThat(actual).isNull()
+    }
+
+    @Test
+    fun `M remove pending profile before returning W removePendingOomProfile()`() {
+        // Given
+        // A leftover `apply()`-based removal could survive a subsequent process death and let
+        // the same trace be replayed again on the next launch.
+
+        // When
+        ProfilingStorage.removePendingOomProfile(mockContext)
+
+        // Then
+        verify(mockEditor).remove("dd_profiling_pending_oom")
+        verify(mockEditor).commit()
+        verify(mockEditor, never()).apply()
+    }
+
+    @Test
+    fun `M persist gating event before returning W setPendingOomGatingEvent()`() {
+        // Given
+        // Written while racing an imminent OOM kill, so it must not be deferred to QueuedWork.
+
+        // When
+        ProfilingStorage.setPendingOomGatingEvent(mockContext, fakePendingOomGatingEvent)
+
+        // Then
+        verify(mockEditor).putString(
+            "dd_profiling_pending_oom_gating_event",
+            fakePendingOomGatingEvent.toJson()
+        )
+        verify(mockEditor).commit()
+    }
+
+    @Test
+    fun `M get gating event W getPendingOomGatingEvent() {gating event is set}`() {
+        // Given
+        whenever(mockPrefs.getString("dd_profiling_pending_oom_gating_event", null))
+            .doReturn(fakePendingOomGatingEvent.toJson())
+
+        // When
+        val actual = ProfilingStorage.getPendingOomGatingEvent(mockContext)
+
+        // Then
+        assertThat(actual).isEqualTo(fakePendingOomGatingEvent)
+    }
+
+    @Test
+    fun `M get null W getPendingOomGatingEvent() {gating event is not set}`() {
+        // Given
+        whenever(mockPrefs.getString("dd_profiling_pending_oom_gating_event", null)) doReturn null
+
+        // When
+        val actual = ProfilingStorage.getPendingOomGatingEvent(mockContext)
+
+        // Then
+        assertThat(actual).isNull()
+    }
+
+    @Test
+    fun `M get null W getPendingOomGatingEvent() {gating event is corrupted}`() {
+        // Given
+        whenever(mockPrefs.getString("dd_profiling_pending_oom_gating_event", null))
+            .doReturn("{\"error_id\":")
+
+        // When
+        val actual = ProfilingStorage.getPendingOomGatingEvent(mockContext)
+
+        // Then
+        assertThat(actual).isNull()
+    }
+
+    @Test
+    fun `M remove gating event before returning W removePendingOomGatingEvent()`() {
+        // Given
+        // A leftover `apply()`-based removal could survive a subsequent process death and let
+        // the OS deliver a trigger result against an already-consumed match on a later launch.
+
+        // When
+        ProfilingStorage.removePendingOomGatingEvent(mockContext)
+
+        // Then
+        verify(mockEditor).remove("dd_profiling_pending_oom_gating_event")
+        verify(mockEditor).commit()
+        verify(mockEditor, never()).apply()
     }
 
     @Test

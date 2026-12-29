@@ -19,7 +19,7 @@ enum class ImagePrivacy : PrivacyLevel {
     MASK_NONE,
 
     /**
-     * Mask images that we consider to be content images based on them being larger than 100x100 dp.
+     * Mask images that we consider to be content images, which are those at least 100 dp wide or high.
      * In the replay such images will be replaced with placeholders with the label: Content Image.
      */
     MASK_LARGE_ONLY,

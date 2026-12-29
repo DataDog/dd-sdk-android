@@ -10,7 +10,10 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Drawable.ConstantState
 import android.util.AndroidRuntimeException
@@ -23,10 +26,12 @@ import com.datadog.android.sessionreplay.internal.utils.DrawableUtils.Companion.
 import com.datadog.android.sessionreplay.recorder.wrappers.BitmapWrapper
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,6 +48,8 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -50,6 +57,7 @@ import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.util.stream.Stream
+import kotlin.math.sqrt
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -386,6 +394,222 @@ internal class DrawableUtilsTest {
         assertThat(actualBitmap).isEqualTo(mockScaledBitmap)
     }
 
+    @Test
+    fun `M draw the source into a scaled ARGB_8888 bitmap W createScaledArgb8888Bitmap()`(
+        @Mock mockSourceBitmap: Bitmap,
+        @IntForgery(min = 2000, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 2000, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockSourceBitmap.width).thenReturn(fakeWidth)
+        whenever(mockSourceBitmap.height).thenReturn(fakeHeight)
+
+        // When
+        val result = testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        assertThat(result).isSameAs(mockBitmap)
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createBitmap(capture(), capture(), eq(Bitmap.Config.ARGB_8888), isNull())
+            assertThat(firstValue.toLong() * secondValue * 4)
+                .isLessThanOrEqualTo(DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT.toLong())
+        }
+        verify(mockCanvas).drawBitmap(eq(mockSourceBitmap), isNull<Rect>(), any<Rect>(), isNull<Paint>())
+    }
+
+    @Test
+    fun `M keep the aspect ratio within the limit W createScaledArgb8888Bitmap() { elongated bitmap }`(
+        @Mock mockSourceBitmap: Bitmap
+    ) {
+        // Given
+        whenever(mockSourceBitmap.width).thenReturn(1440)
+        whenever(mockSourceBitmap.height).thenReturn(3200)
+
+        // When
+        testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createBitmap(capture(), capture(), eq(Bitmap.Config.ARGB_8888), isNull())
+            assertThat(firstValue.toDouble() / secondValue).isCloseTo(1440.0 / 3200, within(0.001))
+            assertThat(firstValue.toLong() * secondValue * 4)
+                .isLessThanOrEqualTo(DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT.toLong())
+        }
+    }
+
+    @Test
+    fun `M keep each edge within WebP's limit W createScaledArgb8888Bitmap() { very long bitmap }`(
+        @Mock mockSourceBitmap: Bitmap,
+        @IntForgery(min = 2_700_000, max = 10_000_000) fakeLongEdge: Int
+    ) {
+        // Given
+        whenever(mockSourceBitmap.width).thenReturn(fakeLongEdge)
+        whenever(mockSourceBitmap.height).thenReturn(1)
+
+        // When
+        testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createBitmap(capture(), capture(), eq(Bitmap.Config.ARGB_8888), isNull())
+            assertThat(firstValue).isBetween(1, DrawableUtils.MAX_WEBP_DIMENSION)
+            assertThat(secondValue).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `M release the bitmap and return null W createScaledArgb8888Bitmap() { drawing throws }`(
+        @Mock mockSourceBitmap: Bitmap
+    ) {
+        // Given
+        val fakeError = IllegalStateException()
+        doThrow(fakeError).whenever(mockCanvas)
+            .drawBitmap(eq(mockSourceBitmap), isNull<Rect>(), any<Rect>(), isNull<Paint>())
+
+        // When
+        val result = testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockBitmap).recycle()
+        mockLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.MAINTAINER,
+            "Failed to scale a bitmap",
+            throwable = fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M release the bitmap and return null W createScaledArgb8888Bitmap() { no canvas }`(
+        @Mock mockSourceBitmap: Bitmap
+    ) {
+        // Given
+        whenever(mockCanvasWrapper.createCanvas(mockBitmap)).thenReturn(null)
+
+        // When
+        val result = testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        assertThat(result).isNull()
+        verify(mockBitmap).recycle()
+    }
+
+    @Test
+    fun `M return null W createScaledArgb8888Bitmap() { bitmap creation fails }`(
+        @Mock mockSourceBitmap: Bitmap
+    ) {
+        // Given
+        whenever(mockBitmapWrapper.createBitmap(any(), any(), any(), anyOrNull())).thenReturn(null)
+
+        // When
+        val result = testedDrawableUtils.createScaledArgb8888Bitmap(mockSourceBitmap)
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockCanvasWrapper)
+    }
+
+    @Test
+    fun `M draw the recording scaled to the limit W createScaledHardwareBitmap() { large bitmap }`(
+        @Mock mockPicture: Picture,
+        @IntForgery(min = 2000, max = 4096) fakeWidth: Int,
+        @IntForgery(min = 2000, max = 4096) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockBitmapWrapper.createBitmap(eq(mockPicture), any(), any())).thenReturn(mockBitmap)
+
+        // When
+        val result = testedDrawableUtils.createScaledHardwareBitmap(mockPicture, fakeWidth, fakeHeight)
+
+        // Then
+        assertThat(result).isSameAs(mockBitmap)
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createBitmap(eq(mockPicture), capture(), capture())
+            assertThat(firstValue.toLong() * secondValue * 4)
+                .isLessThanOrEqualTo(DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT.toLong())
+        }
+    }
+
+    @Test
+    fun `M draw the recording at its size W createScaledHardwareBitmap() { bitmap within the limits }`(
+        @Mock mockPicture: Picture,
+        @IntForgery(min = 1, max = 1000) fakeWidth: Int,
+        @IntForgery(min = 1, max = 1000) fakeHeight: Int
+    ) {
+        // When
+        testedDrawableUtils.createScaledHardwareBitmap(mockPicture, fakeWidth, fakeHeight)
+
+        // Then
+        verify(mockBitmapWrapper).createBitmap(mockPicture, fakeWidth, fakeHeight)
+    }
+
+    @Test
+    fun `M fit the long edge to WebP's limit W createScaledBitmap() { long bitmap within the size limit }`(
+        @IntForgery(min = DrawableUtils.MAX_WEBP_DIMENSION + 1, max = 100_000) fakeLongEdge: Int,
+        @IntForgery(min = 1, max = 26) fakeShortEdge: Int
+    ) {
+        // Given
+        whenever(mockBitmap.width).thenReturn(fakeLongEdge)
+        whenever(mockBitmap.height).thenReturn(fakeShortEdge)
+
+        // When
+        testedDrawableUtils.createScaledBitmap(mockBitmap)
+
+        // Then
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createScaledBitmap(eq(mockBitmap), capture(), capture(), eq(false))
+            assertThat(firstValue).isBetween(DrawableUtils.MAX_WEBP_DIMENSION - 1, DrawableUtils.MAX_WEBP_DIMENSION)
+            assertThat(secondValue).isBetween(1, fakeShortEdge)
+        }
+    }
+
+    @Test
+    fun `M scale to the limit W createBitmapOfApproxSizeFromDrawable() { drawn size overflowing an Int byte count }`(
+        @IntForgery(min = 23_171, max = 100_000) fakeWidth: Int,
+        @IntForgery(min = 23_171, max = 100_000) fakeHeight: Int
+    ) {
+        // When
+        testedDrawableUtils.createBitmapOfApproxSizeFromDrawable(
+            drawable = mockDrawable,
+            drawableWidth = fakeWidth,
+            drawableHeight = fakeHeight,
+            displayMetrics = mockDisplayMetrics,
+            config = mockConfig,
+            bitmapCreationCallback = mockBitmapCreationCallback
+        )
+
+        // Then
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createBitmap(capture(), capture(), any(), any())
+            assertThat(firstValue.toLong() * secondValue * 4)
+                .isLessThanOrEqualTo(DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT.toLong())
+        }
+    }
+
+    @Test
+    fun `M cap the long edge and keep the short edge W createScaledBitmap() { very long bitmap }`(
+        @IntForgery(min = 1, max = 50) fakeShortEdge: Int,
+        @IntForgery(min = 2_700_000, max = 10_000_000) fakeLongEdge: Int,
+        @BoolForgery fakeIsWide: Boolean
+    ) {
+        // Given
+        whenever(mockBitmap.width).thenReturn(if (fakeIsWide) fakeLongEdge else fakeShortEdge)
+        whenever(mockBitmap.height).thenReturn(if (fakeIsWide) fakeShortEdge else fakeLongEdge)
+        val expectedLongEdge = sqrt(DrawableUtils.MAX_BITMAP_SIZE_BYTES_WITH_RESOURCE_ENDPOINT / 4.0).toInt()
+        val expectedSize = if (fakeIsWide) listOf(expectedLongEdge, 1) else listOf(1, expectedLongEdge)
+
+        // When
+        testedDrawableUtils.createScaledBitmap(mockBitmap)
+
+        // Then
+        argumentCaptor<Int> {
+            verify(mockBitmapWrapper).createScaledBitmap(eq(mockBitmap), capture(), capture(), eq(false))
+            assertThat(allValues).isEqualTo(expectedSize)
+        }
+    }
+
     @ParameterizedTest
     @MethodSource("exceptionTypes")
     fun `M call onFailure W createBitmapOfApproxSizeFromDrawable { drawable draw throws runtime exception }`(
@@ -446,6 +670,27 @@ internal class DrawableUtilsTest {
             "$DRAWABLE_DRAW_FINISHED_WITH_RUNTIME_EXCEPTION ${mockDrawable.javaClass.canonicalName}",
             fakeException
         )
+    }
+
+    @Test
+    fun `M return the raster to the pool before failing W createBitmapOfApproxSizeFromDrawable() { drawing fails }`(
+        @BoolForgery fakeCanvasFails: Boolean
+    ) {
+        // Given
+        if (fakeCanvasFails) {
+            whenever(mockCanvasWrapper.createCanvas(mockBitmap)).thenReturn(null)
+        } else {
+            whenever(mockDrawable.draw(mockCanvas)).thenThrow(IllegalStateException())
+        }
+
+        // When
+        drawBitmap()
+
+        // Then
+        inOrder(mockBitmapCachesManager, mockBitmapCreationCallback) {
+            verify(mockBitmapCachesManager).putInBitmapPool(mockBitmap)
+            verify(mockBitmapCreationCallback).onFailure()
+        }
     }
 
     @Test

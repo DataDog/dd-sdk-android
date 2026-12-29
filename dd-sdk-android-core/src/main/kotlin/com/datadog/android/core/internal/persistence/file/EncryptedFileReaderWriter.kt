@@ -54,7 +54,23 @@ internal class EncryptedFileReaderWriter(
         file: File,
         telemetryContext: TelemetryContext
     ): ByteArray {
-        return encryption.decrypt(delegate.readData(file, telemetryContext))
+        val encryptedData = delegate.readData(file, telemetryContext)
+        if (encryptedData.isEmpty()) {
+            return encryptedData
+        }
+        return try {
+            encryption.decrypt(encryptedData)
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            internalLogger.log(
+                InternalLogger.Level.ERROR,
+                listOf(InternalLogger.Target.USER, InternalLogger.Target.TELEMETRY),
+                { DECRYPTION_FAILED_MESSAGE },
+                throwable = e,
+                onlyOnce = true,
+                additionalProperties = telemetryContext.asAttributesMap(bytesLost = encryptedData.size)
+            )
+            ByteArray(0)
+        }
     }
 
     companion object {
@@ -62,5 +78,7 @@ internal class EncryptedFileReaderWriter(
             " empty result, aborting write operation."
         internal const val APPEND_MODE_NOT_SUPPORTED_MESSAGE = "Append mode is not supported," +
             " use EncryptedBatchFileReaderWriter instead."
+        internal const val DECRYPTION_FAILED_MESSAGE = "Decryption of file data failed," +
+            " returning empty data."
     }
 }

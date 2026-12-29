@@ -6,15 +6,11 @@
 
 package com.datadog.android.flags.internal.storage
 
+import androidx.annotation.WorkerThread
+import com.datadog.android.api.storage.EventBatchWriter
 import com.datadog.android.flags.internal.model.ExposureEvent
 
-/**
- * Will persists the serialized [ExposureEvent] in the allocated caching location.
- */
 internal interface RecordWriter {
-    /**
-     * Writes the record to disk.
-     * @param record to write
-     */
-    fun write(record: ExposureEvent)
+    @WorkerThread
+    fun write(record: ExposureEvent, batchWriter: EventBatchWriter)
 }

@@ -50,8 +50,8 @@ internal class WindowTouchPrivacyReader(
         null
     }
 
-    @UiThread
     // Guard deque access and fail closed at every budget check.
+    @UiThread
     @Suppress("ReturnCount", "UnsafeThirdPartyFunctionCall")
     private fun readWindow(root: View): Map<Rect, TouchPrivacy>? {
         val startedAtNs = timeProvider.elapsedRealtimeNanos()

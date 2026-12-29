@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.recorder.resources
 
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import com.datadog.android.api.InternalLogger
@@ -18,11 +19,13 @@ import com.datadog.android.sessionreplay.internal.recorder.resources.PendingImag
 import com.datadog.android.sessionreplay.recorder.resources.DrawableCopier
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.LongForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -50,6 +53,9 @@ internal class PendingImageRequestsTest {
     private lateinit var testedRequests: PendingImageRequests
 
     @Mock
+    lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
     lateinit var mockBuildSdkVersionProvider: BuildSdkVersionProvider
 
     @Mock
@@ -60,6 +66,12 @@ internal class PendingImageRequestsTest {
 
     @Mock
     lateinit var mockDrawable: Drawable
+
+    @Mock
+    lateinit var mockBitmap: Bitmap
+
+    @Mock
+    lateinit var mockOtherBitmap: Bitmap
 
     @Mock
     lateinit var mockDrawableCopier: DrawableCopier
@@ -73,26 +85,26 @@ internal class PendingImageRequestsTest {
     @StringForgery
     lateinit var fakeKey: String
 
-    @Mock
-    lateinit var mockInternalLogger: InternalLogger
-
     @StringForgery
     lateinit var fakeResourceId: String
 
     @LongForgery(min = 0, max = MAX_PENDING_BYTES)
-    var fakeByteCount: Long = 0L
+    var fakeReservedBytes: Long = 0L
 
     @BeforeEach
     fun `set up`() {
         whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(true)
-        testedRequests =
-            PendingImageRequests(mockInternalLogger, mockBuildSdkVersionProvider, maxHeapBytes = Long.MAX_VALUE)
+        testedRequests = PendingImageRequests(
+            mockInternalLogger,
+            mockBuildSdkVersionProvider,
+            maxHeapBytes = Long.MAX_VALUE
+        )
     }
 
     @Test
     fun `M return a request W start() { nothing in flight }`() {
         // When
-        val request = testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockCallback)
+        val request = testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockCallback) { null }
 
         // Then
         assertThat(request).isNotNull
@@ -100,33 +112,27 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
-    fun `M deliver the resource to every capture W start() + onSuccess() { same key in flight }`() {
+    fun `M complete every capture alike W start() + onSuccess() or onFailure() { same key in flight }`(
+        @BoolForgery fakeSucceeded: Boolean
+    ) {
         // Given
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
 
         // When
-        val joinedRequest = testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockOtherCallback)
-        request.onSuccess(fakeResourceId)
+        val joinedRequest = testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockOtherCallback) {
+            null
+        }
+        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
 
         // Then
         assertThat(joinedRequest).isNull()
-        verify(mockCallback).onSuccess(fakeResourceId)
-        verify(mockOtherCallback).onSuccess(fakeResourceId)
-    }
-
-    @Test
-    fun `M fail every capture W start() + onFailure() { same key in flight }`() {
-        // Given
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
-
-        // When
-        val joinedRequest = testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockOtherCallback)
-        request.onFailure()
-
-        // Then
-        assertThat(joinedRequest).isNull()
-        verify(mockCallback).onFailure()
-        verify(mockOtherCallback).onFailure()
+        if (fakeSucceeded) {
+            verify(mockCallback).onSuccess(fakeResourceId)
+            verify(mockOtherCallback).onSuccess(fakeResourceId)
+        } else {
+            verify(mockCallback).onFailure()
+            verify(mockOtherCallback).onFailure()
+        }
     }
 
     @Test
@@ -134,10 +140,17 @@ internal class PendingImageRequestsTest {
         @StringForgery fakeOtherKey: String
     ) {
         // Given
-        startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
+        startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
 
         // When
-        val otherRequest = testedRequests.start(bitmapKey("$fakeKey-$fakeOtherKey"), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(
+            bitmapKey("$fakeKey-$fakeOtherKey"),
+            0L,
+            emptySet(),
+            mockOtherCallback
+        ) {
+            null
+        }
 
         // Then
         assertThat(otherRequest).isNotNull
@@ -155,8 +168,9 @@ internal class PendingImageRequestsTest {
         val otherRequest = testedRequests.start(
             bitmapKey("$fakeKey-$fakeOtherKey"),
             fakeOtherByteCount,
+            emptySet(),
             mockOtherCallback
-        )
+        ) { null }
 
         // Then
         assertThat(otherRequest).isNull()
@@ -169,7 +183,7 @@ internal class PendingImageRequestsTest {
         @LongForgery(min = MAX_PENDING_BYTES + 1, max = Long.MAX_VALUE / 2) fakeLargeByteCount: Long
     ) {
         // When
-        val request = testedRequests.start(bitmapKey(fakeKey), fakeLargeByteCount, mockCallback)
+        val request = testedRequests.start(bitmapKey(fakeKey), fakeLargeByteCount, emptySet(), mockCallback) { null }
 
         // Then
         assertThat(request).isNotNull
@@ -177,7 +191,7 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
-    fun `M release the budget W onSuccess() or onFailure()`(
+    fun `M release the budget W onSuccess() or onFailure() + start()`(
         @BoolForgery fakeSucceeded: Boolean,
         @StringForgery fakeOtherKey: String
     ) {
@@ -189,94 +203,11 @@ internal class PendingImageRequestsTest {
         val otherRequest = testedRequests.start(
             bitmapKey("$fakeKey-$fakeOtherKey"),
             MAX_PENDING_BYTES,
+            emptySet(),
             mockOtherCallback
-        )
-
-        // Then
-        assertThat(otherRequest).isNotNull
-        verifyNoInteractions(mockOtherCallback)
-    }
-
-    @Test
-    fun `M complete the captures once W onSuccess() + onFailure()`() {
-        // Given
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
-
-        // When
-        request.onSuccess(fakeResourceId)
-        request.onFailure()
-
-        // Then
-        verify(mockCallback).onSuccess(fakeResourceId)
-        verify(mockCallback, never()).onFailure()
-    }
-
-    @Test
-    fun `M keep the newer request W onFailure() { late completion of a finished request }`(
-        @Mock mockThirdCallback: ResourceResolverCallback
-    ) {
-        // Given
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
-        request.onSuccess(fakeResourceId)
-        val newerRequest = startRequest(bitmapKey(fakeKey), fakeByteCount, mockOtherCallback)
-
-        // When
-        request.onFailure()
-        val joinedRequest = testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockThirdCallback)
-        newerRequest.onSuccess(fakeResourceId)
-
-        // Then
-        assertThat(joinedRequest).isNull()
-        verify(mockOtherCallback).onSuccess(fakeResourceId)
-        verify(mockThirdCallback).onSuccess(fakeResourceId)
-    }
-
-    @Test
-    fun `M let a completed capture start new work W onSuccess() { callback captures the same image }`() {
-        // Given
-        var restartedRequest: PendingImageRequests.Request? = null
-        doAnswer {
-            restartedRequest = testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockOtherCallback)
-        }.whenever(mockCallback).onSuccess(fakeResourceId)
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
-
-        // When
-        request.onSuccess(fakeResourceId)
-
-        // Then
-        assertThat(restartedRequest).isNotNull
-        verifyNoInteractions(mockOtherCallback)
-    }
-
-    @Test
-    fun `M limit the budget to part of the heap W start() { before API 26 }`(
-        @LongForgery(min = HEAP_FRACTION.toLong(), max = HEAP_FRACTION * MAX_PENDING_BYTES) fakeMaxHeapBytes: Long,
-        @StringForgery fakeOtherKey: String
-    ) {
-        // Given
-        whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(false)
-        testedRequests = PendingImageRequests(mockInternalLogger, mockBuildSdkVersionProvider, fakeMaxHeapBytes)
-        startRequest(bitmapKey(fakeKey), fakeMaxHeapBytes / HEAP_FRACTION, mockCallback)
-
-        // When
-        val otherRequest = testedRequests.start(bitmapKey("$fakeKey-$fakeOtherKey"), 1L, mockOtherCallback)
-
-        // Then
-        assertThat(otherRequest).isNull()
-        verify(mockOtherCallback).onFailure()
-    }
-
-    @Test
-    fun `M keep the full budget W start() { API 26+, small heap }`(
-        @LongForgery(min = 1, max = MAX_PENDING_BYTES) fakeMaxHeapBytes: Long,
-        @StringForgery fakeOtherKey: String
-    ) {
-        // Given
-        testedRequests = PendingImageRequests(mockInternalLogger, mockBuildSdkVersionProvider, fakeMaxHeapBytes)
-        startRequest(bitmapKey(fakeKey), MAX_PENDING_BYTES - 1, mockCallback)
-
-        // When
-        val otherRequest = testedRequests.start(bitmapKey("$fakeKey-$fakeOtherKey"), 1L, mockOtherCallback)
+        ) {
+            null
+        }
 
         // Then
         assertThat(otherRequest).isNotNull
@@ -291,8 +222,8 @@ internal class PendingImageRequestsTest {
         val fakeError = IllegalStateException()
         doThrow(fakeError).whenever(mockCallback).onSuccess(fakeResourceId)
         doThrow(fakeError).whenever(mockCallback).onFailure()
-        val request = startRequest(bitmapKey(fakeKey), fakeByteCount, mockCallback)
-        testedRequests.start(bitmapKey(fakeKey), fakeByteCount, mockOtherCallback)
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
+        testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockOtherCallback) { null }
 
         // When
         if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
@@ -313,12 +244,185 @@ internal class PendingImageRequestsTest {
     }
 
     @Test
+    fun `M use the published resource and release the budget W start() { resolved before admission }`(
+        @StringForgery fakeOtherKey: String
+    ) {
+        // When
+        val request = testedRequests.start(bitmapKey(fakeKey), MAX_PENDING_BYTES, emptySet(), mockCallback) {
+            fakeResourceId
+        }
+        val otherRequest = testedRequests.start(
+            bitmapKey("$fakeKey-$fakeOtherKey"),
+            MAX_PENDING_BYTES,
+            emptySet(),
+            mockOtherCallback
+        ) {
+            null
+        }
+
+        // Then
+        assertThat(request).isNull()
+        verify(mockCallback).onSuccess(fakeResourceId)
+        assertThat(otherRequest).isNotNull
+    }
+
+    @Test
+    fun `M use the published resource W start() { refused, resolved meanwhile }`(
+        @StringForgery fakeOtherKey: String
+    ) {
+        // Given
+        startRequest(bitmapKey(fakeKey), MAX_PENDING_BYTES, mockCallback)
+
+        // When
+        val otherRequest = testedRequests.start(
+            bitmapKey("$fakeKey-$fakeOtherKey"),
+            1L,
+            emptySet(),
+            mockOtherCallback
+        ) {
+            fakeResourceId
+        }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+        verify(mockOtherCallback, never()).onFailure()
+    }
+
+    @Test
+    fun `M log W start() { refused, callback throws }`(
+        @StringForgery fakeOtherKey: String
+    ) {
+        // Given
+        val fakeError = IllegalStateException()
+        doThrow(fakeError).whenever(mockOtherCallback).onFailure()
+        startRequest(bitmapKey(fakeKey), MAX_PENDING_BYTES, mockCallback)
+
+        // When
+        assertDoesNotThrow {
+            testedRequests.start(bitmapKey("$fakeKey-$fakeOtherKey"), 1L, emptySet(), mockOtherCallback) { null }
+        }
+
+        // Then
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            PendingImageRequests.CAPTURE_CALLBACK_FAILED,
+            fakeError,
+            onlyOnce = true
+        )
+    }
+
+    @Test
+    fun `M complete the captures once W onSuccess() + onFailure()`() {
+        // Given
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
+
+        // When
+        request.onSuccess(fakeResourceId)
+        request.onFailure()
+
+        // Then
+        verify(mockCallback).onSuccess(fakeResourceId)
+        verify(mockCallback, never()).onFailure()
+    }
+
+    @Test
+    fun `M keep the newer request W onFailure() + start() + onSuccess() { late completion of a finished request }`(
+        @Mock mockThirdCallback: ResourceResolverCallback
+    ) {
+        // Given
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
+        request.onSuccess(fakeResourceId)
+        val newerRequest = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockOtherCallback)
+
+        // When
+        request.onFailure()
+        val joinedRequest = testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockThirdCallback) {
+            null
+        }
+        newerRequest.onSuccess(fakeResourceId)
+
+        // Then
+        assertThat(joinedRequest).isNull()
+        verify(mockOtherCallback).onSuccess(fakeResourceId)
+        verify(mockThirdCallback).onSuccess(fakeResourceId)
+    }
+
+    @Test
+    fun `M let a completed capture start new work W onSuccess() { callback captures the same image }`() {
+        // Given
+        var restartedRequest: PendingImageRequests.Request? = null
+        doAnswer {
+            restartedRequest =
+                testedRequests.start(bitmapKey(fakeKey), fakeReservedBytes, emptySet(), mockOtherCallback) { null }
+        }.whenever(mockCallback).onSuccess(fakeResourceId)
+        val request = startRequest(bitmapKey(fakeKey), fakeReservedBytes, mockCallback)
+
+        // When
+        request.onSuccess(fakeResourceId)
+
+        // Then
+        assertThat(restartedRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M limit the budget to part of the heap W start() { before API 26 }`(
+        @LongForgery(min = HEAP_FRACTION.toLong(), max = HEAP_FRACTION * MAX_PENDING_BYTES) fakeMaxHeapBytes: Long,
+        @StringForgery fakeOtherKey: String
+    ) {
+        // Given
+        whenever(mockBuildSdkVersionProvider.isAtLeastO).thenReturn(false)
+        testedRequests = PendingImageRequests(mockInternalLogger, mockBuildSdkVersionProvider, fakeMaxHeapBytes)
+        startRequest(bitmapKey(fakeKey), fakeMaxHeapBytes / HEAP_FRACTION, mockCallback)
+
+        // When
+        val otherRequest = testedRequests.start(
+            bitmapKey("$fakeKey-$fakeOtherKey"),
+            1L,
+            emptySet(),
+            mockOtherCallback
+        ) {
+            null
+        }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
+    }
+
+    @Test
+    fun `M keep the full budget W start() { API 26+, small heap }`(
+        @LongForgery(min = 1, max = MAX_PENDING_BYTES) fakeMaxHeapBytes: Long,
+        @StringForgery fakeOtherKey: String
+    ) {
+        // Given
+        testedRequests = PendingImageRequests(mockInternalLogger, mockBuildSdkVersionProvider, fakeMaxHeapBytes)
+        startRequest(bitmapKey(fakeKey), MAX_PENDING_BYTES - 1, mockCallback)
+
+        // When
+        val otherRequest = testedRequests.start(
+            bitmapKey("$fakeKey-$fakeOtherKey"),
+            1L,
+            emptySet(),
+            mockOtherCallback
+        ) {
+            null
+        }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
     fun `M complete both captures W start() + onSuccess() { drawable, worker not started }`() {
         // Given
         val request = startRequest(drawableKey(), 0L, mockCallback)
 
         // When
-        val joinedRequest = testedRequests.start(drawableKey(), 0L, mockOtherCallback)
+        val joinedRequest = testedRequests.start(drawableKey(), 0L, emptySet(), mockOtherCallback) { null }
         request.begin()
         request.onSuccess(fakeResourceId)
 
@@ -335,7 +439,7 @@ internal class PendingImageRequestsTest {
         request.begin()
 
         // When
-        val otherRequest = testedRequests.start(drawableKey(), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(drawableKey(), 0L, emptySet(), mockOtherCallback) { null }
 
         // Then
         assertThat(otherRequest).isNotNull
@@ -354,7 +458,7 @@ internal class PendingImageRequestsTest {
 
         // When
         request.onFailure()
-        val joinedRequest = testedRequests.start(drawableKey(), 0L, mockThirdCallback)
+        val joinedRequest = testedRequests.start(drawableKey(), 0L, emptySet(), mockThirdCallback) { null }
         newerRequest.onSuccess(fakeResourceId)
 
         // Then
@@ -372,7 +476,9 @@ internal class PendingImageRequestsTest {
         }
 
         // When
-        val otherRequest = testedRequests.start(drawableKey(drawable = mock()), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(drawableKey(drawable = mock()), 0L, emptySet(), mockOtherCallback) {
+            null
+        }
 
         // Then
         assertThat(otherRequest).isNull()
@@ -388,10 +494,30 @@ internal class PendingImageRequestsTest {
         }
 
         // When
-        val otherRequest = testedRequests.start(drawableKey(isHolding = false), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(drawableKey(isHolding = false), 0L, emptySet(), mockOtherCallback) {
+            null
+        }
 
         // Then
         assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M release the held slot W start() { held drawable, resource published meanwhile }`() {
+        // Given
+        val publishedRequest = testedRequests.start(drawableKey(drawable = mock()), 0L, emptySet(), mockCallback) {
+            fakeResourceId
+        }
+
+        // When
+        repeat(MAX_HELD_DRAWABLES) {
+            startRequest(drawableKey(drawable = mock()), 0L, mockOtherCallback)
+        }
+
+        // Then
+        assertThat(publishedRequest).isNull()
+        verify(mockCallback).onSuccess(fakeResourceId)
         verifyNoInteractions(mockOtherCallback)
     }
 
@@ -407,7 +533,9 @@ internal class PendingImageRequestsTest {
 
         // When
         if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
-        val otherRequest = testedRequests.start(drawableKey(drawable = mock()), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(drawableKey(drawable = mock()), 0L, emptySet(), mockOtherCallback) {
+            null
+        }
 
         // Then
         assertThat(otherRequest).isNotNull
@@ -422,12 +550,255 @@ internal class PendingImageRequestsTest {
         startRequest(bitmapKey(fakeKey), fakeLargeByteCount, mockCallback)
 
         // When
-        val otherRequest = testedRequests.start(drawableKey(), 0L, mockOtherCallback)
+        val otherRequest = testedRequests.start(drawableKey(), 0L, emptySet(), mockOtherCallback) { null }
 
         // Then
         assertThat(otherRequest).isNotNull
         verifyNoInteractions(mockOtherCallback)
     }
+
+    @Test
+    fun `M admit the capture W start() { its bitmap already held by pending work }`() {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M refuse and fail the capture W start() { held bitmaps over the budget }`(
+        @IntForgery(min = 1) fakeAllocationByteCount: Int
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(fakeAllocationByteCount)
+        startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
+        verifyNoInteractions(mockCallback)
+    }
+
+    @Test
+    fun `M keep the bitmap reserved W onSuccess() or onFailure() + start() { another request holds it }`(
+        @BoolForgery fakeSucceeded: Boolean,
+        @IntForgery(min = 1) fakeAllocationByteCount: Int
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(fakeAllocationByteCount)
+        val request = startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockBitmap))
+
+        // When
+        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
+    }
+
+    @Test
+    fun `M release the bitmap W onSuccess() or onFailure() + start() { last request holding it }`(
+        @BoolForgery fakeSucceeded: Boolean
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        val requests = listOf(
+            startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap)),
+            startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockBitmap))
+        )
+
+        // When
+        requests.forEach { request -> if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure() }
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M reserve the bitmap again W onSuccess() or onFailure() + start() { every request holding it completed }`(
+        @BoolForgery fakeSucceeded: Boolean
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        val request = startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
+        startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockOtherBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
+    }
+
+    @Test
+    fun `M release the reserved pixels W onSuccess() or onFailure() + start() { bitmap recycled while pending }`(
+        @BoolForgery fakeSucceeded: Boolean
+    ) {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        val request = startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        whenever(mockBitmap.allocationByteCount).thenReturn(0)
+
+        // When
+        if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure()
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M release the bitmap W start() { held drawable, resource published meanwhile }`() {
+        // Given
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt())
+        testedRequests.start(drawableKey(), 0L, setOf(mockBitmap), mockCallback) { fakeResourceId }
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockOtherBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M refuse and fail the capture W start() { bitmaps with the same identity hash both held }`(
+        @IntForgery fakeIdentityHash: Int
+    ) {
+        // Given
+        testedRequests = createRequestsWithIdentityHash(fakeIdentityHash)
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockOtherBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(bitmapKey(fakeKey), 1L, emptySet(), mockOtherCallback) { null }
+
+        // Then
+        assertThat(otherRequest).isNull()
+        verify(mockOtherCallback).onFailure()
+    }
+
+    @Test
+    fun `M admit the capture W start() { its bitmap already held, another bitmap with the same identity hash held }`(
+        @IntForgery fakeIdentityHash: Int
+    ) {
+        // Given
+        testedRequests = createRequestsWithIdentityHash(fakeIdentityHash)
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 2)
+        startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap))
+        startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockOtherBitmap))
+
+        // When
+        val otherRequest = testedRequests.start(
+            drawableKey(drawable = mock()),
+            0L,
+            setOf(mockBitmap),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    @Test
+    fun `M release each bitmap W onSuccess() or onFailure() + start() { bitmaps with the same identity hash }`(
+        @BoolForgery fakeSucceeded: Boolean,
+        @BoolForgery fakeReversed: Boolean,
+        @IntForgery fakeIdentityHash: Int,
+        @StringForgery fakeOtherKey: String
+    ) {
+        // Given
+        testedRequests = createRequestsWithIdentityHash(fakeIdentityHash)
+        whenever(mockBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 4)
+        whenever(mockOtherBitmap.allocationByteCount).thenReturn(MAX_PENDING_BYTES.toInt() / 4)
+        val requests = listOf(
+            startRequest(drawableKey(), 0L, mockCallback, setOf(mockBitmap)),
+            startRequest(drawableKey(drawable = mock()), 0L, mockCallback, setOf(mockOtherBitmap))
+        )
+        startRequest(bitmapKey(fakeKey), MAX_PENDING_BYTES / 2, mockCallback)
+
+        // When
+        val ordered = if (fakeReversed) requests.reversed() else requests
+        ordered.forEach { request -> if (fakeSucceeded) request.onSuccess(fakeResourceId) else request.onFailure() }
+        val otherRequest = testedRequests.start(
+            bitmapKey(fakeOtherKey),
+            MAX_PENDING_BYTES / 2,
+            emptySet(),
+            mockOtherCallback
+        ) { null }
+
+        // Then
+        assertThat(otherRequest).isNotNull
+        verifyNoInteractions(mockOtherCallback)
+    }
+
+    private fun createRequestsWithIdentityHash(identityHash: Int): PendingImageRequests = PendingImageRequests(
+        mockInternalLogger,
+        mockBuildSdkVersionProvider,
+        maxHeapBytes = Long.MAX_VALUE,
+        identityHashOf = { identityHash }
+    )
 
     private fun drawableKey(
         drawable: Drawable = mockDrawable,
@@ -447,9 +818,12 @@ internal class PendingImageRequestsTest {
 
     private fun startRequest(
         key: CaptureKey,
-        byteCount: Long,
-        callback: ResourceResolverCallback
+        reservedBytes: Long,
+        callback: ResourceResolverCallback,
+        bitmaps: Set<Bitmap> = emptySet()
     ): PendingImageRequests.Request {
-        return checkNotNull(testedRequests.start(key, byteCount, callback)) { "Expected the capture to start work" }
+        return checkNotNull(
+            testedRequests.start(key, reservedBytes, bitmaps, callback) { null }
+        ) { "Expected the capture to start work" }
     }
 }

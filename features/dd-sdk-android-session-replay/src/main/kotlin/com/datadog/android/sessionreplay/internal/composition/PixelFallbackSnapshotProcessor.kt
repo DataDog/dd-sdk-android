@@ -309,7 +309,10 @@ internal class PixelFallbackSnapshotProcessor(
 
     private fun drawRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
         val canvas = canvasWrapper.createCanvas(bitmap) ?: return false
-        val paint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
+        val paint = Paint().apply {
+            color = Color.BLACK
+            style = Paint.Style.FILL
+        }
         regions.forEach { canvas.drawRect(it, paint) }
         return true
     }

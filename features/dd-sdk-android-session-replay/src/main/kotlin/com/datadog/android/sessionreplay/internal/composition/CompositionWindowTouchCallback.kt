@@ -40,10 +40,6 @@ internal class CompositionWindowTouchCallback(
     touchPrivacyManager: TouchPrivacyManager,
     private val internalLogger: InternalLogger,
     private val touchRecordingScope: () -> TouchPrivacyScope?,
-    copyEvent: (MotionEvent) -> MotionEvent = {
-        @Suppress("UnsafeThirdPartyFunctionCall") // NPE cannot happen here
-        MotionEvent.obtain(it)
-    },
     motionEventUtils: MotionEventUtils = MotionEventUtils,
     motionUpdateThresholdInNs: Long = PointerInteractionRecorder.MOTION_UPDATE_DELAY_THRESHOLD_NS,
     flushPositionBufferThresholdInNs: Long = PointerInteractionRecorder.FLUSH_BUFFER_THRESHOLD_NS,
@@ -69,7 +65,6 @@ internal class CompositionWindowTouchCallback(
             @Suppress("ThreadSafety") // PointerInteractionRecorder flushes during main-thread touch processing.
             flushToRecordWriter(records)
         },
-        copyEvent = copyEvent,
         motionEventUtils = motionEventUtils,
         motionUpdateThresholdInNs = motionUpdateThresholdInNs,
         flushPositionBufferThresholdInNs = flushPositionBufferThresholdInNs,

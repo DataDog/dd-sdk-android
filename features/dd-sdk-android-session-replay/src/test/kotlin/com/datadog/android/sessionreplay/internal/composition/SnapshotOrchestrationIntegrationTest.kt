@@ -97,7 +97,10 @@ internal class SnapshotOrchestrationIntegrationTest {
             consumer = completionQueue,
             timeProvider = CaptureTimeProvider { 0L },
             captureScheduler = captureScheduler,
-            mainThreadExecutor = CaptureMainThreadExecutor { task -> task(); CancellableCaptureWork.NONE },
+            mainThreadExecutor = CaptureMainThreadExecutor { task ->
+                task()
+                CancellableCaptureWork.NONE
+            },
             expiryScheduler = TestScheduler(),
             captureDelayNs = 0
         )

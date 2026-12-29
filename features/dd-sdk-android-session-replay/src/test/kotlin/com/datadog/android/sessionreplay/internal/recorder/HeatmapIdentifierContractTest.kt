@@ -128,11 +128,11 @@ internal class HeatmapIdentifierContractTest {
         @StringForgery fakeViewUrl: String
     ) {
         val mockButton = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val mockRoot = forge.aMockNonTappableViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockButton)
         )
@@ -157,11 +157,11 @@ internal class HeatmapIdentifierContractTest {
     ) {
         val differentUrl = if (fakeDifferentViewUrl != fakeViewUrl) fakeDifferentViewUrl else "$fakeViewUrl#other"
         val mockButton = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val mockRoot = forge.aMockNonTappableViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockButton)
         )
@@ -184,11 +184,11 @@ internal class HeatmapIdentifierContractTest {
         @StringForgery fakeViewUrl: String
     ) {
         val mockButton = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val mockRoot = forge.aMockNonTappableViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockButton)
         )
@@ -252,11 +252,11 @@ internal class HeatmapIdentifierContractTest {
         whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)).thenReturn(rumFeatureScope)
 
         val mockButton = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val mockRoot = forge.aMockNonTappableViewGroupWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}",
             children = listOf(mockButton)
         )
@@ -296,11 +296,11 @@ internal class HeatmapIdentifierContractTest {
         val screenA = "screen-${forge.anAlphabeticalString()}"
         val screenB = "screen-${forge.anAlphabeticalString()}"
         val viewA = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val viewB = forge.aMockTappableViewWithResourceId(
-            viewId = forge.anInt(min = 1, max = Int.MAX_VALUE),
+            viewId = forge.anAppResourceId(),
             resourceName = "com.example.app:id/${forge.anAlphabeticalString()}"
         )
         val screenAWriteStarted = CountDownLatch(1)

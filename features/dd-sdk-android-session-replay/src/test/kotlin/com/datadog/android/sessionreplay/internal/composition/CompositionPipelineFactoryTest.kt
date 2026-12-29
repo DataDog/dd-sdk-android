@@ -645,9 +645,15 @@ internal class CompositionPipelineFactoryTest {
                 .thenReturn(mockConstructionExecutor)
             whenever(mockSdkCore.createSingleThreadExecutorService("sr-composition-processing"))
                 .thenReturn(mockCompletionExecutor)
-            doAnswer { fakeConstructionTasks.addLast(it.getArgument(0)); null }
+            doAnswer {
+                fakeConstructionTasks.addLast(it.getArgument(0))
+                null
+            }
                 .whenever(mockConstructionExecutor).execute(any())
-            doAnswer { fakeCompletionTasks.addLast(it.getArgument(0)); null }
+            doAnswer {
+                fakeCompletionTasks.addLast(it.getArgument(0))
+                null
+            }
                 .whenever(mockCompletionExecutor).execute(any())
             val fakeMetrics = DisplayMetrics().apply { density = 1f }
             val mockResources: Resources = mock { on { displayMetrics } doReturn fakeMetrics }

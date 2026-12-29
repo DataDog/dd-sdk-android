@@ -8,6 +8,7 @@ package com.datadog.android.rum.internal.domain.scope
 
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.heatmaps.CrossPlatformHeatmapActionData
+import com.datadog.android.internal.attributes.ViewScopeInstrumentationType
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.rum.RumActionType
 import com.datadog.android.rum.RumErrorSource
@@ -18,6 +19,7 @@ import com.datadog.android.rum.internal.RumErrorSourceType
 import com.datadog.android.rum.internal.domain.Time
 import com.datadog.android.rum.internal.domain.event.ResourceTiming
 import com.datadog.android.rum.internal.heatmaps.NativeHeatmapActionData
+import com.datadog.android.rum.internal.net.ResourceCacheDelivery
 import com.datadog.android.rum.internal.startup.RumStartupScenario
 import com.datadog.android.rum.internal.startup.RumTTIDInfo
 import com.datadog.android.rum.model.ActionEvent
@@ -30,7 +32,8 @@ internal sealed class RumRawEvent {
     internal data class StartView(
         val key: RumScopeKey,
         val attributes: Map<String, Any?>,
-        override val eventTime: Time
+        override val eventTime: Time,
+        val instrumentationType: ViewScopeInstrumentationType?
     ) : RumRawEvent()
 
     internal data class StopView(
@@ -81,6 +84,7 @@ internal sealed class RumRawEvent {
         val statusCode: Long?,
         val size: Long?,
         val kind: RumResourceKind,
+        val cacheDelivery: ResourceCacheDelivery?,
         val attributes: Map<String, Any?>,
         override val eventTime: Time
     ) : RumRawEvent()

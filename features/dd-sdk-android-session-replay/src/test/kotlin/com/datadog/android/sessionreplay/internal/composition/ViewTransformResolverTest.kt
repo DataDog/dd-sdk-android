@@ -189,12 +189,18 @@ internal class ViewTransformResolverTest {
         whenever(stubView.width).thenReturn(width)
         whenever(stubView.height).thenReturn(height)
         whenever(stubView.getLocationOnScreen(any())).thenAnswer {
-            it.getArgument<IntArray>(0).apply { this[0] = x; this[1] = y }
+            it.getArgument<IntArray>(0).apply {
+                this[0] = x
+                this[1] = y
+            }
             null
         }
         if (values != null) {
             val stubMatrix: Matrix = mock()
-            whenever(stubMatrix.getValues(any())).thenAnswer { values.copyInto(it.getArgument(0)); null }
+            whenever(stubMatrix.getValues(any())).thenAnswer {
+                values.copyInto(it.getArgument(0))
+                null
+            }
             whenever(stubView.matrix).thenReturn(stubMatrix)
         }
         return stubView

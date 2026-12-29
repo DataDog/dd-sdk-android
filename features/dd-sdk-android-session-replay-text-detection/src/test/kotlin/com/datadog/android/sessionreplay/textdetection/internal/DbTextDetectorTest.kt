@@ -262,7 +262,10 @@ internal class DbTextDetectorTest {
     fun `M fail closed W detectTextRegions() {cancelled during faint-pixel validation}`() {
         // Given
         var expired = false
-        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer { expired = true; true }
+        whenever(mockFinder.areFaintPixelsMasked(any(), any(), any())) doAnswer {
+            expired = true
+            true
+        }
 
         // When
         createDetector().detectTextRegions(mockBitmap, detectionCallback { expired })

@@ -112,7 +112,9 @@ internal class PendingImageRequestsConcurrencyTest {
             val laterRequest = testedRequests.start(
                 CaptureKey.OfBitmap("$fakeKey-later"),
                 MAX_PENDING_BYTES,
-                RecordingCallback()
+                emptySet(),
+                RecordingCallback(),
+                findPublishedResource = { null }
             )
 
             // Then
@@ -134,7 +136,7 @@ internal class PendingImageRequestsConcurrencyTest {
         val futures = captures.map { capture ->
             fakeExecutor.submit<PendingImageRequests.Request?> {
                 barrier.await(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                testedRequests.start(capture.key, capture.byteCount, capture.callback)
+                testedRequests.start(capture.key, capture.byteCount, emptySet(), capture.callback) { null }
             }
         }
         return futures.map { future -> future.get(AWAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS) }

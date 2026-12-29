@@ -8,9 +8,11 @@ package com.datadog.android.core.internal.remote
 
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.configuration.Configuration
 import com.datadog.android.core.internal.persistence.file.FileReaderWriter
 import com.datadog.android.core.internal.persistence.file.deleteSafe
 import com.datadog.android.core.internal.persistence.file.existsSafe
+import com.datadog.android.core.internal.persistence.file.lengthSafe
 import com.datadog.android.core.internal.persistence.file.mkdirsSafe
 import com.datadog.android.core.internal.remote.model.RemoteConfigSyncMetadata
 import com.datadog.android.core.internal.remote.model.RemoteConfiguration
@@ -35,6 +37,7 @@ internal interface RemoteConfigService {
      * Returns the configuration applied at process start. Frozen for the lifetime of this
      * instance: a fetch completing mid-session updates disk only, never this value, per the
      * RFC's design — "the updated config only takes effect on the next application launch."
+     * Always null in store-only mode: a cross-platform wrapper applies the document itself.
      */
     fun getCurrentConfig(): RemoteConfiguration?
 
@@ -42,9 +45,10 @@ internal interface RemoteConfigService {
      * Sync/apply bookkeeping for the currently cached configuration version, used to populate
      * the SDK's configuration telemetry event. See "RFC - Remote Configuration Telemetry".
      * Frozen for the lifetime of this instance, same guarantee as [getCurrentConfig].
-     * Always null whenever [getCurrentConfig] is null: metadata is only ever paired with a
-     * configuration that was actually applied, so telemetry never reports a version that RUM
-     * never applied.
+     * Metadata is only ever paired with a configuration that was actually applied, so telemetry
+     * never reports a version that was never applied: by default it is null whenever
+     * [getCurrentConfig] is null; in store-only mode it is non-null only when the wrapper
+     * reported that it applied the stored document.
      */
     fun getSyncMetadata(): RemoteConfigSyncMetadata?
     fun stop()
@@ -57,7 +61,8 @@ internal interface RemoteConfigService {
             storageDir: File,
             executor: Executor,
             internalLogger: InternalLogger,
-            timeProvider: TimeProvider
+            timeProvider: TimeProvider,
+            mode: Configuration.RemoteConfigurationMode
         ): RemoteConfigService
     }
 }
@@ -70,8 +75,12 @@ internal class RemoteConfigServiceImpl(
     private val executor: Executor,
     private val internalLogger: InternalLogger,
     private val timeProvider: TimeProvider,
+    mode: Configuration.RemoteConfigurationMode,
     private val fileReaderWriter: FileReaderWriter = FileReaderWriter.create(internalLogger, null)
 ) : RemoteConfigService {
+
+    private val storeOnly: Boolean = mode is Configuration.RemoteConfigurationMode.StoreOnly
+    private val wrapperApplied: Boolean = (mode as? Configuration.RemoteConfigurationMode.StoreOnly)?.applied == true
 
     private val configFile = File(storageDir, "$remoteConfigurationId.json")
     private val metadataFile = File(storageDir, "$remoteConfigurationId.metadata.json")
@@ -99,6 +108,28 @@ internal class RemoteConfigServiceImpl(
     private var configFileNeedsRecovery: Boolean = false
 
     init {
+        if (storeOnly) {
+            initStoreOnly()
+        } else {
+            initApplyingCachedConfig()
+        }
+    }
+
+    override fun getCurrentConfig(): RemoteConfiguration? = cachedConfig
+
+    override fun getSyncMetadata(): RemoteConfigSyncMetadata? = syncMetadata
+
+    override fun stop() {
+        fetcher.release()
+    }
+
+    override fun syncWithRemote() {
+        executor.executeSafe(SYNC_OPERATION_NAME, internalLogger) {
+            fetchAndCache()
+        }
+    }
+
+    private fun initApplyingCachedConfig() {
         // Synchronous reads on the caller's thread (main thread during SDK init).
         // Acceptable because the files are small and only present after a previous
         // successful fetch — absent on first launch.
@@ -124,17 +155,19 @@ internal class RemoteConfigServiceImpl(
         }
     }
 
-    override fun getCurrentConfig(): RemoteConfiguration? = cachedConfig
-
-    override fun getSyncMetadata(): RemoteConfigSyncMetadata? = syncMetadata
-
-    override fun stop() {
-        fetcher.release()
-    }
-
-    override fun syncWithRemote() {
-        executor.executeSafe(SYNC_OPERATION_NAME, internalLogger) {
-            fetchAndCache()
+    private fun initStoreOnly() {
+        // cachedConfig stays null: the wrapper owns the document and applies it itself, so the
+        // file is never parsed or deleted here. lengthSafe returns 0 for a missing file too; an
+        // empty file (failed write) must also trigger recovery.
+        @Suppress("ThreadSafety")
+        val hasStoredConfig = allowThreadDiskWrites { configFile.lengthSafe(internalLogger) > 0L }
+        configFileNeedsRecovery = !hasStoredConfig
+        if (wrapperApplied && hasStoredConfig) {
+            @Suppress("ThreadSafety")
+            syncMetadata = allowThreadDiskWrites { readMetadataFromDisk() }
+            executor.executeSafe(STAMP_FIRST_APPLIED_OPERATION_NAME, internalLogger) {
+                stampFirstAppliedIfNeeded()
+            }
         }
     }
 
@@ -147,7 +180,7 @@ internal class RemoteConfigServiceImpl(
             fetcher.evictCache()
         }
         val fetchResult = fetcher.fetch(configUrl) ?: return
-        if (parseConfig(fetchResult.body) == null) {
+        if (!storeOnly && parseConfig(fetchResult.body) == null) {
             // Evict the bad response from the HTTP cache so the next syncWithRemote()
             // re-fetches from the network rather than serving the unparseable body again.
             fetcher.evictCache()

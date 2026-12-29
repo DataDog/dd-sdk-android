@@ -126,8 +126,8 @@ internal object FlagSelectionCanonicalizer {
             .asSequence()
             .map { value -> value.trim { it in WHITE_SPACE } }
             .filter { it.isNotEmpty() }
-            .toList()
             .distinct()
+            .toList()
         // An over-limit list is dropped as too_many_values, so its order does not matter.
         if (distinct.size > MAX_VALUES) return distinct
         return distinct

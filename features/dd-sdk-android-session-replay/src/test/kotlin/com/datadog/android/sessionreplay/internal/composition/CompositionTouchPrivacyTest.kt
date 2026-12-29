@@ -1138,7 +1138,10 @@ internal class CompositionTouchPrivacyTest {
         }
         fakeFixture.windowSource.update(listOf(mockWindowRoot))
         fakeFixture.onMap = {}
-        val fakePoint = Point().apply { x = fakeX; y = fakeY }
+        val fakePoint = Point().apply {
+            x = fakeX
+            y = fakeY
+        }
 
         // When
         fakeFixture.capture()
@@ -1193,7 +1196,14 @@ internal class CompositionTouchPrivacyTest {
         fakeFixture.capture()
 
         // Then
-        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point().apply { x = 10; y = 10 })).isFalse()
+        assertThat(
+            fakeFixture.touchPrivacyManager.shouldRecordTouch(
+                Point().apply {
+                    x = 10
+                    y = 10
+                }
+            )
+        ).isFalse()
     }
 
     @Test
@@ -1232,7 +1242,14 @@ internal class CompositionTouchPrivacyTest {
         assertThat(
             fakeFixture.windowSource.hasTouchPrivacy(fakeFixture.mockRoot, RumViewIdentityScope(fakeRumContext.viewId))
         ).isTrue()
-        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point().apply { x = 10; y = 10 }))
+        assertThat(
+            fakeFixture.touchPrivacyManager.shouldRecordTouch(
+                Point().apply {
+                    x = 10
+                    y = 10
+                }
+            )
+        )
             .isEqualTo(fakeShowChild)
     }
 
@@ -1266,7 +1283,14 @@ internal class CompositionTouchPrivacyTest {
         assertThat(
             fakeFixture.windowSource.hasTouchPrivacy(fakeFixture.mockRoot, RumViewIdentityScope(fakeRumContext.viewId))
         ).isTrue()
-        assertThat(fakeFixture.touchPrivacyManager.shouldRecordTouch(Point().apply { x = 10; y = 10 }))
+        assertThat(
+            fakeFixture.touchPrivacyManager.shouldRecordTouch(
+                Point().apply {
+                    x = 10
+                    y = 10
+                }
+            )
+        )
             .isEqualTo(fakeShowChild)
     }
 
@@ -1424,7 +1448,10 @@ internal class CompositionTouchPrivacyTest {
     }
 
     private fun runCancellation(task: () -> Unit) {
-        val fakeTask = FutureTask { task(); Unit }
+        val fakeTask = FutureTask {
+            task()
+            Unit
+        }
         val fakeWorker = Thread(fakeTask).apply { isDaemon = true }
         fakeWorker.start()
         try {
@@ -1587,7 +1614,6 @@ internal class CompositionTouchPrivacyTest {
                     val areas = rumViewScope?.scope?.let { windowSource.currentTouchOverrideAreas(mockRoot, it) }
                     areas != null && touchPrivacyManager.shouldRecordTouch(point, areas)
                 },
-                copyEvent = { it },
                 motionEventUtils = mockEventUtils
             )
         }

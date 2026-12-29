@@ -15,6 +15,7 @@ data class com.datadog.android.profiling.ProfilingConfiguration
     fun setContinuousSampleRate(sampleRate: Float): Builder
     fun useCustomEndpoint(endpoint: String): Builder
     fun enableAnrTrigger(enabled: Boolean): Builder
+    fun enableOutOfMemoryTrigger(enabled: Boolean): Builder
     fun build(): ProfilingConfiguration
   companion object 
     val DEFAULT: ProfilingConfiguration

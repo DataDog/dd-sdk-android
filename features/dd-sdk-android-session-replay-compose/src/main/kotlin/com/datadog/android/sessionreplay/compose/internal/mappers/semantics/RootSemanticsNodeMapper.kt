@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.compose.internal.mappers.semantics
 
+import android.content.Context
 import android.view.View
 import androidx.annotation.UiThread
 import androidx.compose.ui.graphics.toAndroidRectF
@@ -61,6 +62,11 @@ internal class RootSemanticsNodeMapper(
 ) {
 
     @UiThread
+    internal fun registerMemoryCallbacks(applicationContext: Context, internalLogger: InternalLogger) {
+        semanticsUtils.registerMemoryCallbacks(applicationContext, internalLogger)
+    }
+
+    @UiThread
     internal fun createComposeWireframes(
         semanticsNode: SemanticsNode,
         density: Float,
@@ -106,7 +112,8 @@ internal class RootSemanticsNodeMapper(
         mappingContext: MappingContext,
         internalLogger: InternalLogger
     ) {
-        if (semanticsUtils.isNodePositionUnavailable(semanticsNode)) {
+        val children = semanticsNode.children
+        if (semanticsUtils.isNodePositionUnavailable(semanticsNode, isLeafNode = children.isEmpty())) {
             // If we cant get the real position, we skip the node.
             // This is to prevent visual artifacts of leaf nodes at 0,0 in the replays.
             return
@@ -138,7 +145,7 @@ internal class RootSemanticsNodeMapper(
             )
             val currentUiContext = semanticsWireframe?.uiContext ?: parentUiContext
             semanticsWireframe?.let { wireframes.addAll(it.wireframes) }
-            semanticsNode.children.forEach {
+            children.forEach {
                 createComposerWireframes(
                     semanticsNode = it,
                     touchPrivacyManager = touchPrivacyManager,

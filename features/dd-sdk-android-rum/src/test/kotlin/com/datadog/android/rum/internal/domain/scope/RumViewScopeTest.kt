@@ -21,9 +21,9 @@ import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.feature.event.ThreadDump
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
 import com.datadog.android.core.internal.utils.DdTagsUtils
-import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.heatmaps.HeatmapIdentifierRegistry
 import com.datadog.android.internal.profiling.ProfilerEvent
+import com.datadog.android.internal.profiling.ProfilingContext
 import com.datadog.android.internal.profiling.ProfilingRumContext
 import com.datadog.android.internal.profiling.quota.QuotaReason
 import com.datadog.android.internal.rum.RumContext
@@ -86,6 +86,7 @@ import com.datadog.android.rum.model.VitalOperationStepEvent
 import com.datadog.android.rum.operations.FailureReason
 import com.datadog.android.rum.utils.config.GlobalRumMonitorTestConfiguration
 import com.datadog.android.rum.utils.forge.Configurator
+import com.datadog.android.rum.utils.withProfilingContext
 import com.datadog.android.utils.verifyApiUsage
 import com.datadog.android.utils.verifyLog
 import com.datadog.tools.unit.annotations.TestConfigurationsProvider
@@ -373,7 +374,7 @@ internal class RumViewScopeTest {
         fakeEventTime = Time(fakeTimestamp, fakeNanos)
         fakeAttributes = forge.exhaustiveAttributes()
         fakeKey = forge.getForgery()
-        fakeEvent = mockEvent()
+        fakeEvent = RumRawEvent.WebViewEvent(fakeEventTime)
         fakeUrl = fakeKey.url.replace('.', '/')
 
         fakeSlowRecords = forge.aList {
@@ -592,7 +593,7 @@ internal class RumViewScopeTest {
 
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -609,7 +610,7 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -691,13 +692,13 @@ internal class RumViewScopeTest {
     ) {
         // When
         val result = testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime()),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = laterEventTime(), instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         val result2 = testedScope.handleEvent(
-            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -2739,7 +2740,6 @@ internal class RumViewScopeTest {
     fun `M returns null W handleEvent(any) on stopped view {no pending event}`() {
         // Given
         testedScope.stopped = true
-        fakeEvent = mock()
 
         // When
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2758,7 +2758,6 @@ internal class RumViewScopeTest {
         val fakeSessionReplayContext = forge.exhaustiveAttributes()
             .apply { put(testedScope.viewId, forge.aBool()) }
         testedScope.stopped = true
-        fakeEvent = mock()
 
         // When
         testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2780,7 +2779,6 @@ internal class RumViewScopeTest {
         // Given
         testedScope.stopped = true
         testedScope.pendingActionCount = pendingEvents
-        fakeEvent = mock()
 
         // When
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2802,7 +2800,6 @@ internal class RumViewScopeTest {
         // Given
         testedScope.stopped = true
         testedScope.pendingResourceCount = pendingEvents
-        fakeEvent = mock()
 
         // When
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2824,7 +2821,6 @@ internal class RumViewScopeTest {
         // Given
         testedScope.stopped = true
         testedScope.pendingErrorCount = pendingEvents
-        fakeEvent = mock()
 
         // When
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -2846,7 +2842,6 @@ internal class RumViewScopeTest {
         // Given
         testedScope.stopped = true
         testedScope.pendingLongTaskCount = pendingEvents
-        fakeEvent = mock()
 
         // When
         val result = testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
@@ -3700,6 +3695,59 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M drop previous Resource W handleEvent(StartResource) {same key}`(
+        @StringForgery key: String,
+        @Forgery method: RumResourceMethod,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") url: String
+    ) {
+        // Given
+        testedScope.pendingResourceCount = 0
+        val fakeStartResource = RumRawEvent.StartResource(key, url, method, emptyMap(), eventTime = fakeEventTime)
+        testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+        val previousResourceScope = testedScope.activeResourceScopes[key] as RumResourceScope
+
+        // When
+        val result = testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertThat(result).isSameAs(testedScope)
+        assertThat(testedScope.pendingResourceCount).isEqualTo(1)
+        assertThat(testedScope.activeResourceScopes).hasSize(1)
+        assertThat(testedScope.activeResourceScopes[key]).isNotSameAs(previousResourceScope)
+        verify(mockNetworkSettledMetricResolver).resourceWasDropped(previousResourceScope.resourceId)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.USER,
+            RumViewScope.DUPLICATE_RESOURCE_KEY_WARNING.format(Locale.US, url)
+        )
+    }
+
+    @Test
+    fun `M complete stopped view W handleEvent(ResourceSent) {resource started twice with same key}`(
+        @StringForgery key: String,
+        @Forgery method: RumResourceMethod,
+        @StringForgery(regex = "http(s?)://[a-z]+\\.com/[a-z]+") url: String,
+        forge: Forge
+    ) {
+        // Given
+        testedScope.pendingResourceCount = 0
+        val fakeStartResource = RumRawEvent.StartResource(key, url, method, emptyMap(), eventTime = fakeEventTime)
+        repeat(2) {
+            testedScope.handleEvent(fakeStartResource, fakeDatadogContext, mockEventWriteScope, mockWriter)
+        }
+        testedScope.activeResourceScopes.clear()
+        testedScope.stopped = true
+        val fakeResourceSent = forge.getForgery<RumRawEvent.ResourceSent>().copy(viewId = testedScope.viewId)
+
+        // When
+        val result = testedScope.handleEvent(fakeResourceSent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        assertThat(testedScope.pendingResourceCount).isEqualTo(0)
+        assertThat(result).isNull()
+    }
+
+    @Test
     fun `M decrease pending Resource W handleEvent(ResourceDropped) on active view`(
         @LongForgery(1) pending: Long,
         forge: Forge
@@ -4350,6 +4398,118 @@ internal class RumViewScopeTest {
         // Then — the profile must not reference an ANR error id that RUM never ingested.
         verify(mockWriter).write(eq(mockEventBatchWriter), any(), eq(EventType.DEFAULT))
         verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumAnrEvent>())
+    }
+
+    @Test
+    fun `M send RumOomErrorEvent to profiling W handleEvent(AddError) {fatal OutOfMemoryError}`(
+        @Forgery fakeSource: RumErrorSource,
+        @StringForgery fakeStacktrace: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeThrowable = OutOfMemoryError()
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            "OutOfMemoryError",
+            fakeSource,
+            fakeThrowable,
+            fakeStacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            eventTime = fakeEventTime
+        )
+        val expectedTimestamp = resolveExpectedTimestamp(fakeEvent.eventTime.timestamp)
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then — best-effort signal sent immediately (fatal crash has no onSuccess callback)
+        argumentCaptor<ProfilerEvent.RumOomErrorEvent> {
+            verify(mockProfilingFeatureScope).sendEvent(capture())
+            assertThat(firstValue.id).isNotEmpty()
+            assertThat(firstValue.timestamp).isEqualTo(expectedTimestamp)
+            assertThat(firstValue.rumContext).isEqualTo(
+                ProfilingRumContext(
+                    applicationId = fakeParentContext.applicationId,
+                    sessionId = fakeParentContext.sessionId,
+                    viewId = testedScope.viewId,
+                    viewName = fakeKey.name
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `M send RumOomErrorEvent to profiling W handleEvent(AddError) {fatal wrapped OutOfMemoryError}`(
+        @Forgery fakeSource: RumErrorSource,
+        @StringForgery fakeStacktrace: String,
+        @StringForgery fakeOuterMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException(fakeOuterMessage, OutOfMemoryError())
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            fakeOuterMessage,
+            fakeSource,
+            fakeThrowable,
+            fakeStacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            eventTime = fakeEventTime
+        )
+        val expectedTimestamp = resolveExpectedTimestamp(fakeEvent.eventTime.timestamp)
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ProfilerEvent.RumOomErrorEvent> {
+            verify(mockProfilingFeatureScope).sendEvent(capture())
+            assertThat(firstValue.id).isNotEmpty()
+            assertThat(firstValue.timestamp).isEqualTo(expectedTimestamp)
+            assertThat(firstValue.rumContext).isEqualTo(
+                ProfilingRumContext(
+                    applicationId = fakeParentContext.applicationId,
+                    sessionId = fakeParentContext.sessionId,
+                    viewId = testedScope.viewId,
+                    viewName = fakeKey.name
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `M not send RumOomErrorEvent to profiling W handleEvent(AddError) {fatal but not OutOfMemoryError}`(
+        @StringForgery fakeMessage: String,
+        @Forgery fakeSource: RumErrorSource,
+        @StringForgery fakeStacktrace: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeThrowable = RuntimeException("not an OOM")
+        testedScope.activeActionScope = mockActionScope
+        val fakeErrorAttributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            fakeMessage,
+            fakeSource,
+            fakeThrowable,
+            fakeStacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = fakeErrorAttributes,
+            eventTime = fakeEventTime
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, fakeDatadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        verify(mockProfilingFeatureScope, never()).sendEvent(isA<ProfilerEvent.RumOomErrorEvent>())
     }
 
     @Test
@@ -6009,10 +6169,10 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6033,10 +6193,10 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6058,17 +6218,12 @@ internal class RumViewScopeTest {
         // Given
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6092,17 +6247,12 @@ internal class RumViewScopeTest {
         // Given — the quota reason is stamped with a different session than the current one
         testedScope.activeActionScope = null
         fakeEvent = RumRawEvent.AddLongTask(durationNs, target, eventTime = fakeEventTime)
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6126,10 +6276,10 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6154,10 +6304,10 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6186,17 +6336,12 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6227,17 +6372,12 @@ internal class RumViewScopeTest {
             attributes = emptyMap(),
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6321,10 +6461,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6360,10 +6500,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6399,10 +6539,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6440,17 +6580,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6485,10 +6620,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
@@ -6522,10 +6657,10 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
@@ -6560,17 +6695,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
@@ -6607,17 +6737,12 @@ internal class RumViewScopeTest {
             attributes = attributes,
             eventTime = fakeEventTime
         )
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
@@ -6631,19 +6756,416 @@ internal class RumViewScopeTest {
     }
 
     @Test
+    fun `M set profiling status RUNNING in ErrorEvent W handleEvent(AddError) {fatal OOM, OOM trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            assertThat(firstValue as ErrorEvent)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M set profiling status RUNNING in ErrorEvent W handleEvent(AddError) {fatal wrapped OOM, trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = RuntimeException(fakeOuterMessage, OutOfMemoryError(fakeOomMessage))
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            assertThat(firstValue as ErrorEvent)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M set profiling status RUNNING in ErrorEvent W handleEvent(AddError) {non-fatal OOM, OOM trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = false,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M set profiling RUNNING in ErrorEvent W handleEvent(AddError) {non-fatal wrapped OOM, trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOuterMessage: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = IllegalStateException(fakeOuterMessage, OutOfMemoryError(fakeOomMessage))
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = false,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {fatal OOM, OOM trigger not registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = true,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = false)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(2)).write(eq(mockEventBatchWriter), capture(), eq(EventType.CRASH))
+            assertThat(firstValue as ErrorEvent).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {non-fatal OOM, OOM trigger not registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = false,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = false)
+        )
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<ErrorEvent> {
+            verify(mockWriter).write(eq(mockEventBatchWriter), capture(), eq(EventType.DEFAULT))
+            assertThat(firstValue).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {OOM, profiling context absent}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        @BoolForgery fakeIsFatal: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = fakeIsFatal,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.copy(
+            featuresContext = fakeDatadogContext.featuresContext - Feature.PROFILING_FEATURE_NAME
+        )
+        val expectedEventType = if (fakeIsFatal) EventType.CRASH else EventType.DEFAULT
+        val expectedWrites = if (fakeIsFatal) 2 else 1
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(expectedWrites)).write(eq(mockEventBatchWriter), capture(), eq(expectedEventType))
+            assertThat(firstValue as ErrorEvent).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M not set profiling status in ErrorEvent W handleEvent(AddError) {non-OOM error, OOM trigger registered}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeErrorMessage: String,
+        @BoolForgery fakeIsFatal: Boolean,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = RuntimeException(fakeErrorMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = fakeIsFatal,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(isOomTriggerRegistered = true)
+        )
+        val expectedEventType = if (fakeIsFatal) EventType.CRASH else EventType.DEFAULT
+        val expectedWrites = if (fakeIsFatal) 2 else 1
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(expectedWrites)).write(eq(mockEventBatchWriter), capture(), eq(expectedEventType))
+            assertThat(firstValue as ErrorEvent).hasNoProfiling()
+        }
+    }
+
+    @Test
+    fun `M set profiling STOPPED with quotaReason W handleEvent(AddError) {OOM, quota denied}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        @BoolForgery fakeIsFatal: Boolean,
+        @Forgery fakeQuotaReason: QuotaReason,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = fakeIsFatal,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
+        )
+        val expectedEventType = if (fakeIsFatal) EventType.CRASH else EventType.DEFAULT
+        val expectedWrites = if (fakeIsFatal) 2 else 1
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(expectedWrites)).write(eq(mockEventBatchWriter), capture(), eq(expectedEventType))
+            assertThat(firstValue as ErrorEvent)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.STOPPED)
+                .hasProfilingQuotaReason(fakeQuotaReason)
+        }
+    }
+
+    @Test
+    fun `M set profiling RUNNING W handleEvent(AddError) {OOM, stale quota denial}`(
+        @StringForgery message: String,
+        @Forgery source: RumErrorSource,
+        @StringForgery stacktrace: String,
+        @StringForgery fakeOomMessage: String,
+        @BoolForgery fakeIsFatal: Boolean,
+        @Forgery fakeQuotaReason: QuotaReason,
+        @StringForgery fakeOtherSessionId: String,
+        forge: Forge
+    ) {
+        // Given
+        val throwable = OutOfMemoryError(fakeOomMessage)
+        testedScope.activeActionScope = mockActionScope
+        val attributes = forge.exhaustiveAttributes(excludedKeys = fakeAttributes.keys)
+        fakeEvent = RumRawEvent.AddError(
+            message,
+            source,
+            throwable,
+            stacktrace,
+            isFatal = fakeIsFatal,
+            threads = emptyList(),
+            attributes = attributes,
+            eventTime = fakeEventTime
+        )
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isOomTriggerRegistered = true,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
+        )
+        val expectedEventType = if (fakeIsFatal) EventType.CRASH else EventType.DEFAULT
+        val expectedWrites = if (fakeIsFatal) 2 else 1
+
+        // When
+        testedScope.handleEvent(fakeEvent, datadogContext, mockEventWriteScope, mockWriter)
+
+        // Then
+        argumentCaptor<Any> {
+            verify(mockWriter, times(expectedWrites)).write(eq(mockEventBatchWriter), capture(), eq(expectedEventType))
+            assertThat(firstValue as ErrorEvent)
+                .hasProfilingStatus(ErrorEvent.ProfilingStatus.RUNNING)
+                .hasProfilingQuotaReason(null)
+        }
+    }
+
+    @Test
     fun `M set profiling status RUNNING in ViewEvent W handleEvent(StartView) {profiler running}`(
         @Forgery key: RumScopeKey
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to true))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = true
+            )
         )
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6661,15 +7183,15 @@ internal class RumViewScopeTest {
         @Forgery key: RumScopeKey
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(Feature.PROFILING_FEATURE_NAME, mapOf(FeatureContextKeys.PROFILER_IS_RUNNING to false))
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false
+            )
         )
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6688,22 +7210,17 @@ internal class RumViewScopeTest {
         @Forgery fakeQuotaReason: QuotaReason
     ) {
         // Given
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeParentContext.sessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeParentContext.sessionId
+            )
         )
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -6724,22 +7241,17 @@ internal class RumViewScopeTest {
         @StringForgery fakeOtherSessionId: String
     ) {
         // Given — the quota reason is stamped with a different session than the current one
-        val datadogContext = fakeDatadogContext.copy(
-            featuresContext = fakeDatadogContext.featuresContext.toMutableMap().apply {
-                put(
-                    Feature.PROFILING_FEATURE_NAME,
-                    mapOf(
-                        FeatureContextKeys.PROFILER_IS_RUNNING to false,
-                        FeatureContextKeys.PROFILING_QUOTA_REASON to fakeQuotaReason,
-                        FeatureContextKeys.PROFILING_QUOTA_SESSION_ID to fakeOtherSessionId
-                    )
-                )
-            }
+        val datadogContext = fakeDatadogContext.withProfilingContext(
+            ProfilingContext(
+                isProfilerRunning = false,
+                quotaDeniedReason = fakeQuotaReason,
+                quotaDeniedSessionId = fakeOtherSessionId
+            )
         )
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(key, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             datadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8203,7 +8715,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8272,7 +8784,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8317,7 +8829,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8347,13 +8859,13 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey1, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey2, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8374,7 +8886,7 @@ internal class RumViewScopeTest {
 
         // When
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -8434,7 +8946,7 @@ internal class RumViewScopeTest {
             mockWriter
         )
         testedScope.handleEvent(
-            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime),
+            RumRawEvent.StartView(fakeOtherKey, emptyMap(), eventTime = fakeEventTime, instrumentationType = null),
             fakeDatadogContext,
             mockEventWriteScope,
             mockWriter
@@ -11003,12 +11515,6 @@ internal class RumViewScopeTest {
         return attributes to expectedAttributes
     }
 
-    private fun mockEvent(): RumRawEvent {
-        val event: RumRawEvent = mock()
-        whenever(event.eventTime) doReturn fakeEventTime
-        return event
-    }
-
     private fun extractWriter(scope: RumViewScope): RumViewEventWriter {
         val field = RumViewScope::class.java.getDeclaredField("rumViewEventWriter")
         field.isAccessible = true
@@ -11089,6 +11595,7 @@ internal class RumViewScopeTest {
         key = key,
         eventTime = eventTime,
         initialAttributes = initialAttributes,
+        instrumentationType = null,
         viewChangedListener = viewChangedListener,
         firstPartyHostHeaderTypeResolver = firstPartyHostHeaderTypeResolver,
         cpuVitalMonitor = cpuVitalMonitor,
@@ -11150,7 +11657,8 @@ internal class RumViewScopeTest {
                     RumRawEvent.StartView(
                         key = fakeKey,
                         attributes = emptyMap(),
-                        eventTime = eventTime
+                        eventTime = eventTime,
+                        instrumentationType = null
                     ),
                     fakeKey
                 )

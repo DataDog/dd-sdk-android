@@ -21,6 +21,9 @@ internal class SessionReplayLifecycleCallback(
 
     internal val currentActiveWindows = WeakHashMap<Window, Any?>()
 
+    private val fragmentLifecycleCallback = RecorderFragmentLifecycleCallback(this)
+    private val registeredActivities = WeakHashMap<FragmentActivity, Any?>()
+
     fun setCurrentWindow(activity: Activity) {
         activity.window?.let {
             currentActiveWindows[it] = null
@@ -28,15 +31,23 @@ internal class SessionReplayLifecycleCallback(
     }
 
     fun registerFragmentLifecycleCallbacks(activity: Activity) {
-        if (activity is FragmentActivity) {
+        if (activity is FragmentActivity && !registeredActivities.containsKey(activity)) {
             // we need to register before the activity resumes to catch all the fragments
             // added even before the activity resumes
-            val lifecycleCallback = RecorderFragmentLifecycleCallback(this)
             activity.supportFragmentManager.registerFragmentLifecycleCallbacks(
-                lifecycleCallback,
+                fragmentLifecycleCallback,
                 true
             )
+            registeredActivities[activity] = null
         }
+    }
+
+    @MainThread
+    override fun unregisterFragmentLifecycleCallbacks() {
+        registeredActivities.keys.forEach {
+            it.supportFragmentManager.unregisterFragmentLifecycleCallbacks(fragmentLifecycleCallback)
+        }
+        registeredActivities.clear()
     }
 
     override fun onWindowsAdded(windows: List<Window>) {
