@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.BuildConfigPropertiesKeys
 import com.datadog.gradle.config.GradlePropertiesKeys
@@ -42,19 +43,31 @@ plugins {
 }
 
 createJsonModelsGenerationTask("generateRemoteConfigModelsFromJson") {
-    inputDirPath = "src/main/json/rc"
-    targetPackageName = "com.datadog.android.core.internal.remote.model"
-    ignoredFiles = listOf("mobile.json", "last_used_record.json")
-    inputNameMapping = mapOf("android.json" to "RemoteConfiguration")
+    inputDir.set(layout.projectDirectory.dir("src/main/json/rc"))
+    targetPackageName.set("com.datadog.android.core.internal.remote.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(
+                file = inputDir.file("android.json").get().asFile,
+                nameOverride = "RemoteConfiguration"
+            )
+        )
+    )
 }
 
 // Separate task: only this model is internal, RemoteConfiguration is used by other modules.
 createJsonModelsGenerationTask("generateRemoteConfigLastUsedRecordModelFromJson") {
-    inputDirPath = "src/main/json/rc"
-    targetPackageName = "com.datadog.android.core.internal.remote.model"
-    ignoredFiles = listOf("android.json", "mobile.json")
-    inputNameMapping = mapOf("last_used_record.json" to "RemoteConfigLastUsedRecord")
-    internalModels.set(true)
+    inputDir.set(layout.projectDirectory.dir("src/main/json/rc"))
+    targetPackageName.set("com.datadog.android.core.internal.remote.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(
+                file = inputDir.file("last_used_record.json").get().asFile,
+                nameOverride = "RemoteConfigLastUsedRecord",
+                internalVisibility = true
+            )
+        )
+    )
 }
 
 /**

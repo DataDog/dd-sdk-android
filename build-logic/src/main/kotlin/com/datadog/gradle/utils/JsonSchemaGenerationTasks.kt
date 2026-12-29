@@ -68,24 +68,12 @@ fun Project.createJsonModelsGenerationTask(
     action: GenerateJsonSchemaTask.() -> Unit
 ) {
     val task = tasks.register<GenerateJsonSchemaTask>(taskName) {
-        inputNameMapping.convention(emptyMap())
-        schemasWithoutConstructorDefaults.convention(emptyList())
-        ignoredFiles.convention(emptyList())
-        inputDirPath.convention("")
         targetPackageName.convention("")
         extraInputWatchDir.convention(null)
-
-        action()
-
         destinationGenDirectory.set(
             layout.buildDirectory.dir(Paths.get("generated", taskName).toString())
         )
-        inputDir.set(layout.projectDirectory.dir(inputDirPath))
-        inputFiles.from(
-            inputDir.map {
-                it.asFileTree.matching { include { it.file.isFile && it.file.extension == "json" } }
-            }
-        )
+        action()
     }
 
     lifecycleTask(

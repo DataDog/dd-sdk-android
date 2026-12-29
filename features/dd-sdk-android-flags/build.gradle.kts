@@ -4,6 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.registerFeatureFlagsFixturesTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -38,9 +39,24 @@ plugins {
 }
 
 createJsonModelsGenerationTask("generateFlagsInternalModelsFromJson") {
-    inputDirPath = "src/main/json/flags"
-    targetPackageName = "com.datadog.android.flags.internal.model"
-    internalModels.set(true)
+    inputDir.set(layout.projectDirectory.dir("src/main/json/flags"))
+    targetPackageName.set("com.datadog.android.flags.internal.model")
+    inputFiles.set(
+        listOf(
+            "assignment-authorization-error-response.json",
+            "assignment.json",
+            "assignments-response.json",
+            "exposure-event-schema.json",
+            "flag-evaluation-schema.json",
+            "flags-state.json",
+            "precomputed-assignments-request.json"
+        ).map { file ->
+            ModelCodegenConfig(
+                file = inputDir.file(file).get().asFile,
+                internalVisibility = true
+            )
+        }
+    )
 }
 
 android {

@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
@@ -122,8 +123,17 @@ tasks.register("cloneSessionReplaySchemas") {
 }
 
 createJsonModelsGenerationTask("generateSessionReplayModels") {
-    inputDirPath = "src/main/json/schemas"
-    targetPackageName = "com.datadog.android.sessionreplay.model"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/schemas"))
+    targetPackageName.set("com.datadog.android.sessionreplay.model")
+    inputFiles.set(
+        listOf(
+            "resource-hashes-entry.json",
+            "resource-metadata-schema.json",
+            "session-replay-mobile-schema.json"
+        ).map { file ->
+            ModelCodegenConfig(file = inputDir.file(file).get().asFile)
+        }
+    )
 }
 
 datadogBuild {

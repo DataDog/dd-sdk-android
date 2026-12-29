@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
@@ -137,46 +138,71 @@ createRumEventsFormatCloneTask("cloneTelemetrySchema") {
 }
 
 createJsonModelsGenerationTask("generateRumModelsFromJson") {
-    inputDirPath = "src/main/json/rum"
-    targetPackageName = "com.datadog.android.rum.model"
-    schemasWithoutConstructorDefaults = listOf("view_update-schema.json")
-    ignoredFiles = listOf(
-        "_common-schema.json",
-        "_action-child-schema.json",
-        "_graphql-schema.json",
-        "_perf-metric-schema.json",
-        "_profiling-internal-context-schema.json",
-        "_rect-schema.json",
-        "_trace-schema.json",
-        "_view-container-schema.json",
-        "_view-accessibility-schema.json",
-        "_view-performance-schema.json",
-        "_view-properties-schema.json",
-        "_vital-common-schema.json"
-    )
-    inputNameMapping = mapOf(
-        "action-schema.json" to "ActionEvent",
-        "error-schema.json" to "ErrorEvent",
-        "resource-schema.json" to "ResourceEvent",
-        "view-schema.json" to "ViewEvent",
-        "view_update-schema.json" to "ViewUpdateEvent",
-        "long_task-schema.json" to "LongTaskEvent",
-        "vital-app-launch-schema.json" to "VitalAppLaunchEvent",
-        "vital-operation-step-schema.json" to "VitalOperationStepEvent",
-        "timeseries-memory-schema.json" to "TimeseriesMemoryEvent",
-        "timeseries-cpu-schema.json" to "TimeseriesCpuEvent"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/rum"))
+    targetPackageName.set("com.datadog.android.rum.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(
+                file = inputDir.file("action-schema.json").get().asFile,
+                nameOverride = "ActionEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("error-schema.json").get().asFile,
+                nameOverride = "ErrorEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("resource-schema.json").get().asFile,
+                nameOverride = "ResourceEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("view-schema.json").get().asFile,
+                nameOverride = "ViewEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("long_task-schema.json").get().asFile,
+                nameOverride = "LongTaskEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("vital-app-launch-schema.json").get().asFile,
+                nameOverride = "VitalAppLaunchEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("vital-operation-step-schema.json").get().asFile,
+                nameOverride = "VitalOperationStepEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("timeseries-memory-schema.json").get().asFile,
+                nameOverride = "TimeseriesMemoryEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("timeseries-cpu-schema.json").get().asFile,
+                nameOverride = "TimeseriesCpuEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("view_update-schema.json").get().asFile,
+                nameOverride = "ViewUpdateEvent",
+                generateConstructorDefaults = false
+            )
+        )
     )
 }
 
 createJsonModelsGenerationTask("generateTelemetryModelsFromJson") {
-    inputDirPath = "src/main/json/telemetry"
-    targetPackageName = "com.datadog.android.telemetry.model"
-    ignoredFiles = listOf(
-        "_common-schema.json"
-    )
-    inputNameMapping = mapOf(
-        "debug-schema.json" to "TelemetryDebugEvent",
-        "error-schema.json" to "TelemetryErrorEvent"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/telemetry"))
+    targetPackageName.set("com.datadog.android.telemetry.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(file = inputDir.file("configuration-schema.json").get().asFile),
+            ModelCodegenConfig(
+                file = inputDir.file("debug-schema.json").get().asFile,
+                nameOverride = "TelemetryDebugEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("error-schema.json").get().asFile,
+                nameOverride = "TelemetryErrorEvent"
+            ),
+            ModelCodegenConfig(file = inputDir.file("usage-schema.json").get().asFile)
+        )
     )
 }
 

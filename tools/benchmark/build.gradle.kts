@@ -4,6 +4,7 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.config.AndroidConfig
 import com.datadog.gradle.config.PublishingDestination
 import com.datadog.gradle.config.configureCompileSdk
@@ -56,8 +57,13 @@ dependencies {
 }
 
 createJsonModelsGenerationTask("generateTraceModelsFromJson") {
-    inputDirPath = "src/main/json"
-    targetPackageName = "com.datadog.benchmark.internal.model"
+    inputDir.set(layout.projectDirectory.dir("src/main/json"))
+    targetPackageName.set("com.datadog.benchmark.internal.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(file = inputDir.file("span-schema.json").get().asFile)
+        )
+    )
 }
 
 datadogBuild {
