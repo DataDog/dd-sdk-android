@@ -350,11 +350,11 @@ internal open class TracingInterceptorNonDdTracerNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )
@@ -487,11 +487,11 @@ internal open class TracingInterceptorNonDdTracerNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )
@@ -800,11 +800,11 @@ internal open class TracingInterceptorNonDdTracerNotSendingSpanTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     fakeOrigin
                 )

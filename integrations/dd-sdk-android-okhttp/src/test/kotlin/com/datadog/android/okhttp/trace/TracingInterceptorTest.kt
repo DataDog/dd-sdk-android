@@ -404,11 +404,11 @@ internal open class TracingInterceptorTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -462,11 +462,11 @@ internal open class TracingInterceptorTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -608,11 +608,11 @@ internal open class TracingInterceptorTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -661,11 +661,11 @@ internal open class TracingInterceptorTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )
@@ -1163,11 +1163,11 @@ internal open class TracingInterceptorTest {
             assertThat(lastValue.headers)
                 .hasTraceParentHeader(
                     fakeTraceIdAsString,
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false
                 )
                 .hasTraceStateHeaderWithOnlyDatadogVendorValues(
-                    mockSpan.context().spanId.toString(),
+                    mockSpan.context().spanId,
                     isSampled = false,
                     getExpectedOrigin()
                 )

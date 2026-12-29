@@ -9,11 +9,12 @@ package com.datadog.android.okhttp.utils.assertj
 import okhttp3.Headers
 import org.assertj.core.api.AbstractAssert
 import org.assertj.core.api.Assertions.assertThat
+import java.util.Locale
 
 internal class HeadersAssert(actual: Headers) :
     AbstractAssert<HeadersAssert, Headers>(actual, HeadersAssert::class.java) {
 
-    fun hasTraceParentHeader(traceId: String, spanId: String, isSampled: Boolean): HeadersAssert {
+    fun hasTraceParentHeader(traceId: String, spanId: Long, isSampled: Boolean): HeadersAssert {
         val expected = createTraceParentHeader(traceId, spanId, isSampled)
         return hasHeader(TRACEPARENT_HEADER_NAME, expected)
     }
@@ -36,7 +37,7 @@ internal class HeadersAssert(actual: Headers) :
     }
 
     fun hasTraceStateHeaderWithOnlyDatadogVendorValues(
-        spanId: String,
+        spanId: Long,
         isSampled: Boolean,
         origin: String? = null
     ): HeadersAssert {
@@ -79,7 +80,7 @@ internal class HeadersAssert(actual: Headers) :
 
             val expectedTags = mutableMapOf(
                 "s" to if (isSampled) "1" else "0",
-                "p" to spanId.padStart(length = 16, padChar = '0')
+                "p" to SPAN_ID_HEX_FORMAT.format(Locale.US, spanId)
             ).apply {
                 if (origin != null) put("o", origin)
             }
@@ -99,12 +100,12 @@ internal class HeadersAssert(actual: Headers) :
 
     private fun createTraceParentHeader(
         traceId: String,
-        spanId: String,
+        spanId: Long,
         isSampled: Boolean
     ): String {
         // https://www.w3.org/TR/trace-context/#traceparent-header
         val paddedTraceId = traceId.padStart(length = 32, padChar = '0')
-        val paddedSpanId = spanId.padStart(length = 16, padChar = '0')
+        val paddedSpanId = SPAN_ID_HEX_FORMAT.format(Locale.US, spanId)
         val flags = if (isSampled) "01" else "00"
         return "00-$paddedTraceId-$paddedSpanId-$flags"
     }
@@ -113,6 +114,7 @@ internal class HeadersAssert(actual: Headers) :
 
         private const val TRACEPARENT_HEADER_NAME = "traceparent"
         private const val TRACESTATE_HEADER_NAME = "tracestate"
+        private const val SPAN_ID_HEX_FORMAT = "%016x"
 
         /**
          * Create assertion for [Headers].
