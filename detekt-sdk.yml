@@ -5,19 +5,7 @@ comments:
 
 datadog:
   active: true
-  excludes:
-    - '**/build/**'
-    - '**/build-logic/**'
-    - '**/test/**'
-    - '**/testDebug/**'
-    - '**/testRelease/**'
-    - '**/androidTest/**'
-    - '**/testFixtures/**'
-    - '**/*.kts'
-    - '**/instrumented/**'
-    - '**/reliability/**'
-    - '**/sample/**'
-    - '**/tools/**'
+  includes: [ '**/src/main/**' ]
   CheckInternal:
     active: true
   InvalidStringFormat:
@@ -59,19 +47,7 @@ datadog:
 
 libraries:
   active: true
-  excludes:
-    - '**/build/**'
-    - '**/build-logic/**'
-    - '**/test/**'
-    - '**/testDebug/**'
-    - '**/testRelease/**'
-    - '**/androidTest/**'
-    - '**/testFixtures/**'
-    - '**/*.kts'
-    - '**/instrumented/**'
-    - '**/reliability/**'
-    - '**/sample/**'
-    - '**/tools/**'
+  includes: ['**/src/main/**']
   ForbiddenPublicDataClass:
     active: true
     ignoreAnnotated: ['InternalApi']
