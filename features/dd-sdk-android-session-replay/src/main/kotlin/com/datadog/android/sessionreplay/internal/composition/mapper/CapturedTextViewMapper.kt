@@ -20,6 +20,7 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
+import androidx.core.text.PrecomputedTextCompat
 import androidx.core.text.TextDirectionHeuristicCompat
 import androidx.core.text.TextDirectionHeuristicsCompat
 import com.datadog.android.api.InternalLogger
@@ -34,6 +35,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedTruncation
 import com.datadog.android.internal.sessionreplay.composition.CapturedVerticalAlignment
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.utils.densityNormalized
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.CaptureWorkToken
@@ -47,6 +49,7 @@ import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
+import java.util.Locale
 
 /**
  * Copies masked text and native styling on the UI thread for wireframe construction on the worker.
@@ -69,6 +72,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
 
     // The mapper belongs to one recording session and is accessed by UI-thread traversal.
     private var hasReportedUnsupportedFont = false
+    private val hintRasters = CapturedHintRasterCache()
 
     override fun map(view: T, mappingContext: CapturedMappingContext): CapturedViewMapperResult =
         capture(view, mappingContext).map(mappingContext)
@@ -145,7 +149,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
         if (view.height <= 0) return null
         val hint = CapturedHintLayout(
             text = text.value,
-            paint = copyHintPaint(view, text.isMasked),
+            paint = CapturedHintPaint(copyHintPaint(view, text.isMasked)),
             width = view.width,
             height = view.height,
             paddingLeft = view.compoundPaddingLeft,
@@ -171,20 +175,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
             },
             internalLogger = internalLogger
         )
-        val identity = mappingContext.identityFactory.imageWireframe(
-            mappingContext.identityFactory.layer(mappingContext.ownerIdentity, "finite-hint")
-        )
-        mappingContext.pendingPixelCaptureSink.register(
-            PendingPixelCapture(
-                wireframeIdentity = identity,
-                ownerIdentity = mappingContext.ownerIdentity,
-                bitmap = null,
-                skipsTextDetection = true,
-                failure = PixelFailure.OMIT,
-                renderBitmap = { token -> hint.renderBitmap(token) }
-            )
-        )
-        return CapturedWireframe.Pixel(identity = identity, bounds = bounds, resource = PixelResource.Unresolved)
+        return registerHintCapture(hint, mappingContext, bounds, hintRasters)
     }
 
     private fun copyHintPaint(view: T, isMasked: Boolean): TextPaint {
@@ -477,7 +468,13 @@ internal open class CapturedTextViewMapper<T : TextView>(
             TextView.TEXT_DIRECTION_LTR -> TextDirectionHeuristicsCompat.LTR
             TextView.TEXT_DIRECTION_RTL -> TextDirectionHeuristicsCompat.RTL
             TextView.TEXT_DIRECTION_ANY_RTL -> TextDirectionHeuristicsCompat.ANYRTL_LTR
-            TextView.TEXT_DIRECTION_LOCALE -> TextDirectionHeuristicsCompat.LOCALE
+            TextView.TEXT_DIRECTION_LOCALE -> if (
+                TextUtils.getLayoutDirectionFromLocale(Locale.getDefault()) == View.LAYOUT_DIRECTION_RTL
+            ) {
+                TextDirectionHeuristicsCompat.RTL
+            } else {
+                TextDirectionHeuristicsCompat.LTR
+            }
             TextView.TEXT_DIRECTION_FIRST_STRONG_LTR -> TextDirectionHeuristicsCompat.FIRSTSTRONG_LTR
             TextView.TEXT_DIRECTION_FIRST_STRONG_RTL -> TextDirectionHeuristicsCompat.FIRSTSTRONG_RTL
             else -> if (textView.layoutDirection == TextView.LAYOUT_DIRECTION_RTL) {
@@ -496,6 +493,33 @@ internal open class CapturedTextViewMapper<T : TextView>(
         const val SERIF_FAMILY_NAME = "serif"
         const val MONOSPACE_FAMILY_NAME = "monospace"
     }
+}
+
+private fun registerHintCapture(
+    hint: CapturedHintLayout,
+    mappingContext: CapturedMappingContext,
+    bounds: CapturedBounds,
+    rasters: CapturedHintRasterCache
+): CapturedWireframe.Pixel {
+    val identity = mappingContext.identityFactory.imageWireframe(
+        mappingContext.identityFactory.layer(mappingContext.ownerIdentity, "finite-hint")
+    )
+    val owner = mappingContext.ownerIdentity
+    val keyBytes = hint.text.length * 2L
+    mappingContext.pendingPixelCaptureSink.register(
+        PendingPixelCapture(
+            wireframeIdentity = identity,
+            ownerIdentity = owner,
+            bitmap = null,
+            skipsTextDetection = true,
+            failure = PixelFailure.OMIT,
+            renderBitmap = { token ->
+                @Suppress("ThreadSafety") // Pixel processing invokes the provider on the construction worker.
+                rasters.resolve(owner, hint, keyBytes, token) { hint.renderBitmap(token) }
+            }
+        )
+    )
+    return CapturedWireframe.Pixel(identity = identity, bounds = bounds, resource = PixelResource.Unresolved)
 }
 
 private data class CapturedTextViewData(
@@ -584,10 +608,39 @@ private data class CapturedTextViewData(
     }
 }
 
+/** Measurement inputs plus glyph-drawing flags that measurement equivalence does not compare. */
+private class CapturedHintPaint(val value: TextPaint) {
+    private val metrics = PrecomputedTextCompat.Params.Builder(value).build()
+    private val color = value.color
+    private val hinting = value.hinting
+    private val alignment = value.textAlign
+    private val wordSpacing = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.wordSpacing else 0f
+    private val startHyphenEdit = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.startHyphenEdit else 0
+    private val endHyphenEdit = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.endHyphenEdit else 0
+
+    @Suppress("DEPRECATION") // Still affects glyphs on supported API levels below 36.
+    private val elegantHeight = value.isElegantTextHeight
+
+    override fun equals(other: Any?): Boolean = other is CapturedHintPaint &&
+        color == other.color && hinting == other.hinting && alignment == other.alignment &&
+        elegantHeight == other.elegantHeight && wordSpacing == other.wordSpacing &&
+        startHyphenEdit == other.startHyphenEdit && endHyphenEdit == other.endHyphenEdit &&
+        metrics == other.metrics && sameMeasurements(other)
+
+    override fun hashCode(): Int = color
+
+    private fun sameMeasurements(other: CapturedHintPaint): Boolean =
+        if (BuildSdkVersionProvider.DEFAULT.isAtLeastP) {
+            value.equalsForTextMeasurement(other.value)
+        } else {
+            metrics == other.metrics
+        }
+}
+
 /** Native glyph pixels keep finite hint wrapping independent of the replay font and line height. */
 private data class CapturedHintLayout(
     val text: String,
-    val paint: TextPaint,
+    val paint: CapturedHintPaint,
     val width: Int,
     val height: Int,
     val paddingLeft: Int,
@@ -610,7 +663,7 @@ private data class CapturedHintLayout(
         return try {
             if (!token.isValid()) return null
             val contentWidth = width - paddingLeft - paddingRight
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, contentWidth)
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint.value, contentWidth)
                 .setAlignment(alignment)
                 .setIncludePad(includeFontPadding)
                 .setLineSpacing(spacingExtra, spacingMultiplier)
