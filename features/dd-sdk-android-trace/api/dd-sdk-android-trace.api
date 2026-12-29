@@ -184,7 +184,7 @@ public final class com/datadog/android/trace/internal/net/ApmNetworkInstrumentat
 	public static final fun isDroppedPriority (Ljava/lang/Integer;)Z
 }
 
-public final class com/datadog/android/trace/internal/net/DeterministicTraceSampler : com/datadog/android/core/sampling/DeterministicSampler {
+public final class com/datadog/android/trace/internal/net/DeterministicTraceSampler : com/datadog/android/core/internal/sampling/DeterministicSampler {
 	public fun <init> (F)V
 }
 

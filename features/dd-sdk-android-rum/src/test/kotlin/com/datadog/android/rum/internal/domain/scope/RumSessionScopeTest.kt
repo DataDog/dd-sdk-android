@@ -18,7 +18,7 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.api.storage.NoOpDataWriter
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.core.internal.net.FirstPartyHostHeaderTypeResolver
-import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionStartReason

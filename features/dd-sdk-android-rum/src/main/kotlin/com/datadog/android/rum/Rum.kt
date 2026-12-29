@@ -15,7 +15,7 @@ import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
-import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent

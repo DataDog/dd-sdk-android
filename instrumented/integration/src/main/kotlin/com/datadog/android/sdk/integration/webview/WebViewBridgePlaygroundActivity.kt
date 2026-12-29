@@ -12,7 +12,6 @@ import android.util.Log
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import com.datadog.android.Datadog
-import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.okhttp.DatadogInterceptor
 import com.datadog.android.rum.ExperimentalRumApi
 import com.datadog.android.rum.Rum
@@ -53,7 +52,7 @@ internal class WebViewBridgePlaygroundActivity : AppCompatActivity() {
         // okhttp_interceptor_sample_rate, which getIsTraceSampled() reads.
         Trace.enable(RuntimeConfig.tracesConfigBuilder().build(), sdkCore)
         DatadogInterceptor.Builder(listOf("localhost"))
-            .setTraceSampleRate(DeterministicSampler.SAMPLE_ALL_RATE)
+            .setTraceSampleRate(SAMPLE_ALL_RATE)
             .build()
 
         webView = WebView(this).also { wv ->
@@ -62,5 +61,9 @@ internal class WebViewBridgePlaygroundActivity : AppCompatActivity() {
             setContentView(wv)
             wv.loadData("<html><body></body></html>", "text/html", "UTF-8")
         }
+    }
+
+    private companion object {
+        private const val SAMPLE_ALL_RATE = 100f
     }
 }

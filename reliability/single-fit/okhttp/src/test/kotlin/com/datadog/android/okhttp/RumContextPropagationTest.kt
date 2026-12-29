@@ -12,11 +12,8 @@ import com.datadog.android.api.context.AccountInfo
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.context.UserInfo
 import com.datadog.android.api.feature.Feature
-import com.datadog.android.core.sampling.DeterministicSampler.Companion.MAX_ID
-import com.datadog.android.core.sampling.DeterministicSampler.Companion.SAMPLER_HASHER
 import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.internal.rum.RumContext
-import com.datadog.android.okhttp.RumContextPropagationTest.Companion.SAMPLING_THRESHOLD
 import com.datadog.android.okhttp.tests.elmyr.OkHttpConfigurator
 import com.datadog.android.okhttp.tests.utils.unregisterGlobalRumMonitor
 import com.datadog.android.okhttp.trace.TracingInterceptor
@@ -227,22 +224,14 @@ class RumContextPropagationTest {
 
     companion object {
         /**
-         * The sample decision is made in the DeterministicSampler by the following logic:
-         * val hash = idConverter(item).SAMPLER_HASHER
-         * val threshold = (MAX_ID.toDouble() * sampleRate / SAMPLE_ALL_RATE).toULong()
-         * isSampled = hash < threshold
-         *
-         * Setting the sample rate to a constant value (50% in this test case) allows us to derive the IDs.
-         * that will either be sampled or dropped. The [SAMPLING_THRESHOLD] is the derived value.
-         * All values below the threshold will be sampled, and all values above the threshold will
-         * be dropped.
-         *
-         * isSampled = SAMPLING_THRESHOLD < MAX_ID / (2 * SAMPLE_HASHER).
+         * The sampler hashes each ID as `id * 1111111111111111111` (mod 2^64) and samples it when the
+         * hash is below a threshold proportional to the sample rate. At a 50% rate the threshold is 2^63,
+         * so the IDs from 1 to 8 are sampled and the IDs from 9 to 16 are dropped.
          */
-        private val SAMPLING_THRESHOLD: Long = (MAX_ID.toDouble() / (2.0 * SAMPLER_HASHER.toDouble())).toLong()
         private const val SAMPLE_RATE = 50f
-        private val SAMPLED_IDS = listOf(SAMPLING_THRESHOLD - 1, SAMPLING_THRESHOLD - 2)
-        private val DROPPED_IDS = listOf(SAMPLING_THRESHOLD + 1, SAMPLING_THRESHOLD + 2)
+        private const val LAST_SAMPLED_ID = 8L
+        private val SAMPLED_IDS = listOf(LAST_SAMPLED_ID - 1, LAST_SAMPLED_ID - 2)
+        private val DROPPED_IDS = listOf(LAST_SAMPLED_ID + 1, LAST_SAMPLED_ID + 2)
 
         private const val HEADER_BAGGAGE = "baggage"
         private const val HEADER_SAMPLE_PRIORITY = "x-datadog-sampling-priority"

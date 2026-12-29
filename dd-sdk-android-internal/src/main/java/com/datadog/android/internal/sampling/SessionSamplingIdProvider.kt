@@ -9,7 +9,7 @@ package com.datadog.android.internal.sampling
 private const val HEX_RADIX = 16
 
 /**
- * Extracts a numeric identifier from a RUM session ID for use as input to a [DeterministicSampler].
+ * Extracts a numeric identifier from a RUM session ID for use as input to a deterministic sampler.
  */
 object SessionSamplingIdProvider {
 

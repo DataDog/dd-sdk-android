@@ -7,7 +7,7 @@
 package com.datadog.android.trace.internal.net
 
 import androidx.annotation.FloatRange
-import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.trace.api.span.DatadogSpan
 

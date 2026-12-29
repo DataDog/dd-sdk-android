@@ -11,8 +11,8 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.configuration.HostsSanitizer
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.core.internal.utils.executeSafe
-import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.rum.RumSessionState
 import com.datadog.android.internal.sampling.DeterministicSampling
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider

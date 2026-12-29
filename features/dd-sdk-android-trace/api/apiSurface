@@ -97,7 +97,7 @@ fun com.datadog.android.core.sampling.Sampler<com.datadog.android.trace.api.span
 fun com.datadog.android.trace.api.span.DatadogSpan.finishRumAware(isSampled: Boolean, canSendSpan: Boolean, isDefaultTracer: Boolean)
 fun com.datadog.android.trace.api.span.DatadogSpanContext?.isDropped(): Boolean
 fun Int?.isDroppedPriority(): Boolean
-class com.datadog.android.trace.internal.net.DeterministicTraceSampler : com.datadog.android.core.sampling.DeterministicSampler<com.datadog.android.trace.api.span.DatadogSpan>
+class com.datadog.android.trace.internal.net.DeterministicTraceSampler : com.datadog.android.core.internal.sampling.DeterministicSampler<com.datadog.android.trace.api.span.DatadogSpan>
   constructor(sampleRate: Float)
 data class com.datadog.android.trace.internal.net.RequestTracingState
   constructor(requestInfoBuilder: com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder, isSampled: Boolean = false, span: com.datadog.android.trace.api.span.DatadogSpan? = null, sampleRate: Float? = null, isDefaultTracer: Boolean)

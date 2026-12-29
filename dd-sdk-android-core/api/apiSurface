@@ -380,6 +380,12 @@ data class com.datadog.android.core.internal.remote.model.RemoteConfigSyncMetada
   companion object 
     fun fromJson(jsonString: String): RemoteConfigSyncMetadata
     fun fromJsonObject(jsonObject: com.google.gson.JsonObject): RemoteConfigSyncMetadata
+open class com.datadog.android.core.internal.sampling.DeterministicSampler<T: Any> : com.datadog.android.core.sampling.Sampler<T>
+  constructor(idConverter: (T) -> ULong, sampleRateProvider: () -> Float)
+  constructor(idConverter: (T) -> ULong, sampleRate: Float)
+  constructor(idConverter: (T) -> ULong, sampleRate: Double)
+  override fun sample(item: T): Boolean
+  override fun getSampleRate(): Float
 interface com.datadog.android.core.internal.storage.TelemetryAwareEventBatchWriter : com.datadog.android.api.storage.EventBatchWriter
   fun write(event: com.datadog.android.api.storage.RawBatchEvent, batchMetadata: ByteArray?, eventType: com.datadog.android.api.storage.EventType, telemetryContext: com.datadog.android.internal.telemetry.TelemetryContext): Boolean
 fun Collection<ByteArray>.join(separator: ByteArray, prefix: ByteArray = ByteArray(0), suffix: ByteArray = ByteArray(0), internalLogger: com.datadog.android.api.InternalLogger): ByteArray
@@ -428,16 +434,6 @@ interface com.datadog.android.core.persistence.Serializer<T: Any>
 fun <T: Any> Serializer<T>.serializeToByteArray(model: T, internalLogger: com.datadog.android.api.InternalLogger): ByteArray?
 data class com.datadog.android.core.persistence.datastore.DataStoreContent<T: Any>
   constructor(versionCode: Int, data: T?)
-open class com.datadog.android.core.sampling.DeterministicSampler<T: Any> : Sampler<T>
-  constructor(idConverter: (T) -> ULong, sampleRateProvider: () -> Float)
-  constructor(idConverter: (T) -> ULong, sampleRate: Float)
-  constructor(idConverter: (T) -> ULong, sampleRate: Double)
-  override fun sample(item: T): Boolean
-  override fun getSampleRate(): Float
-  companion object 
-    const val SAMPLE_ALL_RATE: Float
-    const val SAMPLER_HASHER: ULong
-    const val MAX_ID: ULong
 open class com.datadog.android.core.sampling.RateBasedSampler<T: Any> : Sampler<T>
   constructor(sampleRateProvider: () -> Float)
   constructor(sampleRate: Float)
