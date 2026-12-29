@@ -18,10 +18,11 @@ import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.okhttp.internal.RumResourceAttributesProviderCompatibilityAdapter
 import com.datadog.android.okhttp.internal.buildResourceId
-import com.datadog.android.okhttp.internal.graphql.OkHttpGraphQLAdapter
 import com.datadog.android.okhttp.internal.isStreaming
 import com.datadog.android.okhttp.internal.mimeType
+import com.datadog.android.okhttp.internal.toHttpRequestInfo
 import com.datadog.android.okhttp.internal.toHttpResponseInfo
+import com.datadog.android.okhttp.internal.toOkHttpRequest
 import com.datadog.android.okhttp.trace.TracedRequestListener
 import com.datadog.android.okhttp.trace.TracingInterceptor
 import com.datadog.android.rum.GlobalRumMonitor
@@ -34,6 +35,7 @@ import com.datadog.android.rum.RumResourceKind
 import com.datadog.android.rum.RumResourceMethod
 import com.datadog.android.rum._RumInternalProxy
 import com.datadog.android.rum.internal.monitor.AdvancedNetworkRumMonitor
+import com.datadog.android.rum.internal.net.GraphQLOperationTracker
 import com.datadog.android.rum.internal.net.reportNetworkInstrumentationConfigured
 import com.datadog.android.rum.resource.ResourceHeadersExtractor
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
@@ -117,7 +119,7 @@ open class DatadogInterceptor internal constructor(
                 sdkReference = sdkCoreReference
             )
 
-    private val okHttpGraphQLAdapter = OkHttpGraphQLAdapter()
+    private val graphQLOperationTracker = GraphQLOperationTracker(sdkCoreReference)
 
     // region Interceptor
 
@@ -133,9 +135,10 @@ open class DatadogInterceptor internal constructor(
             .apply {
                 @Suppress("UnsafeThirdPartyFunctionCall") // ClassCastException can't happen here.
                 tag(UUID::class.java, UUID.randomUUID())
-                okHttpGraphQLAdapter.convertHeadersToTag(originalRequest, this, internalLogger)
             }
-            .safeBuild() ?: originalRequest
+            .safeBuild()
+            ?.let { graphQLOperationTracker.saveApolloData(it.toHttpRequestInfo(internalLogger)).toOkHttpRequest() }
+            ?: originalRequest
 
         // The chain of an application interceptor never has a connection. A network interceptor gets
         // neither a cacheResponse nor a networkResponse, so no cache delivery is reported for it.
@@ -234,15 +237,10 @@ open class DatadogInterceptor internal constructor(
             null -> RumResourceKind.NATIVE
             else -> RumResourceKind.fromMimeType(mimeType)
         }
+        val responseInfo = response.toHttpResponseInfo(sdkCore.internalLogger)
         val attributes = if (!isSampled || span == null) {
             emptyMap()
         } else {
-            val graphQLAttributes = okHttpGraphQLAdapter.readGraphQLAttributesFromTag(request)
-            val graphQLErrorAttributes = okHttpGraphQLAdapter.extractGraphQLErrorAttributes(
-                response,
-                graphQLAttributes,
-                sdkCore.internalLogger
-            )
             buildMap {
                 put(RumAttributes.TRACE_ID, span.context().traceId.toHexString())
                 put(RumAttributes.SPAN_ID, span.context().spanId.toString())
@@ -250,8 +248,12 @@ open class DatadogInterceptor internal constructor(
                     RumAttributes.RULE_PSR,
                     (traceSampler.effectiveSampleRate(span) ?: ZERO_SAMPLE_RATE) / ALL_IN_SAMPLE_RATE
                 )
-                putAll(graphQLAttributes)
-                putAll(graphQLErrorAttributes)
+                putAll(
+                    graphQLOperationTracker.loadApolloData(
+                        request.toHttpRequestInfo(sdkCore.internalLogger),
+                        responseInfo
+                    )
+                )
             }
         }
 
@@ -272,9 +274,7 @@ open class DatadogInterceptor internal constructor(
             attributes +
                 provideAttributes(sdkCore.internalLogger, request, response, null) +
                 resourceHeaderAttributes +
-                _RumInternalProxy.resolveCacheDeliveryAttributes(
-                    response.toHttpResponseInfo(sdkCore.internalLogger)
-                )
+                _RumInternalProxy.resolveCacheDeliveryAttributes(responseInfo)
         )
     }
 
