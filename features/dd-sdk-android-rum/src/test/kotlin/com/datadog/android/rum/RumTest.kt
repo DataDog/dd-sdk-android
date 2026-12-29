@@ -13,7 +13,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.core.InternalSdkCore
-import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.core.sampling.RateBasedSampler
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.rum.internal.RumFeature

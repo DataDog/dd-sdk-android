@@ -9,7 +9,7 @@ package com.datadog.android.profiling.internal
 import android.app.Application
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
-import com.datadog.android.core.sampling.DeterministicSampler
+import com.datadog.android.core.internal.sampling.DeterministicSampler
 import com.datadog.android.internal.sampling.SessionSamplingIdProvider
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.profiling.forge.Configurator

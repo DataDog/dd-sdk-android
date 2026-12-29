@@ -1322,6 +1322,14 @@ public final class com/datadog/android/core/internal/remote/model/RemoteConfigur
 	public final fun fromJson (Ljava/lang/String;)Lcom/datadog/android/core/internal/remote/model/RemoteConfiguration$VitalsUpdateFrequency;
 }
 
+public class com/datadog/android/core/internal/sampling/DeterministicSampler : com/datadog/android/core/sampling/Sampler {
+	public fun <init> (Lkotlin/jvm/functions/Function1;D)V
+	public fun <init> (Lkotlin/jvm/functions/Function1;F)V
+	public fun <init> (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)V
+	public fun getSampleRate ()Ljava/lang/Float;
+	public fun sample (Ljava/lang/Object;)Z
+}
+
 public abstract interface class com/datadog/android/core/internal/storage/TelemetryAwareEventBatchWriter : com/datadog/android/api/storage/EventBatchWriter {
 	public abstract fun write (Lcom/datadog/android/api/storage/RawBatchEvent;[BLcom/datadog/android/api/storage/EventType;Lcom/datadog/android/internal/telemetry/TelemetryContext;)Z
 }
@@ -1437,21 +1445,6 @@ public final class com/datadog/android/core/persistence/datastore/DataStoreConte
 	public final fun getVersionCode ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public class com/datadog/android/core/sampling/DeterministicSampler : com/datadog/android/core/sampling/Sampler {
-	public static final field Companion Lcom/datadog/android/core/sampling/DeterministicSampler$Companion;
-	public static final field MAX_ID J
-	public static final field SAMPLER_HASHER J
-	public static final field SAMPLE_ALL_RATE F
-	public fun <init> (Lkotlin/jvm/functions/Function1;D)V
-	public fun <init> (Lkotlin/jvm/functions/Function1;F)V
-	public fun <init> (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;)V
-	public fun getSampleRate ()Ljava/lang/Float;
-	public fun sample (Ljava/lang/Object;)Z
-}
-
-public final class com/datadog/android/core/sampling/DeterministicSampler$Companion {
 }
 
 public class com/datadog/android/core/sampling/RateBasedSampler : com/datadog/android/core/sampling/Sampler {

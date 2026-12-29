@@ -4,8 +4,9 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.android.core.sampling
+package com.datadog.android.core.internal.sampling
 
+import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.trace.sampling.JavaDeterministicSampler
 import fr.xgouchet.elmyr.Forge

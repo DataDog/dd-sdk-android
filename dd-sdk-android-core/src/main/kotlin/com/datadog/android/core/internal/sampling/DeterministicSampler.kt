@@ -4,10 +4,12 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
-package com.datadog.android.core.sampling
+package com.datadog.android.core.internal.sampling
 
 import androidx.annotation.FloatRange
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.core.sampling.Sampler
+import com.datadog.android.lint.InternalApi
 
 /**
  * [Sampler] with the given sample rate using a deterministic algorithm for a stable
@@ -18,6 +20,7 @@ import com.datadog.android.api.InternalLogger
  * @param sampleRateProvider Provider for the sample rate value which will be called each time
  * the sampling decision needs to be made. All the values should be on the scale [0;100].
  */
+@InternalApi
 open class DeterministicSampler<T : Any>(
     private val idConverter: (T) -> ULong,
     private val sampleRateProvider: () -> Float
@@ -82,22 +85,22 @@ open class DeterministicSampler<T : Any>(
         }
     }
 
-    companion object {
+    private companion object {
         /**
          * Represents the maximum allowable sample rate in the sampling process.
          */
-        const val SAMPLE_ALL_RATE: Float = 100f
+        private const val SAMPLE_ALL_RATE: Float = 100f
 
         /**
          * A constant value used as a multiplier for generating deterministic hash values
          * within the [DeterministicSampler] implementation. This value is a good number for
          * Knuth hashing (large, prime, fit in 64 bit long).
          */
-        const val SAMPLER_HASHER: ULong = 1111111111111111111u
+        private const val SAMPLER_HASHER: ULong = 1111111111111111111u
 
         /**
          * The maximum value used as an upper limit for computing hash-based sampling thresholds.
          */
-        const val MAX_ID: ULong = 0xFFFFFFFFFFFFFFFFUL
+        private const val MAX_ID: ULong = 0xFFFFFFFFFFFFFFFFUL
     }
 }
