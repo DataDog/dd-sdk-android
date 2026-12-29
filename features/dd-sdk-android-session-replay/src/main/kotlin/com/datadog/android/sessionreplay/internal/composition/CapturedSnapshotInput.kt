@@ -44,7 +44,8 @@ internal data class CapturedNativeWindow(
     val views: List<CapturedNativeView>,
     val isDrawingOrderReliable: Boolean = true,
     val pendingPixelCaptures: List<PendingPixelCapture> = emptyList(),
-    val dimAmount: Double = 0.0
+    val dimAmount: Double = 0.0,
+    val dimBounds: CapturedBounds? = null
 )
 
 internal data class CapturedNativeView(

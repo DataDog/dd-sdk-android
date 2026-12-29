@@ -50,7 +50,9 @@ internal class CapturedNativeSnapshotBuilder(
         val screenBounds = prepared.dimBounds ?: originalRootBounds ?: CapturedBounds(0, 0, 0, 0)
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned window lists; transform returns non-null layers.
-        val paintedWindows = windows.map { withWindowDimming(it, identityFactory, screenBounds) }
+        val paintedWindows = windows.mapIndexed { index, window ->
+            withWindowDimming(window, identityFactory, prepared.windows[index].dimBounds ?: screenBounds)
+        }
 
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned window lists; transform returns non-null layers.
         val layers = paintedWindows.flatMap { it.layers }

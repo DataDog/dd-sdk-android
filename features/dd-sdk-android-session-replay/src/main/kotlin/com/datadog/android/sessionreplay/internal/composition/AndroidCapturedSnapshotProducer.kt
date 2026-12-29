@@ -318,11 +318,7 @@ internal class AndroidCapturedSnapshotProducer(
                 parameters != null && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0
             )
         }
-        return if (owners.values.count { it != null } > 1) {
-            CapturedTaskDimming(metadata, owners, windowSource, version)
-        } else {
-            null
-        }
+        return CapturedTaskDimming(metadata, owners, windowSource, version)
     }
 
     private fun captureActivityOwner(
@@ -461,6 +457,7 @@ private class CapturedTaskDimming(
                 if (alreadyDimmed) windows[index] = windows[index].copy(dimAmount = 0.0)
             }
         }
+        if (!resolveOwnerDimming(windows, tasks, context)) return null
         val bounds = if (windows.any { it.dimAmount > 0.0 }) {
             resolveBounds(snapshot.windows, tasks, context) ?: snapshot.dimBounds
         } else {
@@ -468,6 +465,21 @@ private class CapturedTaskDimming(
         }
         if (!canContinue(context)) return null
         return snapshot.copy(windows = order.map { windows[it] }, dimBounds = bounds, prepareDimming = null)
+    }
+
+    private fun resolveOwnerDimming(
+        windows: MutableList<CapturedNativeWindow>,
+        tasks: Map<IBinder, Int>,
+        context: CaptureGenerationContext
+    ): Boolean {
+        for (index in windows.indices) {
+            if (!canContinue(context)) return false
+            if (windows[index].dimAmount > 0.0) {
+                val ownerBounds = resolveOwnerBounds(index, windows, tasks, context)
+                windows[index] = windows[index].copy(dimBounds = ownerBounds)
+            }
+        }
+        return true
     }
 
     @Suppress("ReturnCount") // Check freshness before and after every optional Binder query.
@@ -527,6 +539,27 @@ private class CapturedTaskDimming(
         }
         order[destination] = current
         return true
+    }
+
+    @Suppress("ReturnCount") // Unknown owners keep the existing fallback; each union step checks expiry.
+    private fun resolveOwnerBounds(
+        ownerIndex: Int,
+        windows: List<CapturedNativeWindow>,
+        tasks: Map<IBinder, Int>,
+        context: CaptureGenerationContext
+    ): CapturedBounds? {
+        val token = metadata[ownerIndex].token ?: return null
+        val task = tasks[token]
+        var bounds: CoverageRectangle? = null
+        for (index in metadata.indices) {
+            if (!canContinue(context)) return null
+            val candidate = metadata[index]
+            val sameOwner = if (task == null) candidate.token == token else tasks[candidate.token] == task
+            if (sameOwner && candidate.expandsBounds) {
+                bounds = WindowDimming.unionWindowBounds(bounds, windows[index]) ?: return null
+            }
+        }
+        return bounds?.let { CapturedBounds(it.left, it.top, it.right - it.left, it.bottom - it.top) }
     }
 
     @Suppress("ReturnCount") // Mixed or unknown Task owners keep the original first-root fallback.

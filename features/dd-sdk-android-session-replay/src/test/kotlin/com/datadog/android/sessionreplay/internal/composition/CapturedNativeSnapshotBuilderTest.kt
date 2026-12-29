@@ -489,6 +489,33 @@ internal class CapturedNativeSnapshotBuilderTest {
             .containsExactly(fakeSecondRoot.identity, fakeFirst.views.first().identity)
     }
 
+    @Test
+    fun `M preserve independent dim rectangles W build() { two panes }`(
+        @Mock mockOcclusionDetector: CapturedNativeViewOcclusionDetector
+    ) {
+        // Given
+        val testedBuilder = CapturedNativeSnapshotBuilder(mockOcclusionDetector)
+        whenever(mockOcclusionDetector.occludedViews(any(), any())).thenReturn(BooleanArray(0))
+        val fakeLeft = CapturedBounds(0, 0, 300, 300)
+        val fakeRight = CapturedBounds(300, 0, 300, 300)
+        val fakeRoot = snapshotInput().windows.first().views.first().copy(bounds = fakeLeft)
+        val fakeFirst = CapturedNativeWindow(fakeDensity, listOf(fakeRoot), dimAmount = 0.6, dimBounds = fakeLeft)
+        val fakeSecond = fakeFirst.copy(
+            views = listOf(fakeRoot.copy(identity = fakeFactory.window("right"), bounds = fakeRight)),
+            dimAmount = 0.3,
+            dimBounds = fakeRight
+        )
+        val fakeInput = snapshotInput().copy(windows = listOf(fakeFirst, fakeSecond), dimBounds = null)
+
+        // When
+        val result = testedBuilder.build(fakeInput, fakeGeneration)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.wireframes.filterIsInstance<CapturedWireframe.Shape>().map { it.bounds })
+            .containsExactly(fakeLeft, fakeRight)
+    }
+
     private fun copiedWindow(identity: CapturedIdentity): CapturedNativeWindow = CapturedNativeWindow(
         fakeDensity,
         listOf(

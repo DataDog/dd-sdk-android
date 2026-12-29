@@ -1219,6 +1219,8 @@ internal class AndroidCapturedSnapshotProducerTest {
         assertThat(returnedSnapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
         assertThat(firstSnapshot.dimBounds).isEqualTo(fakeCopiedWindow.views.first().bounds)
         assertThat(movedSnapshot.dimBounds).isNull()
+        assertThat(movedSnapshot.windows.map { it.dimBounds })
+            .containsExactly(fakeCopiedWindow.views.first().bounds, fakeCopiedWindow.views.first().bounds)
         assertThat(returnedSnapshot.dimBounds).isEqualTo(firstSnapshot.dimBounds)
         assertThat(mockWindowSource.snapshot()).isSameAs(fakeInitial)
     }
@@ -1392,6 +1394,14 @@ internal class AndroidCapturedSnapshotProducerTest {
         val snapshot = checkNotNull(result) as CapturedNativeSnapshot
         assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.0, fakeExpectedLowerDim, fakeTopDim)
         assertThat(snapshot.dimBounds).isEqualTo(CapturedBounds(0, 0, 600, 300).takeIf { fakeHasTaskBounds })
+        val fakeLowerBounds = if (fakeHasTaskBounds) CapturedBounds(0, 0, 600, 300) else fakeLeft.views.first().bounds
+        val fakeUpperBounds = if (fakeHasTaskBounds) CapturedBounds(0, 0, 600, 300) else fakeRight.views.first().bounds
+        assertThat(snapshot.windows.map { it.dimBounds }).containsExactly(
+            null,
+            null,
+            fakeLowerBounds.takeIf { fakeExpectedLowerDim > 0.0 },
+            fakeUpperBounds.takeIf { fakeTopDim > 0.0 }
+        )
         if (fakeIsAtLeastS && fakeFirstMultiWindow && fakeSecondMultiWindow) {
             verify(mockFirstActivity, never()).getTaskId()
             verify(mockSecondActivity, never()).getTaskId()
