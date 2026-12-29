@@ -506,9 +506,7 @@ internal constructor(
         val tagContext = request.tag(DatadogSpan::class.java)?.context() ?: extractTraceContext(request)
 
         val headerContext: DatadogSpanContext? = tracer.propagate().extract(request) { carrier, classifier ->
-            val headers = carrier.headers.toMultimap()
-                .map { it.key to it.value.joinToString(";") }
-                .toMap()
+            val headers = _TraceInternalProxy.joinHeaderValues(carrier.headers.toMultimap())
 
             // there is no actual classification here, values just got cached
             for ((key, value) in headers) classifier(key, value)
@@ -533,6 +531,7 @@ internal constructor(
         }
 
     private fun setSampledOutHeaders(
+        request: Request,
         requestBuilder: Request.Builder,
         tracingHeaderTypes: Set<TracingHeaderType>,
         span: DatadogSpan,
@@ -557,7 +556,7 @@ internal constructor(
 
                 TracingHeaderType.TRACECONTEXT -> {
                     removeW3CHeaders(requestBuilder)
-                    handleW3CNotSampledHeaders(span, requestBuilder)
+                    handleW3CNotSampledHeaders(span, request, requestBuilder)
                 }
             }
         }
@@ -600,27 +599,30 @@ internal constructor(
         }
     }
 
-    private fun handleW3CNotSampledHeaders(span: DatadogSpan, requestBuilder: Request.Builder) {
+    private fun handleW3CNotSampledHeaders(span: DatadogSpan, request: Request, requestBuilder: Request.Builder) {
         if (traceContextInjection == TraceContextInjection.ALL) {
             val traceId = span.context().traceId.toHexString()
+                .padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0')
             val spanId = _TraceInternalProxy.spanIdConverter.toHexStringPadded(span.context().spanId)
             requestBuilder.addHeader(
                 W3C_TRACEPARENT_KEY,
                 @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
                 W3C_TRACEPARENT_DROP_SAMPLING_DECISION.format(
                     Locale.US,
-                    traceId.padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0'),
+                    traceId,
                     spanId
                 )
             )
-            // TODO RUM-2121 3rd party vendor information will be erased
             @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
-            var traceStateHeader = W3C_TRACESTATE_DROP_SAMPLING_DECISION
+            var datadogMember = W3C_TRACESTATE_DROP_SAMPLING_DECISION
                 .format(Locale.US, spanId)
             if (traceOrigin != null) {
-                traceStateHeader += ";o:$traceOrigin"
+                datadogMember += ";o:$traceOrigin"
             }
-            requestBuilder.addHeader(W3C_TRACESTATE_KEY, traceStateHeader)
+            requestBuilder.addHeader(
+                W3C_TRACESTATE_KEY,
+                _TraceInternalProxy.mergeTraceState(datadogMember, request.headers.toMultimap(), traceId)
+            )
         }
     }
 
@@ -666,7 +668,7 @@ internal constructor(
                 }
 
         if (!isSampled) {
-            setSampledOutHeaders(tracedRequestBuilder, tracingHeaderTypes, span, tracer)
+            setSampledOutHeaders(request, tracedRequestBuilder, tracingHeaderTypes, span, tracer)
         } else {
             tracer.propagate().inject(
                 span.context(),
