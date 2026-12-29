@@ -13,6 +13,7 @@ import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.webview.internal.WebViewEventConsumer
 import com.datadog.android.webview.internal.rum.WebViewRumEventContextProvider
 import com.google.gson.JsonObject
@@ -29,11 +30,13 @@ internal class WebViewProfilingEventConsumer(
             ?.withWriteContext(
                 withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
             ) { datadogContext, writeScope ->
-                val rumContext = contextProvider.getRumContext(datadogContext)
-                if (rumContext != null && rumContext.sessionState == RumSessionState.TRACKED) {
-                    writeScope {
-                        map(event, rumContext)?.let { mappedEvent ->
-                            dataWriter.write(it, mappedEvent, EventType.DEFAULT)
+                if (datadogContext.trackingConsent != TrackingConsent.NOT_GRANTED) {
+                    val rumContext = contextProvider.getRumContext(datadogContext)
+                    if (rumContext != null && rumContext.sessionState == RumSessionState.TRACKED) {
+                        writeScope {
+                            map(event, rumContext)?.let { mappedEvent ->
+                                dataWriter.write(it, mappedEvent, EventType.DEFAULT)
+                            }
                         }
                     }
                 }
@@ -61,7 +64,8 @@ internal class WebViewProfilingEventConsumer(
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
             { JSON_PARSING_ERROR_MESSAGE },
-            throwable
+            throwable,
+            onlyOnce = true
         )
     }
 

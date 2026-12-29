@@ -17,6 +17,7 @@ import com.datadog.android.api.storage.EventType
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
+import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
 import com.datadog.android.webview.internal.rum.WebViewRumEventContextProvider
@@ -90,7 +91,13 @@ internal class WebViewProfilingEventConsumerTest {
     lateinit var mockEventWriteScope: EventWriteScope
 
     @BeforeEach
-    fun `set up`() {
+    fun `set up`(forge: Forge) {
+        fakeDatadogContext = fakeDatadogContext.copy(
+            trackingConsent = forge.anElementFrom(
+                TrackingConsent.GRANTED,
+                TrackingConsent.PENDING
+            )
+        )
         fakeRumContext = fakeRumContext.copy(sessionState = RumSessionState.TRACKED)
         whenever(mockRumContextProvider.getRumContext(fakeDatadogContext)) doReturn fakeRumContext
         whenever(
@@ -131,6 +138,39 @@ internal class WebViewProfilingEventConsumerTest {
 
         // Then
         verify(mockDataWriter).write(mockEventBatchWriter, fakeMappedEvent, EventType.DEFAULT)
+    }
+
+    @Test
+    fun `M write mapped event W consume() { tracking consent is PENDING }`() {
+        // Given
+        fakeDatadogContext = fakeDatadogContext.copy(
+            trackingConsent = TrackingConsent.PENDING
+        )
+        whenever(mockRumContextProvider.getRumContext(fakeDatadogContext)) doReturn fakeRumContext
+        whenever(
+            mockWebViewProfilingMapper.mapEvent(fakeValidBrowserEvent, fakeRumContext)
+        ) doReturn fakeMappedEvent
+
+        // When
+        testedConsumer.consume(fakeValidBrowserEvent)
+
+        // Then
+        verify(mockDataWriter).write(mockEventBatchWriter, fakeMappedEvent, EventType.DEFAULT)
+    }
+
+    @Test
+    fun `M do nothing W consume() { tracking consent is NOT_GRANTED }`() {
+        // Given
+        fakeDatadogContext = fakeDatadogContext.copy(
+            trackingConsent = TrackingConsent.NOT_GRANTED
+        )
+        whenever(mockRumContextProvider.getRumContext(fakeDatadogContext)) doReturn fakeRumContext
+
+        // When
+        testedConsumer.consume(fakeValidBrowserEvent)
+
+        // Then
+        verifyNoInteractions(mockEventWriteScope, mockDataWriter, mockWebViewProfilingMapper)
     }
 
     @Test
@@ -212,7 +252,8 @@ internal class WebViewProfilingEventConsumerTest {
             InternalLogger.Level.ERROR,
             listOf(InternalLogger.Target.MAINTAINER, InternalLogger.Target.TELEMETRY),
             WebViewProfilingEventConsumer.JSON_PARSING_ERROR_MESSAGE,
-            throwable = fakeException
+            throwable = fakeException,
+            onlyOnce = true
         )
         verifyNoInteractions(mockDataWriter)
     }

@@ -133,8 +133,7 @@ internal class MixedWebViewEventConsumerTest {
     fun `M delegate to ProfilingEventConsumer W consume() { PROFILING eventType }`(forge: Forge) {
         // Given
         val fakeBundledEvent = forge.getForgery<JsonObject>()
-        val fakeProfilingEventType = forge.anElementFrom(WebViewProfilingEventConsumer.PROFILING_EVENT_TYPES)
-        val fakeWebEvent = bundleWebEvent(fakeBundledEvent, fakeProfilingEventType)
+        val fakeWebEvent = bundleWebEvent(fakeBundledEvent, "profile")
 
         // When
         testedWebViewEventConsumer.consume(fakeWebEvent.toString())

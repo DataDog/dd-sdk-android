@@ -66,16 +66,16 @@ internal class WebViewProfilingEventMapperTest {
         val expectedTrace = fakeTrace.deepCopy()
         val fakeProfile = JsonObject().apply {
             add(
-                WebViewProfilingEventMapper.APPLICATION_KEY_NAME,
+                "application",
                 JsonObject().apply {
-                    addProperty(WebViewProfilingEventMapper.ID_KEY_NAME, fakeBrowserAppId)
+                    addProperty("id", fakeBrowserAppId)
                     addProperty("extra_app_key", fakeExtraAppField)
                 }
             )
             add(
-                WebViewProfilingEventMapper.SESSION_KEY_NAME,
+                "session",
                 JsonObject().apply {
-                    addProperty(WebViewProfilingEventMapper.ID_KEY_NAME, fakeBrowserSessionId)
+                    addProperty("id", fakeBrowserSessionId)
                     addProperty("extra_session_key", fakeExtraSessionField)
                 }
             )
@@ -87,8 +87,8 @@ internal class WebViewProfilingEventMapperTest {
             )
         }
         val fakeWrappedEvent = JsonObject().apply {
-            add(WebViewProfilingEventMapper.PROFILE_KEY_NAME, fakeProfile)
-            add(WebViewProfilingEventMapper.TRACE_KEY_NAME, fakeTrace)
+            add("profile", fakeProfile)
+            add("trace", fakeTrace)
         }
 
         // When
@@ -96,13 +96,13 @@ internal class WebViewProfilingEventMapperTest {
 
         // Then
         val result = checkNotNull(mapped) { "Expected a mapped WebViewProfileEvent" }
-        val mappedApplication = result.profile.getAsJsonObject(WebViewProfilingEventMapper.APPLICATION_KEY_NAME)
-        val mappedSession = result.profile.getAsJsonObject(WebViewProfilingEventMapper.SESSION_KEY_NAME)
-        assertThat(mappedApplication.get(WebViewProfilingEventMapper.ID_KEY_NAME).asString)
+        val mappedApplication = result.profile.getAsJsonObject("application")
+        val mappedSession = result.profile.getAsJsonObject("session")
+        assertThat(mappedApplication.get("id").asString)
             .isEqualTo(fakeRumContext.applicationId)
         assertThat(mappedApplication.get("extra_app_key").asString)
             .isEqualTo(fakeExtraAppField)
-        assertThat(mappedSession.get(WebViewProfilingEventMapper.ID_KEY_NAME).asString)
+        assertThat(mappedSession.get("id").asString)
             .isEqualTo(fakeRumContext.sessionId)
         assertThat(mappedSession.get("extra_session_key").asString)
             .isEqualTo(fakeExtraSessionField)
@@ -118,8 +118,8 @@ internal class WebViewProfilingEventMapperTest {
     ) {
         // Given
         val fakeWrappedEvent = JsonObject().apply {
-            add(WebViewProfilingEventMapper.PROFILE_KEY_NAME, JsonObject())
-            add(WebViewProfilingEventMapper.TRACE_KEY_NAME, fakeTrace)
+            add("profile", JsonObject())
+            add("trace", fakeTrace)
         }
 
         // When
@@ -129,14 +129,14 @@ internal class WebViewProfilingEventMapperTest {
         val result = checkNotNull(mapped) { "Expected a mapped WebViewProfileEvent" }
         assertThat(
             result.profile
-                .getAsJsonObject(WebViewProfilingEventMapper.APPLICATION_KEY_NAME)
-                .get(WebViewProfilingEventMapper.ID_KEY_NAME)
+                .getAsJsonObject("application")
+                .get("id")
                 .asString
         ).isEqualTo(fakeRumContext.applicationId)
         assertThat(
             result.profile
-                .getAsJsonObject(WebViewProfilingEventMapper.SESSION_KEY_NAME)
-                .get(WebViewProfilingEventMapper.ID_KEY_NAME)
+                .getAsJsonObject("session")
+                .get("id")
                 .asString
         ).isEqualTo(fakeRumContext.sessionId)
         verifyNoInteractions(mockInternalLogger)
