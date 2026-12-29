@@ -145,7 +145,7 @@ val cronetEngine = CronetEngine.Builder(context)
 
 ## GraphQL
 
-When `rumInstrumentationConfiguration` is provided and RUM is enabled, the RUM Resource of a GraphQL request contains the operation name, type, variables and payload. No option is needed for Cronet, but the payload is not sent by default, see [Sending GraphQL payloads](../dd-sdk-android-apollo/README.md#sending-graphql-payloads).
+When `rumInstrumentationConfiguration` is provided and RUM is enabled, the RUM Resource of a GraphQL request contains the operation name, type, variables and payload, together with the GraphQL errors found in the first 512 KB of a JSON response. No option is needed for Cronet, but the payload is not sent by default, see [Sending GraphQL payloads](../dd-sdk-android-apollo/README.md#sending-graphql-payloads).
 
 The operation is read from the headers that `DatadogApolloInterceptor` from [dd-sdk-android-apollo](../dd-sdk-android-apollo/README.md) adds to the request. The instrumentation removes these headers before the request is sent.
 

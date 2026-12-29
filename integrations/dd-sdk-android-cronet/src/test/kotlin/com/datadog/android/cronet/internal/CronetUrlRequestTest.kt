@@ -31,6 +31,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -199,6 +200,22 @@ internal class CronetUrlRequestTest {
         // Then
         assertThat(captureStartedRequestInfos().single().headers).isEmpty()
         verify(mockDelegateBuilder, never()).addHeader(any(), any())
+    }
+
+    @Test
+    fun `M notify the callback before the delegate W read()`() {
+        // Given
+        testedRequest.start()
+        val fakeBuffer = ByteBuffer.allocate(1024)
+
+        // When
+        testedRequest.read(fakeBuffer)
+
+        // Then
+        inOrder(mockCallback, mockBuiltRequest) {
+            verify(mockCallback).onRead(fakeBuffer)
+            verify(mockBuiltRequest).read(fakeBuffer)
+        }
     }
 
     @Test

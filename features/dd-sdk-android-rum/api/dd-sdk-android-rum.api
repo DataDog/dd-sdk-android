@@ -469,6 +469,7 @@ public final class com/datadog/android/rum/internal/net/NetworkInstrumentationTe
 public final class com/datadog/android/rum/internal/net/RumNetworkInstrumentation {
 	public static final field Companion Lcom/datadog/android/rum/internal/net/RumNetworkInstrumentation$Companion;
 	public final fun getSdkCore ()Lcom/datadog/android/api/SdkCore;
+	public final fun isResponseBodyNeeded (Lcom/datadog/android/api/instrumentation/network/HttpRequestInfo;Ljava/lang/String;)Z
 	public final fun reportInstrumentationError (Lkotlin/jvm/functions/Function0;)V
 	public final fun saveApolloData (Lcom/datadog/android/api/instrumentation/network/HttpRequestInfo;)Lcom/datadog/android/api/instrumentation/network/HttpRequestInfo;
 	public final fun sendTiming (Lcom/datadog/android/api/instrumentation/network/HttpRequestInfo;Lcom/datadog/android/rum/internal/domain/event/ResourceTiming;)V

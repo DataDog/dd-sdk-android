@@ -146,6 +146,9 @@ dependencies {
     androidTestImplementation(libs.bundles.integrationTests)
     androidTestImplementation(libs.okHttpMock)
     androidTestImplementation(project(":features:dd-sdk-android-trace-internal"))
+    androidTestImplementation(project(":integrations:dd-sdk-android-apollo"))
+    androidTestImplementation(libs.apolloRuntime)
+    androidTestImplementation(testFixtures(project(":features:dd-sdk-android-rum")))
     androidTestImplementation(testFixtures(project(":features:dd-sdk-android-trace")))
     if (project.hasProperty(com.datadog.gradle.Properties.USE_API21_JAVA_BACKPORT)) {
         // this is needed to make AssertJ working on APIs <24

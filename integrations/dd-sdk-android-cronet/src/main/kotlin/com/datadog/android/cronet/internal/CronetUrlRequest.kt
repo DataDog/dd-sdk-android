@@ -56,6 +56,8 @@ internal class CronetUrlRequest(
     }
 
     override fun read(buffer: ByteBuffer?) {
+        // The application may keep using this request instead of the one given to its callback.
+        buffer?.let { requestCallback.onRead(it) }
         delegatedRequest?.read(buffer)
     }
 

@@ -6,8 +6,8 @@
 
 package com.datadog.android.cronet.internal
 
+import com.datadog.android.api.instrumentation.network.HttpBodySnapshot
 import com.datadog.android.api.instrumentation.network.HttpCacheDelivery
-import com.datadog.android.api.instrumentation.network.peekBody
 import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.tools.unit.forge.exhaustiveAttributes
@@ -247,7 +247,7 @@ internal class CronetResponseInfoTest {
     }
 
     @Test
-    fun `M return null W peekBody() { response payload never flows through the SDK }`(
+    fun `M return null W peekBody() { body not captured }`(
         @LongForgery(min = 1) fakeMaxBytes: Long
     ) {
         // Given
@@ -259,6 +259,31 @@ internal class CronetResponseInfoTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return the captured body W peekBody()`(
+        @LongForgery(min = 1) fakeMaxBytes: Long,
+        @StringForgery fakeContentType: String,
+        @Mock mockResponseBody: CronetResponseBodyCapture
+    ) {
+        // Given
+        val fakeSnapshot = HttpBodySnapshot(ByteArray(0))
+        whenever(mockUrlResponseInfo.allHeaders)
+            .thenReturn(mapOf(HttpSpec.Header.CONTENT_TYPE to listOf(fakeContentType)))
+        whenever(mockResponseBody.snapshot(fakeMaxBytes, fakeContentType)) doReturn fakeSnapshot
+        val responseInfo = CronetHttpResponseInfo(
+            mockUrlResponseInfo,
+            mockRequestInfo,
+            metricsReceivedByteCount = null,
+            responseBody = mockResponseBody
+        )
+
+        // When
+        val result = responseInfo.peekBody(fakeMaxBytes)
+
+        // Then
+        assertThat(result).isSameAs(fakeSnapshot)
     }
 
     // Each test covers inputs that also match a later branch of the `when`, so that reordering the

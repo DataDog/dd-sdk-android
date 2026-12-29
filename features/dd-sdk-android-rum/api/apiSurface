@@ -259,6 +259,7 @@ fun com.datadog.android.rum.internal.monitor.AdvancedNetworkRumMonitor.reportNet
 class com.datadog.android.rum.internal.net.RumNetworkInstrumentation
   val sdkCore: com.datadog.android.api.SdkCore?
   fun saveApolloData(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo): com.datadog.android.api.instrumentation.network.HttpRequestInfo
+  fun isResponseBodyNeeded(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, contentType: String?): Boolean
   fun sendWaitForResourceTimingEvent(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)
   fun sendTiming(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, resourceTiming: com.datadog.android.rum.internal.domain.event.ResourceTiming)
   fun startResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)

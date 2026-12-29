@@ -49,6 +49,8 @@ internal data class CronetHttpRequestInfo(
 
     override fun newBuilder() = CronetHttpRequestInfoBuilder(requestContext.copy())
 
+    internal fun takeResponseBody(): CronetResponseBodyCapture? = requestContext.takeResponseBody()
+
     // We have to override toString in order to prevent StackOverflowException,
     // as annotations could hold a link to this CronetHttpRequestInfo instance itself.
     override fun toString() = "CronetHttpRequestInfo(" +
