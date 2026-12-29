@@ -85,6 +85,7 @@ datadog:
       - "org.chromium.net.CronetEngine.openConnection(java.net.URL?):java.io.IOException"
       # endregion
       # region Apollo Kotlin
+      - "com.apollographql.apollo.api.Operation.composeJsonRequest(com.apollographql.apollo.api.json.JsonWriter, com.apollographql.apollo.api.CustomScalarAdapters):java.io.IOException,java.lang.IllegalStateException,java.lang.NullPointerException"
       - "com.apollographql.apollo.api.Operation.variablesJson(com.apollographql.apollo.api.CustomScalarAdapters):java.io.IOException"
       # endregion
       # region Java File

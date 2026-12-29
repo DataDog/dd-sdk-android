@@ -41,6 +41,8 @@ GraphQL payload sending is disabled by default. To enable it, set the `sendGraph
 DatadogApolloInterceptor(sendGraphQLPayloads = true)
 ```
 
+**Note:** The payload includes the query document. If Apollo is configured not to generate it (`generateQueryDocument.set(false)`), requests are still tracked, but without the payload.
+
 ## Contributing
 
 For details on contributing, read the 

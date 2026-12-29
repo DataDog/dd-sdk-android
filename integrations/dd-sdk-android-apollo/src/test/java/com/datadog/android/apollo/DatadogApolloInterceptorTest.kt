@@ -9,7 +9,10 @@ package com.datadog.android.apollo
 import com.apollographql.apollo.api.ApolloRequest
 import com.apollographql.apollo.api.CustomScalarAdapters
 import com.apollographql.apollo.api.ExecutionContext
+import com.apollographql.apollo.api.Mutation
 import com.apollographql.apollo.api.Operation
+import com.apollographql.apollo.api.Query
+import com.apollographql.apollo.api.Subscription
 import com.apollographql.apollo.interceptor.ApolloInterceptorChain
 import com.datadog.android.apollo.internal.VariablesExtractor
 import com.datadog.android.internal.network.GraphQLHeaders
@@ -100,7 +103,11 @@ internal class DatadogApolloInterceptorTest {
     @Test
     fun `M add type header W intercept { type mutation }`() {
         // Given
-        val (_, originalRequest, requestBuilder) = setupBasicMocks("SetUser", "mutation SetUser { user { id: name } }")
+        val (_, originalRequest, requestBuilder) = setupBasicMocks(
+            "SetUser",
+            "mutation SetUser { user { id: name } }",
+            mockMutation()
+        )
         val chain = mock<ApolloInterceptorChain>()
 
         // When
@@ -115,7 +122,8 @@ internal class DatadogApolloInterceptorTest {
         // Given
         val (_, originalRequest, requestBuilder) = setupBasicMocks(
             "CreateUser",
-            "subscription CreateUser { user { id: name } }"
+            "subscription CreateUser { user { id: name } }",
+            mockSubscription()
         )
         val chain = mock<ApolloInterceptorChain>()
 
@@ -131,7 +139,8 @@ internal class DatadogApolloInterceptorTest {
         // Given
         val (_, originalRequest, requestBuilder) = setupBasicMocks(
             "CreateUser",
-            "unknown CreateUser { user { id: name } }"
+            "query CreateUser { user { id: name } }",
+            mock<Operation<Operation.Data>>()
         )
         val chain = mock<ApolloInterceptorChain>()
 
@@ -235,6 +244,60 @@ internal class DatadogApolloInterceptorTest {
         checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue)
     }
 
+    @Test
+    fun `M proceed without payload header W intercept { document is null, payloads enabled }`() {
+        // Given
+        val (operation, originalRequest, requestBuilder) = setupBasicMocks("GetUser", "")
+        whenever(operation.document()).thenReturn(null)
+        val modifiedRequest = mock<ApolloRequest<Operation.Data>>()
+        whenever(requestBuilder.build()).thenReturn(modifiedRequest)
+        val chain = mock<ApolloInterceptorChain>()
+
+        // When
+        testedInterceptor.intercept(originalRequest, chain)
+
+        // Then
+        verify(chain).proceed(modifiedRequest)
+        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "query")
+        checkHeaderWasNotAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue)
+    }
+
+    @Test
+    fun `M proceed without payload header W intercept { document throws, payloads enabled }`() {
+        // Given
+        val (operation, originalRequest, requestBuilder) = setupBasicMocks("GetUser", "")
+        whenever(operation.document()).thenThrow(IllegalStateException("The query document was removed"))
+        val modifiedRequest = mock<ApolloRequest<Operation.Data>>()
+        whenever(requestBuilder.build()).thenReturn(modifiedRequest)
+        val chain = mock<ApolloInterceptorChain>()
+
+        // When
+        testedInterceptor.intercept(originalRequest, chain)
+
+        // Then
+        verify(chain).proceed(modifiedRequest)
+        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "query")
+        checkHeaderWasNotAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue)
+    }
+
+    @Test
+    fun `M proceed W intercept { document throws, payloads disabled }`() {
+        // Given
+        testedInterceptor = setupApolloInterceptor(false)
+        val (operation, originalRequest, requestBuilder) = setupBasicMocks("GetUser", "")
+        whenever(operation.document()).thenThrow(IllegalStateException("The query document was removed"))
+        val modifiedRequest = mock<ApolloRequest<Operation.Data>>()
+        whenever(requestBuilder.build()).thenReturn(modifiedRequest)
+        val chain = mock<ApolloInterceptorChain>()
+
+        // When
+        testedInterceptor.intercept(originalRequest, chain)
+
+        // Then
+        verify(chain).proceed(modifiedRequest)
+        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "query")
+    }
+
     // endregion
 
     // region edge cases
@@ -255,16 +318,16 @@ internal class DatadogApolloInterceptorTest {
             GraphQLHeaders.DD_GRAPHQL_VARIABLES_HEADER.headerValue,
             "{userId: $fakeUserId, filters: [active]}"
         )
-        checkHeaderWasNotAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue)
+        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "query")
         checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue)
     }
 
     @Test
-    fun `M handle document with multiple operation types W intercept { query and mutation }`() {
+    fun `M add query type header W intercept { query document contains mutation word }`() {
         // Given
         val (_, originalRequest, requestBuilder) = setupBasicMocks(
-            "ComplexOperation",
-            "query GetUser { user { id } } mutation SetUser { user { id } }"
+            "GetUser",
+            "query GetUser { user { mutationCount } }"
         )
         val chain = mock<ApolloInterceptorChain>()
 
@@ -272,14 +335,7 @@ internal class DatadogApolloInterceptorTest {
         testedInterceptor.intercept(originalRequest, chain)
 
         // Then
-        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_NAME_HEADER.headerValue, "ComplexOperation")
-        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "mutation")
-        checkHeaderWasAdded(
-            requestBuilder,
-            GraphQLHeaders.DD_GRAPHQL_VARIABLES_HEADER.headerValue,
-            "{userId: $fakeUserId, filters: [active]}"
-        )
-        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_PAYLOAD_HEADER.headerValue)
+        checkHeaderWasAdded(requestBuilder, GraphQLHeaders.DD_GRAPHQL_TYPE_HEADER.headerValue, "query")
     }
 
     @Test
@@ -320,7 +376,7 @@ internal class DatadogApolloInterceptorTest {
         // Given
         val defaultInterceptor = DatadogApolloInterceptor()
 
-        val operation = mock<Operation<Operation.Data>>()
+        val operation = mockQuery()
         whenever(operation.name()).thenReturn("GetUser")
         whenever(operation.document()).thenReturn("query GetUser { user { id: name } }")
 
@@ -396,9 +452,9 @@ internal class DatadogApolloInterceptorTest {
 
     private fun setupBasicMocks(
         operationName: String,
-        operationDocument: String
+        operationDocument: String,
+        operation: Operation<Operation.Data> = mockQuery()
     ): Triple<Operation<Operation.Data>, ApolloRequest<Operation.Data>, ApolloRequest.Builder<Operation.Data>> {
-        val operation = mock<Operation<Operation.Data>>()
         whenever(operation.name()).thenReturn(operationName)
         whenever(operation.document()).thenReturn(operationDocument)
 
@@ -415,6 +471,15 @@ internal class DatadogApolloInterceptorTest {
 
         return Triple(operation, originalRequest, requestBuilder)
     }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mockQuery() = mock<Query<Query.Data>>() as Operation<Operation.Data>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mockMutation() = mock<Mutation<Mutation.Data>>() as Operation<Operation.Data>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mockSubscription() = mock<Subscription<Subscription.Data>>() as Operation<Operation.Data>
 
     private fun checkHeaderWasAdded(
         requestBuilder: ApolloRequest.Builder<Operation.Data>,
@@ -444,7 +509,6 @@ internal class DatadogApolloInterceptorTest {
                 "GetUser" -> "{userId: $fakeUserId, filters: [active]}"
                 "SetUser" -> "{userId: $fakeUserId, filters: [active]}"
                 "CreateUser" -> "{input: {name: $fakeUserName, email: $fakeUserEmail}}"
-                "ComplexOperation" -> "{userId: $fakeUserId, filters: [active]}"
                 else -> "{}"
             }
         }
