@@ -7,6 +7,7 @@
 package com.datadog.android.sessionreplay.internal.processor
 
 import android.content.res.Configuration
+import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.internal.async.ResourceRecordedDataQueueItem
@@ -42,14 +43,14 @@ internal class RecordedDataProcessor(
     private var previousOrientation = Configuration.ORIENTATION_UNDEFINED
     private var prevRumContext: SessionReplayRumContext = SessionReplayRumContext()
 
-    @WorkerThread
+    @AnyThread
     override fun processResources(
         item: ResourceRecordedDataQueueItem
     ) {
         resourceProcessor.process(item.identifier, item.resourceData, item.mimeType)
     }
 
-    @WorkerThread
+    @AnyThread
     override fun processResources(item: ResourceRecordedDataQueueItem, onResult: (Boolean) -> Unit) {
         resourceProcessor.processImage(item.identifier, item.resourceData, item.mimeType, onResult)
     }

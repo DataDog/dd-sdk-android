@@ -157,11 +157,9 @@ internal class RecordedDataQueueHandler(
         val isAdmitted = synchronized(resourceAdmissionLock) { !isStopped } && valid
         if (isAdmitted && processSynchronously) {
             // An admitted image can finish during stop; never hold up main-thread custom submissions.
-            @Suppress("ThreadSafety") // Enabled only by addResourceItemFromImageWorker().
             processor.processResources(item) { onResult?.invoke(it) }
         }
         if (isAdmitted && !processSynchronously) {
-            @Suppress("ThreadSafety") // Admits asynchronous storage; no snapshot/touch processing or I/O here.
             processor.processResources(item)
         }
         if (!isAdmitted) onResult?.invoke(false)
@@ -280,7 +278,6 @@ internal class RecordedDataQueueHandler(
     // end region
 
     internal companion object {
-        @VisibleForTesting
         internal const val MAX_DELAY_NS = 1_000_000_000L // 1 second in ns
 
         internal const val FAILED_TO_ADD_RECORDS_TO_QUEUE_ERROR_MESSAGE =
