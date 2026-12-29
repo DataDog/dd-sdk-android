@@ -45,8 +45,8 @@ class ProcessLifecycleMonitor internal constructor(
     private val subscriptions = DDCoreSubscription.create<Subscription>()
 
     // Only accessed on the main thread, where activity lifecycle callbacks are delivered.
-    private val startedActivities = mutableListOf<WeakReference<Activity>>()
-    private val resumedActivities = mutableListOf<WeakReference<Activity>>()
+    private val startedActivities: MutableSet<ActivityReference> = hashSetOf()
+    private val resumedActivities: MutableSet<ActivityReference> = hashSetOf()
     private val stateHolder = DDCoreStateHolder.create<State, Subscription>(
         initialState = State.STOPPED,
         subscription = subscriptions,
@@ -161,35 +161,21 @@ class ProcessLifecycleMonitor internal constructor(
     }
 
     @MainThread
-    private fun MutableList<WeakReference<Activity>>.addActivity(activity: Activity) {
-        val useRefersTo = BuildSdkVersionProvider.DEFAULT.isAtLeastTiramisu
-        for (index in lastIndex downTo 0) {
-            val reference = this[index]
-            if (useRefersTo) {
-                if (reference.refersTo(activity)) return
-                if (reference.refersTo(null)) removeAt(index)
-            } else {
-                val trackedActivity = reference.get()
-                if (trackedActivity === activity) return
-                if (trackedActivity == null) removeAt(index)
-            }
-        }
-        add(WeakReference(activity))
+    private fun MutableSet<ActivityReference>.addActivity(activity: Activity) {
+        removeClearedActivities()
+        add(ActivityReference(activity))
     }
 
     @MainThread
-    private fun MutableList<WeakReference<Activity>>.removeActivity(activity: Activity) {
+    private fun MutableSet<ActivityReference>.removeActivity(activity: Activity) {
+        removeClearedActivities()
+        remove(ActivityReference(activity))
+    }
+
+    @MainThread
+    private fun MutableSet<ActivityReference>.removeClearedActivities() {
         val useRefersTo = BuildSdkVersionProvider.DEFAULT.isAtLeastTiramisu
-        for (index in lastIndex downTo 0) {
-            val reference = this[index]
-            val remove = if (useRefersTo) {
-                reference.refersTo(activity) || reference.refersTo(null)
-            } else {
-                val trackedActivity = reference.get()
-                trackedActivity == null || trackedActivity === activity
-            }
-            if (remove) removeAt(index)
-        }
+        removeAll { if (useRefersTo) it.refersTo(null) else it.get() == null }
     }
 
     private fun findSubscription(predicate: (Subscription) -> Boolean): Subscription? {
@@ -250,6 +236,23 @@ class ProcessLifecycleMonitor internal constructor(
         STOPPED,
         STARTED,
         RESUMED
+    }
+
+    internal class ActivityReference(activity: Activity) : WeakReference<Activity>(activity) {
+        private val identityHash = System.identityHashCode(activity)
+
+        override fun hashCode(): Int = identityHash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is ActivityReference) return false
+            val activity = get() ?: return false
+            return if (BuildSdkVersionProvider.DEFAULT.isAtLeastTiramisu) {
+                other.refersTo(activity)
+            } else {
+                activity === other.get()
+            }
+        }
     }
 
     private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {

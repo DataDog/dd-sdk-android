@@ -772,6 +772,41 @@ internal class ProcessLifecycleMonitorTest {
         }
     }
 
+    @Test
+    fun `M keep hash and set removal stable W clear() {identity reference}`() {
+        // Given
+        val reference = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
+        val references = hashSetOf(reference)
+        val identityHash = System.identityHashCode(mockActivity1)
+
+        // When
+        reference.clear()
+        val removed = references.remove(reference)
+
+        // Then
+        assertThat(reference.hashCode()).isEqualTo(identityHash)
+        assertThat(reference.equals(reference)).isTrue()
+        assertThat(removed).isTrue()
+        assertThat(references).isEmpty()
+    }
+
+    @Test
+    fun `M keep cleared collision keys distinct W clear() {identity reference}`() {
+        // Given
+        val first = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
+        val second = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
+
+        // When
+        first.clear()
+        second.clear()
+        val references = hashSetOf(first, second)
+
+        // Then
+        assertThat(first.hashCode()).isEqualTo(second.hashCode())
+        assertThat(first.equals(second)).isFalse()
+        assertThat(references).hasSize(2)
+    }
+
     // region getOrRegister
 
     @Test
