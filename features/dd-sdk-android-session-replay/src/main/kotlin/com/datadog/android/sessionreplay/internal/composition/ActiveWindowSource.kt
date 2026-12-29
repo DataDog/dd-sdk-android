@@ -34,7 +34,7 @@ internal class ActiveWindowSource(
     private val lock = Any()
     private var windows: List<WeakReference<View>> = emptyList()
     private var version = 0L
-    private val resumedActivities = mutableListOf<WeakReference<Activity>>()
+    private var activityStates: List<ActivityState> = emptyList()
     private var activityStateChanged = false
     private var touchPrivacyVersion = 0L
     private var drawVersion = 0L
@@ -45,16 +45,19 @@ internal class ActiveWindowSource(
     /** Current resume state is paired with pause; a background Activity's recreation must not raise it. */
     fun setActivityResumed(activity: Activity, isResumed: Boolean) {
         synchronized(lock) {
-            resumedActivities.removeAll { it.get() == null || it.get() === activity }
-            if (isResumed) resumedActivities += WeakReference(activity)
+            activityStates = activityStates.filter { it.activity.get() != null && it.activity.get() !== activity } +
+                ActivityState(WeakReference(activity), isResumed)
             activityStateChanged = true
             version++
             invalidateTouchPrivacy()
         }
     }
 
-    fun isActivityResumed(activity: Activity): Boolean = synchronized(lock) {
-        resumedActivities.any { it.get() === activity }
+    fun isActivityResumed(activity: Activity): Boolean = recordedActivityResumeState(activity) == true
+
+    /** Null means that registration missed this Activity's lifecycle, rather than an observed pause. */
+    fun recordedActivityResumeState(activity: Activity): Boolean? = synchronized(lock) {
+        activityStates.firstOrNull { it.activity.get() === activity }?.isResumed
     }
 
     /** An Activity move also requests a fresh capture, even when its roots are unchanged. */
@@ -198,6 +201,8 @@ internal class ActiveWindowSource(
         privacyScope = null
         privacyOverrides = emptyList()
     }
+
+    private class ActivityState(val activity: WeakReference<Activity>, val isResumed: Boolean)
 
     private class WindowTouchOverrides(
         val root: WeakReference<View>,

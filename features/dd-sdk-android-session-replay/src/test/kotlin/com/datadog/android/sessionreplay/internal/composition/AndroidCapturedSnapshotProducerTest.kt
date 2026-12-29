@@ -14,6 +14,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -22,6 +25,7 @@ import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.utils.ViewIdentifierResolver
+import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
 import fr.xgouchet.elmyr.annotation.IntForgery
@@ -78,6 +82,12 @@ internal class AndroidCapturedSnapshotProducerTest {
     @Mock lateinit var mockViewIdentifierResolver: ViewIdentifierResolver
 
     @Mock lateinit var mockTouchPrivacyManager: TouchPrivacyManager
+
+    @Mock lateinit var mockLifecycleActivity: FragmentActivity
+
+    @Mock lateinit var mockLifecycle: Lifecycle
+
+    @Mock lateinit var mockInternalLogger: InternalLogger
 
     @Mock lateinit var mockFirstActivity: Activity
 
@@ -1506,8 +1516,8 @@ internal class AndroidCapturedSnapshotProducerTest {
         val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
         stubWindowToken(mockFirstWindow, mockFirstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
         stubWindowToken(mockSecondWindow, mockSecondToken)
-        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(true)
-        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(false)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(false)
         whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))).thenAnswer {
             val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1))
             WindowCopyResult.Present(
@@ -1535,14 +1545,91 @@ internal class AndroidCapturedSnapshotProducerTest {
     ) {
         // Given
         val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
-        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(false)
-        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(false)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(null)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(null)
 
         // When
         val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+    }
+
+    @ParameterizedTest
+    @CsvSource("RESUMED,true", "STARTED,false", "DESTROYED,false")
+    fun `M use confirmed lifecycle W captureAndPrepare() { registered after resume }`(
+        fakeState: Lifecycle.State,
+        fakeResumed: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubActivityTask(mockLifecycleActivity, mockFirstActivityWindow, mockFirstToken, fakeTaskId)
+        whenever(mockFirstWindow.context).thenReturn(mockLifecycleActivity)
+        whenever(mockWindowSource.recordedActivityResumeState(mockLifecycleActivity)).thenReturn(null)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(false)
+        whenever(mockLifecycleActivity.lifecycle).thenReturn(mockLifecycle)
+        whenever(mockLifecycle.currentState).thenReturn(fakeState)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).windows.map { it.dimAmount })
+            .containsExactly(0.0, 0.6)
+        val fakeForeground = if (fakeResumed) mockFirstWindow else mockSecondWindow
+        assertThat(result.windows.last().views.first().identity.localId)
+            .isEqualTo(mockViewIdentifierResolver.resolveViewId(fakeForeground).toString())
+    }
+
+    @Test
+    fun `M respect observed pause W captureAndPrepare() { LifecycleOwner still reports resumed }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubActivityTask(mockLifecycleActivity, mockFirstActivityWindow, mockFirstToken, fakeTaskId)
+        whenever(mockFirstWindow.context).thenReturn(mockLifecycleActivity)
+        whenever(mockWindowSource.recordedActivityResumeState(mockLifecycleActivity)).thenReturn(false)
+        whenever(mockLifecycleActivity.lifecycle).thenReturn(mockLifecycle)
+        whenever(mockLifecycle.currentState).thenReturn(Lifecycle.State.RESUMED)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).windows.last().views.first().identity.localId)
+            .isEqualTo(mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString())
+        verifyNoInteractions(mockLifecycle)
+    }
+
+    @Test
+    fun `M retain fallback W captureAndPrepare() { host LifecycleOwner fails }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockFailure: IllegalStateException
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubActivityTask(mockLifecycleActivity, mockFirstActivityWindow, mockFirstToken, fakeTaskId)
+        whenever(mockFirstWindow.context).thenReturn(mockLifecycleActivity)
+        whenever(mockWindowSource.recordedActivityResumeState(mockLifecycleActivity)).thenReturn(null)
+        whenever(mockLifecycleActivity.lifecycle).thenThrow(mockFailure)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            "Unable to read Activity lifecycle state for window ordering",
+            throwable = mockFailure,
+            onlyOnce = true
+        )
     }
 
     @ParameterizedTest
@@ -1617,8 +1704,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             fakeCopiedWindow = fakeCopiedWindow.copy(dimAmount = 0.6),
             buildSdkVersionProvider = buildSdkVersionProvider
         )
-        whenever(mockWindowSource.isActivityResumed(mockFirstActivity)).thenReturn(false)
-        whenever(mockWindowSource.isActivityResumed(mockSecondActivity)).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(false)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(true)
         stubWindowToken(mockFirstWindow, firstToken)
         stubWindowToken(mockSecondWindow, secondToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
         stubActivityTask(mockFirstActivity, mockFirstActivityWindow, firstToken, fakeTaskId)
@@ -1673,7 +1760,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             viewIdentifierResolver = mockViewIdentifierResolver,
             isMainThreadWindow = { true },
             resolveViewportSize = resolveViewportSize,
-            buildSdkVersionProvider = buildSdkVersionProvider
+            buildSdkVersionProvider = buildSdkVersionProvider,
+            internalLogger = mockInternalLogger
         )
     }
 

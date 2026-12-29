@@ -76,7 +76,8 @@ internal class DefaultCompositionPipelineFactory(
                 pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null),
                 optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors)
             ),
-            touchPrivacyManager = touchPrivacyManager
+            touchPrivacyManager = touchPrivacyManager,
+            internalLogger = sdkCore.internalLogger
         )
     },
     private val recordingTimeBankFactory: () -> TimeBank = { RecordingTimeBank() }

@@ -328,6 +328,21 @@ internal class ActiveWindowSourceTest {
     }
 
     @Test
+    fun `M distinguish unknown from paused W recordedActivityResumeState()`(@Mock mockActivity: Activity) {
+        // Given
+        val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false)
+        val unknown = testedSource.recordedActivityResumeState(mockActivity)
+        testedSource.setActivityResumed(mockActivity, false)
+
+        // When
+        val paused = testedSource.recordedActivityResumeState(mockActivity)
+
+        // Then
+        assertThat(unknown).isNull()
+        assertThat(paused).isFalse()
+    }
+
+    @Test
     fun `M preserve identity W setActivityResumed() { equal Activities and hash collisions }`() {
         // Given
         val testedSource = ActiveWindowSource(refreshTouchPrivacyAfterCapture = false)

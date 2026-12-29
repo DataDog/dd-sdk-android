@@ -16,6 +16,9 @@ import android.view.View
 import android.view.WindowManager
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.system.BuildSdkVersionProvider
@@ -47,7 +50,8 @@ internal class AndroidCapturedSnapshotProducer(
     private val viewIdentifierResolver: ViewIdentifierResolver = DefaultViewIdentifierResolver,
     private val isMainThreadWindow: (View) -> Boolean = { view -> isAttachedToMainLooper(view) },
     private val resolveViewportSize: (View) -> CapturedViewportSize = { window -> resolveWindowViewportSize(window) },
-    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
+    private val internalLogger: InternalLogger = InternalLogger.UNBOUND
 ) : CapturedSnapshotProducer {
     private var retainedIdentityFactory: DefaultCapturedIdentityFactory? = null
 
@@ -293,6 +297,7 @@ internal class AndroidCapturedSnapshotProducer(
     }
 
     @Suppress("ReturnCount") // No Task work for a single owner; expiry abandons the metadata copy.
+    @MainThread
     private fun captureTaskDimming(
         windows: List<CapturedNativeWindow>,
         roots: List<View>,
@@ -321,6 +326,7 @@ internal class AndroidCapturedSnapshotProducer(
         return CapturedTaskDimming(metadata, owners, windowSource, version)
     }
 
+    @MainThread
     private fun captureActivityOwner(
         token: IBinder,
         roots: List<View>,
@@ -343,7 +349,11 @@ internal class AndroidCapturedSnapshotProducer(
         return if (independent || !context.shouldContinue()) {
             null
         } else {
-            CapturedActivityOwner(WeakReference(activity), windowSource.isActivityResumed(activity))
+            CapturedActivityOwner(
+                WeakReference(activity),
+                windowSource.recordedActivityResumeState(activity)
+                    ?: ActivityOwnerContext.isResumed(activity, internalLogger)
+            )
         }
     }
 }
@@ -357,6 +367,23 @@ private class CapturedDimOwner(
 )
 
 private object ActivityOwnerContext {
+    // No public resume-state API exists for plain Activities. Those keep discovery-order fallback
+    // until a real callback is observed; window focus and Task component names cannot prove state.
+    @MainThread
+    @Suppress("TooGenericExceptionCaught") // LifecycleOwner may be implemented by the host application.
+    fun isResumed(activity: Activity, internalLogger: InternalLogger): Boolean = try {
+        (activity as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.RESUMED
+    } catch (e: Exception) {
+        internalLogger.log(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            { "Unable to read Activity lifecycle state for window ordering" },
+            e,
+            onlyOnce = true
+        )
+        false
+    }
+
     fun findActivity(
         rootContext: Context,
         token: IBinder,
