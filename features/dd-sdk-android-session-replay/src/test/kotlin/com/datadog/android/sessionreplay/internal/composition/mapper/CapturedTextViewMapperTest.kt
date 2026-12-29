@@ -14,7 +14,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.Layout
-import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.DisplayMetrics
@@ -67,14 +66,10 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.KStubbing
 import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
-import org.mockito.kotlin.isA
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
@@ -331,25 +326,23 @@ internal class CapturedTextViewMapperTest {
     }
 
     @ParameterizedTest
-    @CsvSource("40.0, 1.0, false", "0.0, 3.0, false", "40.0, 1.0, true")
-    fun `M cap copied hint W capture() + map() { extra spacing and finite max lines }`(
+    @CsvSource("40.0, 1.0", "0.0, 3.0")
+    fun `M defer finite hint rendering W capture() + map() { extra line spacing }`(
         fakeExtraSpacing: Float,
         fakeSpacingMultiplier: Float,
-        fakeMasked: Boolean,
         @Mock mockEmptyLayout: Layout,
-        @Mock mockHintLayout: StaticLayout,
-        @Mock mockHintBuilder: StaticLayout.Builder,
-        @Mock mockPaint: TextPaint
+        @Mock mockPaint: TextPaint,
+        @Mock mockTypeface: Typeface
     ) {
         // Given
-        val fakeHint = "First line\nSecond line\nThird line\nFourth line"
         val stubView = mockTextView {
             on { text } doReturn ""
-            on { hint } doReturn fakeHint
+            on { hint } doReturn "First line\nSecond line\nThird line\nFourth line"
             on { layout } doReturn mockEmptyLayout
             on { width } doReturn 400
             on { height } doReturn 80
             on { paint } doReturn mockPaint
+            on { typeface } doReturn mockTypeface
             on { maxLines } doReturn 2
             on { lineHeight } doReturn 60
             on { lineSpacingExtra } doReturn fakeExtraSpacing
@@ -358,77 +351,25 @@ internal class CapturedTextViewMapperTest {
         }
         whenever(mockEmptyLayout.text).thenReturn("")
         whenever(mockEmptyLayout.height).thenReturn(20)
-        mockHintLayout.stub {
-            on { lineCount } doReturn 2
-            on { getLineStart(1) } doReturn 11
-            on { getEllipsisStart(1) } doReturn 6
-            on { getEllipsisCount(1) } doReturn 26
-        }
-        mockHintBuilder.stub {
-            on { setMaxLines(any()) } doReturn mockHintBuilder
-            on { setEllipsize(any()) } doReturn mockHintBuilder
-            on { setEllipsizedWidth(any()) } doReturn mockHintBuilder
-            on { setBreakStrategy(any()) } doReturn mockHintBuilder
-            on { setHyphenationFrequency(any()) } doReturn mockHintBuilder
-            on { setTextDirection(any()) } doReturn mockHintBuilder
-            on { build() } doReturn mockHintLayout
-        }
-        val fakePrivacy = if (fakeMasked) TextAndInputPrivacy.MASK_ALL else TextAndInputPrivacy.MASK_SENSITIVE_INPUTS
-        val fakeContext = fakeDefaultMappingContext.copy(textAndInputPrivacy = fakePrivacy)
-        val testedHintMapper = object : CapturedTextViewMapper<TextView>(
-            viewBoundsResolver = mockViewBoundsResolver,
-            colorStringFormatter = mockColorStringFormatter,
-            backgroundShapeStyleResolver = mockHintBackgroundStyleResolver,
-            internalLogger = mockInternalLogger
-        ) {
-            override fun resolveCapturedText(
-                view: TextView,
-                textAndInputPrivacy: TextAndInputPrivacy,
-                isOption: Boolean
-            ): CapturedText = CapturedText(
-                if (fakeMasked) "***** ****\n****** ****\n***** ****\n****** ****" else fakeHint,
-                isMasked = fakeMasked
-            )
-        }
-        mockStatic(StaticLayout.Builder::class.java).use { mockBuilders ->
-            mockBuilders.`when`<StaticLayout.Builder> {
-                StaticLayout.Builder.obtain(any<CharSequence>(), eq(0), any(), isA<TextPaint>(), eq(400))
-            }.thenReturn(mockHintBuilder)
+        whenever(mockEmptyLayout.alignment).thenReturn(Layout.Alignment.ALIGN_NORMAL)
+        val fakePending = mutableListOf<PendingPixelCapture>()
+        val fakeContext = fakeDefaultMappingContext.copy(
+            pendingPixelCaptureSink = PendingPixelCaptureSink { fakePending += it }
+        )
 
-            // When
-            val captured = testedHintMapper.capture(stubView, fakeContext)
+        // When
+        val captured = testedMapper.capture(stubView, fakeContext)
+        val result = captured.map(fakeContext) as CapturedViewMapperResult.Wireframes
 
-            // Then
-            verifyNoInteractions(mockHintBuilder)
-
-            // Given
-            whenever(stubView.hint).thenReturn("Changed after capture")
-            whenever(stubView.maxLines).thenReturn(4)
-
-            // When
-            val result = captured.map(fakeContext)
-
-            // Then
-            val fakeText = argumentCaptor<CharSequence>()
-            val fakeCopiedPaint = argumentCaptor<TextPaint>()
-            mockBuilders.verify {
-                StaticLayout.Builder.obtain(
-                    fakeText.capture(),
-                    eq(0),
-                    eq(fakeHint.length),
-                    fakeCopiedPaint.capture(),
-                    eq(400)
-                )
-            }
-            assertThat(fakeCopiedPaint.firstValue).isNotSameAs(mockPaint)
-            verify(mockHintBuilder).setMaxLines(2)
-            assertThat(result.textWireframe().text).isEqualTo(fakeText.firstValue.take(17).toString() + "…")
-            if (fakeMasked) {
-                assertThat(fakeText.firstValue.toString()).doesNotContain("First", "Second")
-            } else {
-                assertThat(result.textWireframe().text).isEqualTo("First line\nSecond…")
-            }
-        }
+        // Then
+        assertThat(result.wireframes.filterIsInstance<CapturedWireframe.Text>()).isEmpty()
+        val pixel = result.wireframes.filterIsInstance<CapturedWireframe.Pixel>().single()
+        val pending = fakePending.single()
+        assertThat(pending.wireframeIdentity).isEqualTo(pixel.identity)
+        assertThat(pending.bitmap).isNull()
+        assertThat(pending.renderBitmap).isNotNull()
+        assertThat(pending.skipsTextDetection).isTrue()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test

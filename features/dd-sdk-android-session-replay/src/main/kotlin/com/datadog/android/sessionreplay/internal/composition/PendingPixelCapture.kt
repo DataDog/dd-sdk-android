@@ -11,25 +11,26 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 
 /**
- * A raster capture taken synchronously during the main-thread traversal, still awaiting async
+ * A copied raster, or an owned renderer deferred to the construction worker, awaiting async
  * text-region masking and resource registration (see `PixelFallbackSnapshotProcessor`).
  * [wireframeIdentity] is the already-minted, already-referenced identity of the
  * `CapturedWireframe.Pixel` this capture will resolve; [ownerIdentity] is that wireframe's owning
  * layer, needed only if resolution instead has to downgrade to a fresh
  * `CapturedWireframe.PrivacyPlaceholder` identity and fix up the owner's child reference.
  * [skipsTextDetection] skips text-region detection and resolves the raster as an image, as the legacy
- * recorder does for a drawable. It is only for captures that no text detector is there to check;
- * any other capture could have readable text baked into it, so it fails closed when a detector cannot
- * verify it. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
+ * recorder does for a drawable, or for glyphs rendered only from already privacy-filtered text.
+ * Other captures fail closed when a detector cannot verify them. [failure] says what stands in for a capture that fails closed, and [placeholderBounds] where a
  * placeholder goes when that is not over the wireframe's own bounds, as when the raster covers more than the view.
  */
 internal data class PendingPixelCapture(
     val wireframeIdentity: CapturedIdentity,
     val ownerIdentity: CapturedIdentity,
-    val bitmap: Bitmap,
+    val bitmap: Bitmap?,
     val skipsTextDetection: Boolean = false,
     val failure: PixelFailure = PixelFailure.PLACEHOLDER,
-    val placeholderBounds: CapturedBounds? = null
+    val placeholderBounds: CapturedBounds? = null,
+    // Owns copied data only, never a View. Checks the generation between expensive rendering steps.
+    val renderBitmap: ((CaptureWorkToken) -> Bitmap?)? = null
 )
 
 /** What stands in for a [PendingPixelCapture] that cannot be resolved safely. */

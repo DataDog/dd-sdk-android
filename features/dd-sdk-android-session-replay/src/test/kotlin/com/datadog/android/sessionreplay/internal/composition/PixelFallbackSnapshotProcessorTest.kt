@@ -156,6 +156,87 @@ internal class PixelFallbackSnapshotProcessorTest {
     }
 
     @Test
+    fun `M render only visible captures W process() { deferred raster }`(@StringForgery fakeScope: String) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        stubResolution(fakeScope)
+        var renders = 0
+        val fakePending = fixture.pendingSkippingDetection.copy(
+            bitmap = null,
+            renderBitmap = {
+                renders++
+                fixture.bitmap
+            }
+        )
+
+        // When
+        val processed = process(fixture, null, captures = listOf(fakePending))
+        process(
+            fixture,
+            null,
+            captures = listOf(fakePending),
+            snapshot = fixture.snapshot.copy(wireframes = emptyList())
+        )
+
+        // Then
+        assertThat(renders).isEqualTo(1)
+        assertResolved(processed.snapshot, fakeScope)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.bitmap), any())
+    }
+
+    @Test
+    fun `M omit failed deferred raster W process()`(@StringForgery fakeScope: String) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        val fakePending = fixture.pendingSkippingDetection.copy(
+            bitmap = null,
+            failure = PixelFailure.OMIT,
+            renderBitmap = { null }
+        )
+
+        // When
+        val processed = process(fixture, null, captures = listOf(fakePending))
+
+        // Then
+        assertThat(processed.results).hasSize(1)
+        assertThat(processed.snapshot.wireframes).isEmpty()
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
+    fun `M skip expired render and encoding W process() { fresh request follows expiry }`(
+        @StringForgery fakeScope: String
+    ) {
+        // Given
+        val fixture = Fixture(fakeScope)
+        stubResolution(fakeScope)
+        var renders = 0
+        val fakePending = fixture.pendingSkippingDetection.copy(
+            bitmap = null,
+            renderBitmap = {
+                renders++
+                fakeNowNs = FAKE_DEADLINE_NS
+                fixture.bitmap
+            }
+        )
+        fakeNowNs = FAKE_DEADLINE_NS
+
+        // When
+        val expired = process(fixture, null, captures = listOf(fakePending))
+        fakeNowNs = 0L
+        val expiresDuringRender = process(fixture, null, captures = listOf(fakePending))
+        fakeNowNs = 0L
+        val fresh = process(fixture, null, captures = listOf(fakePending.copy(renderBitmap = { fixture.bitmap })))
+
+        // Then
+        assertThat(renders).isEqualTo(1)
+        assertThat(expired.results).hasSize(1)
+        assertThat(expiresDuringRender.results).hasSize(1)
+        assertResolved(fresh.snapshot, fakeScope)
+        verify(mockResourceResolver).resolveResourceIdFromBitmap(eq(fixture.bitmap), any())
+    }
+
+    @Test
     fun `M downgrade to a placeholder W process { no text detector configured }`(@StringForgery fakeScope: String) {
         // Given
         val fixture = Fixture(fakeScope)

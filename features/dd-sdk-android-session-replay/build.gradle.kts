@@ -42,6 +42,7 @@ plugins {
 android {
     defaultConfig {
         consumerProguardFiles("consumer-rules.pro")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     namespace = "com.datadog.android.sessionreplay"
@@ -75,6 +76,8 @@ dependencies {
     // Exercise the optional Compose boundary with the real dependency used by the Compose integration.
     testImplementation(platform(libs.androidXComposeBom))
     testImplementation(libs.androidXComposeUi)
+    androidTestImplementation(libs.androidXTestRunner)
+    androidTestImplementation(libs.androidXTestJUnitExt)
     testFixturesImplementation(libs.kotlinRuntime)
     unmock(libs.robolectric)
 }

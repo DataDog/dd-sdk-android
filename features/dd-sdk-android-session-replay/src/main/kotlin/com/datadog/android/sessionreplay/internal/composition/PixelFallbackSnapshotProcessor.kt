@@ -199,7 +199,19 @@ internal class PixelFallbackSnapshotProcessor(
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
 
+        private lateinit var bitmap: Bitmap
+
         fun start() {
+            if (!token.isValid()) {
+                failClosed()
+                return
+            }
+            val rendered = capture.bitmap ?: capture.renderBitmap?.invoke(token)
+            if (rendered == null || !token.isValid()) {
+                failClosed()
+                return
+            }
+            bitmap = rendered
             val detector = textDetector
             when {
                 !token.isValid() -> failClosed()
@@ -226,7 +238,7 @@ internal class PixelFallbackSnapshotProcessor(
                         onDetection(result)
                     }
                 }
-                detector.detectTextRegions(capture.bitmap, onComplete)
+                detector.detectTextRegions(bitmap, onComplete)
             }
             if (called == null) failClosedIfUndetected()
         }
@@ -254,13 +266,17 @@ internal class PixelFallbackSnapshotProcessor(
             when (detection) {
                 is TextDetectionOutcome.Unavailable -> failClosed()
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(capture.bitmap, detection.regions)) resolveBitmap() else failClosed()
+                    if (maskRegions(bitmap, detection.regions)) resolveBitmap() else failClosed()
             }
         }
 
         private fun resolveBitmap() {
+            if (!token.isValid()) {
+                failClosed()
+                return
+            }
             resourceResolver.resolveResourceIdFromBitmap(
-                capture.bitmap,
+                bitmap,
                 object : ResourceResolverCallback {
                     override fun onSuccess(resourceId: String) {
                         resolve(PixelOutcome.Resolved(resourceId))
