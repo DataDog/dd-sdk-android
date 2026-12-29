@@ -16,8 +16,9 @@ import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.thread.isMainThread
+import com.datadog.android.internal.utils.DDCoreStateHolder
+import com.datadog.android.internal.utils.DDCoreSubscription
 import java.lang.ref.WeakReference
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
@@ -41,12 +42,21 @@ class ProcessLifecycleMonitor internal constructor(
     private val isOnMainThread: () -> Boolean
 ) : Application.ActivityLifecycleCallbacks {
 
-    private val subscriptions = CopyOnWriteArrayList<Subscription>()
+    private val subscriptions = DDCoreSubscription.create<Subscription>()
 
     // Only accessed on the main thread, where activity lifecycle callbacks are delivered.
     private val startedActivities = mutableListOf<WeakReference<Activity>>()
     private val resumedActivities = mutableListOf<WeakReference<Activity>>()
-    private var state = State.STOPPED
+    private val stateHolder = DDCoreStateHolder.create<State, Subscription>(
+        initialState = State.STOPPED,
+        subscription = subscriptions,
+        onStateChanged = { newState -> targetState = newState }
+    )
+    private var state: State
+        get() = stateHolder.currentState
+        set(value) {
+            stateHolder.updateState(value)
+        }
 
     /**
      * Adds a [Callback]. On the main thread, it first receives the events that bring it to the
@@ -58,15 +68,16 @@ class ProcessLifecycleMonitor internal constructor(
     fun addCallback(callback: Callback) {
         val key = Any()
         val subscription = Subscription(callback, key)
-        subscriptions.add(subscription)
+        stateHolder.addListener(subscription)
         application.registerActivityLifecycleCallbacks(subscription)
         // Removal can race registration. A removed subscription must not remain registered on the app.
-        if (!subscriptions.contains(subscription)) {
+        if (!subscription.active) {
+            stateHolder.removeListener(subscription)
             application.unregisterActivityLifecycleCallbacks(subscription)
         }
         val replay = Runnable {
             // A queued replay must not retain a removed subscription and its callback.
-            subscriptions.firstOrNull { it.key === key }?.let {
+            findSubscription { it.key === key }?.let {
                 @Suppress("ThreadSafety") // run on the main thread
                 deliverState(it)
             }
@@ -86,8 +97,9 @@ class ProcessLifecycleMonitor internal constructor(
      */
     @AnyThread
     fun removeCallback(callback: Callback) {
-        subscriptions.firstOrNull { it.callback === callback }?.let {
-            subscriptions.remove(it)
+        findSubscription { it.callback === callback }?.let {
+            it.active = false
+            stateHolder.removeListener(it)
             application.unregisterActivityLifecycleCallbacks(it)
         }
     }
@@ -180,17 +192,25 @@ class ProcessLifecycleMonitor internal constructor(
         }
     }
 
+    private fun findSubscription(predicate: (Subscription) -> Boolean): Subscription? {
+        var found: Subscription? = null
+        subscriptions.notifyListeners {
+            if (found == null && active && predicate(this)) found = this
+        }
+        return found
+    }
+
     @MainThread
     private fun deliverState(subscription: Subscription) {
         val callback = subscription.callback
-        while (subscription.state != state) {
+        while (subscription.state != subscription.targetState) {
             when (subscription.state) {
                 State.STOPPED -> {
                     subscription.state = State.STARTED
                     callback.onStarted()
                 }
 
-                State.STARTED -> if (state == State.RESUMED) {
+                State.STARTED -> if (subscription.targetState == State.RESUMED) {
                     subscription.state = State.RESUMED
                     callback.onResumed()
                 } else {
@@ -233,6 +253,12 @@ class ProcessLifecycleMonitor internal constructor(
     }
 
     private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {
+        @Volatile
+        var active: Boolean = true
+
+        @Volatile
+        var targetState: State = State.STOPPED
+
         // The last state delivered to the callback, only accessed on the main thread.
         var state: State = State.STOPPED
 
@@ -256,7 +282,7 @@ class ProcessLifecycleMonitor internal constructor(
 
         @MainThread
         private fun deliverCurrentState() {
-            if (subscriptions.contains(this)) {
+            if (active) {
                 deliverState(this)
             }
         }

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.any
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
@@ -36,6 +37,59 @@ internal class DDCoreStateHolderTest {
         initialState = TestState.Initial,
         onStateChanged = TestStateListener::onStateChanged
     )
+
+    @Mock
+    lateinit var mockSubscription: DDCoreSubscription<TestStateListener>
+
+    @Test
+    fun `M add to supplied subscription W create() + addListener()`() {
+        // Given
+        val tested = DDCoreStateHolder.create(
+            initialState = TestState.Initial,
+            subscription = mockSubscription,
+            onStateChanged = TestStateListener::onStateChanged
+        )
+
+        // When
+        tested.addListener(mockListener)
+
+        // Then
+        verify(mockSubscription).addListener(mockListener)
+        verify(mockListener).onStateChanged(TestState.Initial)
+    }
+
+    @Test
+    fun `M notify supplied subscription W create() + updateState()`() {
+        // Given
+        val tested = DDCoreStateHolder.create(
+            initialState = TestState.Initial,
+            subscription = mockSubscription,
+            onStateChanged = TestStateListener::onStateChanged
+        )
+
+        // When
+        tested.updateState(TestState.Second)
+
+        // Then
+        verify(mockSubscription).notifyListeners(any())
+        assertThat(tested.currentState).isEqualTo(TestState.Second)
+    }
+
+    @Test
+    fun `M remove from supplied subscription W create() + removeListener()`() {
+        // Given
+        val tested = DDCoreStateHolder.create(
+            initialState = TestState.Initial,
+            subscription = mockSubscription,
+            onStateChanged = TestStateListener::onStateChanged
+        )
+
+        // When
+        tested.removeListener(mockListener)
+
+        // Then
+        verify(mockSubscription).removeListener(mockListener)
+    }
 
     // region currentState
 

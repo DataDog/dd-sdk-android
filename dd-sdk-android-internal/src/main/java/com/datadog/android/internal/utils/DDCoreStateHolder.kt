@@ -98,17 +98,28 @@ interface DDCoreStateHolder<S : Any, in L : Any> {
             initialState: S,
             onStateChanged: L.(S) -> Unit
         ): DDCoreStateHolder<S, L> {
-            return DDCoreStateHolderImpl(initialState, onStateChanged)
+            return DDCoreStateHolderImpl(initialState, onStateChanged, DDCoreSubscription.create())
+        }
+
+        /**
+         * Callers may inspect [subscription], but must mutate it only through the returned holder
+         * so that initial notifications and state delivery remain coordinated.
+         */
+        internal fun <S : Any, L : Any> create(
+            initialState: S,
+            subscription: DDCoreSubscription<L>,
+            onStateChanged: L.(S) -> Unit
+        ): DDCoreStateHolder<S, L> {
+            return DDCoreStateHolderImpl(initialState, onStateChanged, subscription)
         }
     }
 }
 
 private class DDCoreStateHolderImpl<S : Any, L : Any>(
     initialState: S,
-    private val onStateChanged: L.(S) -> Unit
+    private val onStateChanged: L.(S) -> Unit,
+    private val subscription: DDCoreSubscription<L>
 ) : DDCoreStateHolder<S, L> {
-
-    private val subscription = DDCoreSubscription.create<L>()
 
     /**
      * Guards the delivery of the states and the fields below. Read operations can proceed
