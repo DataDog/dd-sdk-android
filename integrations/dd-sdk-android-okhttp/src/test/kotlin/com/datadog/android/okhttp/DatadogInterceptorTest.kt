@@ -9,6 +9,8 @@ package com.datadog.android.okhttp
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.instrumentation.network.HttpRequestInfo
+import com.datadog.android.api.instrumentation.network.HttpResponseInfo
 import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
@@ -62,6 +64,7 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
@@ -70,8 +73,10 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.io.EOFException
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
@@ -1560,6 +1565,262 @@ internal class DatadogInterceptorTest : TracingInterceptorNotSendingSpanTest() {
         // Then
         assertThat(captureStopResourceAttributes()).containsAllEntriesOf(fakeProviderAttributes)
     }
+
+    // endregion
+
+    // region Attributes provider exception handling
+
+    @Test
+    fun `M return response and stop RUM Resource W intercept() {attributes provider throws on response}`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        stubChain(mockChain, statusCode)
+        val fakeProviderException: Exception = forge.anElementFrom(
+            EOFException(fakeErrorMessage),
+            RuntimeException(fakeErrorMessage)
+        )
+        @Suppress("DEPRECATION")
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(
+                any<Request>(),
+                anyOrNull<Response>(),
+                anyOrNull<Throwable>()
+            )
+        ) doAnswer { throw fakeProviderException }
+        val expectedStopAttrs = mapOf(
+            RumAttributes.TRACE_ID to fakeTraceIdAsString,
+            RumAttributes.SPAN_ID to fakeSpanId.toString(),
+            RumAttributes.RULE_PSR to fakeTracingSampleRate / 100
+        )
+        val mimeType = fakeMediaType?.type
+        val kind = when {
+            mimeType != null -> RumResourceKind.fromMimeType(mimeType)
+            else -> RumResourceKind.NATIVE
+        }
+
+        // When
+        val response = testedInterceptor.intercept(mockChain)
+
+        // Then
+        assertThat(response).isSameAs(fakeResponse)
+        inOrder(rumMonitor.mockInstance) {
+            argumentCaptor<ResourceId> {
+                verify(rumMonitor.mockInstance).startResource(
+                    capture(),
+                    eq(fakeMethod),
+                    eq(fakeUrl),
+                    eq(emptyMap())
+                )
+                verify(rumMonitor.mockInstance).stopResource(
+                    capture(),
+                    eq(statusCode),
+                    eq(fakeResponseBody.toByteArray().size.toLong()),
+                    eq(kind),
+                    eq(expectedStopAttrs)
+                )
+                assertThat(firstValue).isEqualTo(secondValue)
+                assertThat(firstValue.uuid).isEqualTo(secondValue.uuid).isNotNull
+            }
+        }
+        verify(rumMonitor.mockInstance, never()).stopResourceWithError(
+            any<ResourceId>(),
+            anyOrNull(),
+            any(),
+            any(),
+            any<Throwable>(),
+            any()
+        )
+        @Suppress("DEPRECATION")
+        verify(mockRumAttributesProvider).onProvideAttributes(
+            any<Request>(),
+            eq(fakeResponse),
+            eq(null)
+        )
+        verifyNoMoreInteractions(mockRumAttributesProvider)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogInterceptor.ERROR_PROVIDE_ATTRIBUTES,
+            throwable = fakeProviderException
+        )
+    }
+
+    @Test
+    fun `M return response and stop RUM Resource W intercept() {HttpRequestInfo attributes provider throws}`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        stubChain(mockChain, statusCode)
+        val fakeProviderException: Exception = forge.anElementFrom(
+            EOFException(fakeErrorMessage),
+            RuntimeException(fakeErrorMessage)
+        )
+        stubProviderAttributes(emptyMap())
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(
+                any<HttpRequestInfo>(),
+                anyOrNull<HttpResponseInfo>(),
+                anyOrNull<Throwable>()
+            )
+        ) doAnswer { throw fakeProviderException }
+        val expectedStopAttrs = mapOf(
+            RumAttributes.TRACE_ID to fakeTraceIdAsString,
+            RumAttributes.SPAN_ID to fakeSpanId.toString(),
+            RumAttributes.RULE_PSR to fakeTracingSampleRate / 100
+        )
+        val mimeType = fakeMediaType?.type
+        val kind = when {
+            mimeType != null -> RumResourceKind.fromMimeType(mimeType)
+            else -> RumResourceKind.NATIVE
+        }
+
+        // When
+        val response = testedInterceptor.intercept(mockChain)
+
+        // Then
+        assertThat(response).isSameAs(fakeResponse)
+        verify(rumMonitor.mockInstance).stopResource(
+            any<ResourceId>(),
+            eq(statusCode),
+            eq(fakeResponseBody.toByteArray().size.toLong()),
+            eq(kind),
+            eq(expectedStopAttrs)
+        )
+        verify(rumMonitor.mockInstance, never()).stopResourceWithError(
+            any<ResourceId>(),
+            anyOrNull(),
+            any(),
+            any(),
+            any<Throwable>(),
+            any()
+        )
+        @Suppress("DEPRECATION")
+        verify(mockRumAttributesProvider).onProvideAttributes(
+            any<Request>(),
+            eq(fakeResponse),
+            eq(null)
+        )
+        verify(mockRumAttributesProvider).onProvideAttributes(
+            any<HttpRequestInfo>(),
+            any<HttpResponseInfo>(),
+            eq(null)
+        )
+        verifyNoMoreInteractions(mockRumAttributesProvider)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogInterceptor.ERROR_PROVIDE_ATTRIBUTES,
+            throwable = fakeProviderException
+        )
+    }
+
+    @Test
+    fun `M preserve original throwable and stop RUM Resource with error W intercept() {provider throws on error}`(
+        @StringForgery fakeNetworkMessage: String,
+        @StringForgery fakeProviderMessage: String
+    ) {
+        // Given
+        val fakeNetworkThrowable = IOException(fakeNetworkMessage)
+        val fakeProviderException: Exception = forge.anElementFrom(
+            EOFException(fakeProviderMessage),
+            RuntimeException(fakeProviderMessage)
+        )
+        whenever(mockChain.request()) doReturn fakeRequest
+        whenever(mockChain.proceed(any())) doThrow fakeNetworkThrowable
+        @Suppress("DEPRECATION")
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(
+                any<Request>(),
+                anyOrNull<Response>(),
+                anyOrNull<Throwable>()
+            )
+        ) doAnswer { throw fakeProviderException }
+
+        // When
+        val thrown = assertThrows<IOException> {
+            testedInterceptor.intercept(mockChain)
+        }
+
+        // Then
+        assertThat(thrown).isSameAs(fakeNetworkThrowable)
+        inOrder(rumMonitor.mockInstance) {
+            argumentCaptor<ResourceId> {
+                verify(rumMonitor.mockInstance).startResource(
+                    capture(),
+                    eq(fakeMethod),
+                    eq(fakeUrl),
+                    eq(emptyMap())
+                )
+                verify(rumMonitor.mockInstance).stopResourceWithError(
+                    capture(),
+                    eq(null),
+                    eq("OkHttp request error $fakeMethod $fakeUrl"),
+                    eq(RumErrorSource.NETWORK),
+                    eq(fakeNetworkThrowable),
+                    eq(emptyMap())
+                )
+                assertThat(firstValue).isEqualTo(secondValue)
+                assertThat(firstValue.uuid).isEqualTo(secondValue.uuid).isNotNull
+            }
+        }
+        @Suppress("DEPRECATION")
+        verify(mockRumAttributesProvider).onProvideAttributes(
+            any<Request>(),
+            eq(null),
+            eq(fakeNetworkThrowable)
+        )
+        verifyNoMoreInteractions(mockRumAttributesProvider)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogInterceptor.ERROR_PROVIDE_ATTRIBUTES,
+            throwable = fakeProviderException
+        )
+    }
+
+    @Test
+    fun `M propagate fatal Error W intercept() {attributes provider throws fatal Error}`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        stubChain(mockChain, statusCode)
+        @Suppress("DEPRECATION")
+        val fakeFatalError: Error = forge.anElementFrom(
+            OutOfMemoryError(fakeErrorMessage),
+            StackOverflowError(fakeErrorMessage),
+            ThreadDeath()
+        )
+        @Suppress("DEPRECATION")
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(
+                any<Request>(),
+                anyOrNull<Response>(),
+                anyOrNull<Throwable>()
+            )
+        ) doThrow fakeFatalError
+
+        // When
+        val thrown = assertThrows<Error> {
+            testedInterceptor.intercept(mockChain)
+        }
+
+        // Then
+        assertThat(thrown).isSameAs(fakeFatalError)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.ERROR,
+            InternalLogger.Target.USER,
+            DatadogInterceptor.ERROR_PROVIDE_ATTRIBUTES,
+            mode = never()
+        )
+    }
+
+    // endregion
+
+    // region Private
 
     @Suppress("DEPRECATION")
     private fun stubProviderAttributes(attributes: Map<String, Any?>) {
