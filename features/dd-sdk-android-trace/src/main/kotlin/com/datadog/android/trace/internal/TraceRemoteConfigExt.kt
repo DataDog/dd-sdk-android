@@ -10,10 +10,10 @@ import com.datadog.android.core.internal.net.DefaultFirstPartyHostHeaderTypeReso
 import com.datadog.android.core.internal.remote.model.RemoteConfiguration
 import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.lint.InternalApi
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.TraceContextInjection
 import com.datadog.android.trace.TracingHeaderType
 import com.datadog.android.trace.api.span.DatadogSpan
+import com.datadog.android.trace.internal.net.DeterministicTraceSampler
 import com.datadog.android.trace.internal.net.SessionRebasedSampler
 
 /**

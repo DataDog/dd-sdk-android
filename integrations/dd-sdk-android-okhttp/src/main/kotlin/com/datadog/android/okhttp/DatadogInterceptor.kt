@@ -37,12 +37,12 @@ import com.datadog.android.rum.internal.monitor.AdvancedNetworkRumMonitor
 import com.datadog.android.rum.internal.net.reportNetworkInstrumentationConfigured
 import com.datadog.android.rum.resource.ResourceHeadersExtractor
 import com.datadog.android.rum.tracking.ViewTrackingStrategy
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.TraceContextInjection
 import com.datadog.android.trace.TracingHeaderType
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.internal._TraceInternalProxy
+import com.datadog.android.trace.internal.net.DeterministicTraceSampler
 import com.datadog.android.trace.internal.net.SessionRebasedSampler
 import com.datadog.android.trace.internal.net.effectiveSampleRate
 import okhttp3.Interceptor
@@ -418,10 +418,8 @@ open class DatadogInterceptor internal constructor(
          */
         override fun build(): DatadogInterceptor {
             val currentTraceSampler = traceSampler
-            // Use exact-class match so subclasses of DeterministicTraceSampler are treated as
-            // custom samplers and bypass rebasing, matching the setTraceSampler contract.
-            val effectiveTraceSampler = if (currentTraceSampler::class == DeterministicTraceSampler::class) {
-                SessionRebasedSampler(currentTraceSampler as DeterministicTraceSampler)
+            val effectiveTraceSampler = if (currentTraceSampler is DeterministicTraceSampler) {
+                SessionRebasedSampler(currentTraceSampler)
             } else {
                 currentTraceSampler
             }

@@ -23,7 +23,6 @@ import com.datadog.android.internal.utils.loggableStackTrace
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.okhttp.internal.trace.toTelemetryTracingHeaderType
 import com.datadog.android.trace.DatadogTracing
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.GlobalDatadogTracer
 import com.datadog.android.trace.TraceContextInjection
 import com.datadog.android.trace.TracingHeaderType
@@ -38,6 +37,7 @@ import com.datadog.android.trace.internal.RumContextPropagator.Companion.extract
 import com.datadog.android.trace.internal._TraceInternalProxy
 import com.datadog.android.trace.internal.applyRcSampleRate
 import com.datadog.android.trace.internal.buildRcHostResolver
+import com.datadog.android.trace.internal.net.DeterministicTraceSampler
 import com.datadog.android.trace.internal.net.TraceContext
 import com.datadog.android.trace.internal.net.effectiveSampleRate
 import com.datadog.android.trace.internal.net.finishRumAware
@@ -885,10 +885,8 @@ internal constructor(
          * sampling decision will be used instead.
          *
          * Note: custom samplers passed here do not participate in cross-product rebasing with the RUM session
-         * sample rate. Subclasses of [DeterministicTraceSampler] are also treated as custom samplers and bypass
-         * rebasing — only an exact [DeterministicTraceSampler] instance (equivalent to calling
-         * [setTraceSampleRate]) participates in rebasing. Use [setTraceSampleRate] if you need correlated
-         * sampling between RUM sessions and APM traces.
+         * sample rate. Use [setTraceSampleRate] if you need correlated sampling between RUM sessions and APM
+         * traces.
          *
          * @param traceSampler the trace sampler controlling the sampling of APM traces.
          * By default, it is a sampler accepting 100% of the traces.

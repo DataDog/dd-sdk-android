@@ -31,12 +31,6 @@ public final class com/datadog/android/trace/DatadogTracing {
 	public static synthetic fun newTracerBuilder$default (Lcom/datadog/android/api/SdkCore;ILjava/lang/Object;)Lcom/datadog/android/trace/api/tracer/DatadogTracerBuilder;
 }
 
-public class com/datadog/android/trace/DeterministicTraceSampler : com/datadog/android/core/sampling/DeterministicSampler {
-	public fun <init> (D)V
-	public fun <init> (F)V
-	public fun <init> (Lkotlin/jvm/functions/Function0;)V
-}
-
 public abstract interface annotation class com/datadog/android/trace/ExperimentalTraceApi : java/lang/annotation/Annotation {
 }
 
@@ -190,6 +184,10 @@ public final class com/datadog/android/trace/internal/net/ApmNetworkInstrumentat
 	public static final fun isDroppedPriority (Ljava/lang/Integer;)Z
 }
 
+public final class com/datadog/android/trace/internal/net/DeterministicTraceSampler : com/datadog/android/core/sampling/DeterministicSampler {
+	public fun <init> (F)V
+}
+
 public final class com/datadog/android/trace/internal/net/RequestTracingState {
 	public fun <init> (Lcom/datadog/android/api/instrumentation/network/HttpRequestInfoBuilder;ZLcom/datadog/android/trace/api/span/DatadogSpan;Ljava/lang/Float;Z)V
 	public synthetic fun <init> (Lcom/datadog/android/api/instrumentation/network/HttpRequestInfoBuilder;ZLcom/datadog/android/trace/api/span/DatadogSpan;Ljava/lang/Float;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -216,7 +214,7 @@ public final class com/datadog/android/trace/internal/net/RequestTracingStateKt 
 }
 
 public final class com/datadog/android/trace/internal/net/SessionRebasedSampler : com/datadog/android/core/sampling/Sampler, com/datadog/android/trace/internal/net/SpanAwareSampler {
-	public fun <init> (Lcom/datadog/android/trace/DeterministicTraceSampler;)V
+	public fun <init> (Lcom/datadog/android/trace/internal/net/DeterministicTraceSampler;)V
 	public fun getSampleRate ()Ljava/lang/Float;
 	public fun getSampleRate (Lcom/datadog/android/trace/api/span/DatadogSpan;)Ljava/lang/Float;
 	public fun sample (Lcom/datadog/android/trace/api/span/DatadogSpan;)Z

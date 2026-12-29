@@ -10,7 +10,6 @@ import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.internal.sampling.DeterministicSampling
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.log.LogAttributes
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.api.span.DatadogSpan
 
 /**

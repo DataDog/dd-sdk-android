@@ -6,7 +6,6 @@
 
 package com.datadog.android.trace.internal.net
 
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.span.DatadogSpanContext
 import com.datadog.android.trace.api.trace.DatadogTraceId
@@ -59,57 +58,11 @@ internal class DeterministicTraceSamplerTest {
     }
 
     @RepeatedTest(32)
-    fun `M sample spans based on rate W sample() {float constructor}`(
+    fun `M sample spans based on rate W sample()`(
         @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
     ) {
         // Given
         testedSampler = DeterministicTraceSampler(fakeSampleRate)
-        var sampledIn = 0
-
-        // When
-        fakeSpans.forEach {
-            if (testedSampler.sample(it)) {
-                sampledIn++
-            }
-        }
-
-        // Then
-        val offset = 2.5f * fakeSpans.size
-        assertThat(sampledIn.toFloat()).isCloseTo(
-            fakeSpans.size * fakeSampleRate / 100f,
-            Offset.offset(offset)
-        )
-    }
-
-    @RepeatedTest(32)
-    fun `M sample spans based on rate W sample() {double constructor}`(
-        @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
-    ) {
-        // Given
-        testedSampler = DeterministicTraceSampler(fakeSampleRate.toDouble())
-        var sampledIn = 0
-
-        // When
-        fakeSpans.forEach {
-            if (testedSampler.sample(it)) {
-                sampledIn++
-            }
-        }
-
-        // Then
-        val offset = 2.5f * fakeSpans.size
-        assertThat(sampledIn.toFloat()).isCloseTo(
-            fakeSpans.size * fakeSampleRate / 100f,
-            Offset.offset(offset)
-        )
-    }
-
-    @RepeatedTest(32)
-    fun `M sample spans based on rate W sample() {provider constructor}`(
-        @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
-    ) {
-        // Given
-        testedSampler = DeterministicTraceSampler { fakeSampleRate }
         var sampledIn = 0
 
         // When

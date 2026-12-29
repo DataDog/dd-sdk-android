@@ -11,7 +11,6 @@ import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
 import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration.Companion.createInstrumentation
 import com.datadog.android.trace.ApmNetworkTracingScope
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.NetworkTracedRequestListener
 import com.datadog.android.trace.TraceContextInjection
 import com.datadog.android.trace.TracingHeaderType
@@ -295,19 +294,14 @@ internal class ApmInstrumentationConfigurationTest {
     }
 
     @Test
-    fun `M not wrap sampler W createInstrumentation() { headerPropagationOnly + DeterministicTraceSampler subclass }`(
-        @FloatForgery(min = 0f, max = 100f) fakeSampleRate: Float
-    ) {
-        // Given
-        val customSampler = object : DeterministicTraceSampler(fakeSampleRate) {}
-
+    fun `M not wrap sampler W createInstrumentation() { headerPropagationOnly + custom sampler }`() {
         // When
         val result = testedBuilder
-            .setTraceSampler(customSampler)
+            .setTraceSampler(mockTraceSampler)
             .setHeaderPropagationOnly()
             .createInstrumentation(fakeNetworkLibraryName)
 
         // Then
-        assertThat(result.traceSampler).isSameAs(customSampler)
+        assertThat(result.traceSampler).isSameAs(mockTraceSampler)
     }
 }
