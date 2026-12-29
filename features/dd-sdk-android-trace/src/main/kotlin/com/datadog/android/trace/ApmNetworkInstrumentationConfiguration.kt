@@ -13,6 +13,7 @@ import com.datadog.android.core.sampling.Sampler
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.tracer.DatadogTracer
 import com.datadog.android.trace.internal.ApmNetworkInstrumentation
+import com.datadog.android.trace.internal.net.DeterministicTraceSampler
 import com.datadog.android.trace.internal.net.SessionRebasedSampler
 import com.datadog.android.trace.internal.net.TracerProvider
 
@@ -139,10 +140,8 @@ class ApmNetworkInstrumentationConfiguration internal constructor(
      * sampling decision will be used instead.
      *
      * Note: custom samplers passed here do not participate in cross-product rebasing with the RUM session
-     * sample rate (even when `headerPropagationOnly` is enabled). Subclasses of [DeterministicTraceSampler]
-     * are also treated as custom samplers and bypass rebasing — only an exact [DeterministicTraceSampler]
-     * instance (equivalent to calling [setTraceSampleRate]) participates in rebasing. Use [setTraceSampleRate]
-     * if you need correlated sampling between RUM sessions and APM traces.
+     * sample rate (even when `headerPropagationOnly` is enabled). Use [setTraceSampleRate] if you need
+     * correlated sampling between RUM sessions and APM traces.
      *
      * @param traceSampler the trace sampler controlling the sampling of APM traces.
      * By default, it is a sampler accepting 100% of the traces.
@@ -263,12 +262,8 @@ class ApmNetworkInstrumentationConfiguration internal constructor(
             val tracerProvider = TracerProvider(localTracerFactory, globalTracerProvider)
 
             val currentTraceSampler = traceSampler
-            // Use exact-class match so subclasses of DeterministicTraceSampler are treated as
-            // custom samplers and bypass rebasing, matching the setTraceSampler contract.
-            val effectiveSampler = if (headerPropagationOnly &&
-                currentTraceSampler::class == DeterministicTraceSampler::class
-            ) {
-                SessionRebasedSampler(currentTraceSampler as DeterministicTraceSampler)
+            val effectiveSampler = if (headerPropagationOnly && currentTraceSampler is DeterministicTraceSampler) {
+                SessionRebasedSampler(currentTraceSampler)
             } else {
                 currentTraceSampler
             }

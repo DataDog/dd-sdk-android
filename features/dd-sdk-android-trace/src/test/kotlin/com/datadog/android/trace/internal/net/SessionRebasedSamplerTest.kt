@@ -7,7 +7,6 @@
 package com.datadog.android.trace.internal.net
 
 import com.datadog.android.log.LogAttributes
-import com.datadog.android.trace.DeterministicTraceSampler
 import com.datadog.android.trace.api.span.DatadogSpan
 import com.datadog.android.trace.api.span.DatadogSpanContext
 import com.datadog.android.trace.api.trace.DatadogTraceId

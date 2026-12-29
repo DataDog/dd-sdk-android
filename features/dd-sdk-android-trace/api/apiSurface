@@ -18,10 +18,6 @@ enum com.datadog.android.trace.ApmNetworkTracingScope
   - EXCLUDE_INTERNAL_REDIRECTS
 object com.datadog.android.trace.DatadogTracing
   fun newTracerBuilder(sdkCore: com.datadog.android.api.SdkCore = Datadog.getInstance()): com.datadog.android.trace.api.tracer.DatadogTracerBuilder
-open class com.datadog.android.trace.DeterministicTraceSampler : com.datadog.android.core.sampling.DeterministicSampler<com.datadog.android.trace.api.span.DatadogSpan>
-  constructor(sampleRateProvider: () -> Float)
-  constructor(sampleRate: Float)
-  constructor(sampleRate: Double)
 annotation com.datadog.android.trace.ExperimentalTraceApi
 object com.datadog.android.trace.GlobalDatadogTracer
   fun registerIfAbsent(tracer: com.datadog.android.trace.api.tracer.DatadogTracer): Boolean
@@ -101,12 +97,14 @@ fun com.datadog.android.core.sampling.Sampler<com.datadog.android.trace.api.span
 fun com.datadog.android.trace.api.span.DatadogSpan.finishRumAware(isSampled: Boolean, canSendSpan: Boolean, isDefaultTracer: Boolean)
 fun com.datadog.android.trace.api.span.DatadogSpanContext?.isDropped(): Boolean
 fun Int?.isDroppedPriority(): Boolean
+class com.datadog.android.trace.internal.net.DeterministicTraceSampler : com.datadog.android.core.sampling.DeterministicSampler<com.datadog.android.trace.api.span.DatadogSpan>
+  constructor(sampleRate: Float)
 data class com.datadog.android.trace.internal.net.RequestTracingState
   constructor(requestInfoBuilder: com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder, isSampled: Boolean = false, span: com.datadog.android.trace.api.span.DatadogSpan? = null, sampleRate: Float? = null, isDefaultTracer: Boolean)
   fun createRequestInfo(): com.datadog.android.api.instrumentation.network.HttpRequestInfo
 fun RequestTracingState?.toAttributesMap(traceIdKey: String, spanIdKey: String, rulePsrKey: String): Map<String, Any?>
 class com.datadog.android.trace.internal.net.SessionRebasedSampler : com.datadog.android.core.sampling.Sampler<com.datadog.android.trace.api.span.DatadogSpan>, SpanAwareSampler
-  constructor(delegate: com.datadog.android.trace.DeterministicTraceSampler)
+  constructor(delegate: DeterministicTraceSampler)
   override fun sample(item: com.datadog.android.trace.api.span.DatadogSpan): Boolean
   override fun getSampleRate(): Float
   override fun getSampleRate(span: com.datadog.android.trace.api.span.DatadogSpan): Float
