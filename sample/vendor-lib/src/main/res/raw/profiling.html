@@ -136,12 +136,14 @@
             throw new Error('Expected profiling test error')
           })
 
-          addButton('Stop the session', 'stop-session', () => {
-            window.DD_RUM.stopSession()
-            if (updateContext) {
-              updateContext()
-            }
-          })
+          if (!window.DatadogEventBridge) {
+            addButton('Stop the browser session', 'stop-session', () => {
+              window.DD_RUM.stopSession()
+              if (updateContext) {
+                updateContext()
+              }
+            })
+          }
 
           renderContext()
         }
