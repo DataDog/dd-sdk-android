@@ -603,20 +603,20 @@ internal constructor(
     private fun handleW3CNotSampledHeaders(span: DatadogSpan, requestBuilder: Request.Builder) {
         if (traceContextInjection == TraceContextInjection.ALL) {
             val traceId = span.context().traceId.toHexString()
-            val spanId = span.context().spanId.toString()
+            val spanId = _TraceInternalProxy.spanIdConverter.toHexStringPadded(span.context().spanId)
             requestBuilder.addHeader(
                 W3C_TRACEPARENT_KEY,
                 @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
                 W3C_TRACEPARENT_DROP_SAMPLING_DECISION.format(
                     Locale.US,
                     traceId.padStart(length = W3C_TRACE_ID_LENGTH, padChar = '0'),
-                    spanId.padStart(length = W3C_PARENT_ID_LENGTH, padChar = '0')
+                    spanId
                 )
             )
             // TODO RUM-2121 3rd party vendor information will be erased
             @Suppress("UnsafeThirdPartyFunctionCall") // Format string is static
             var traceStateHeader = W3C_TRACESTATE_DROP_SAMPLING_DECISION
-                .format(Locale.US, spanId.padStart(length = W3C_PARENT_ID_LENGTH, padChar = '0'))
+                .format(Locale.US, spanId)
             if (traceOrigin != null) {
                 traceStateHeader += ";o:$traceOrigin"
             }
@@ -1042,7 +1042,6 @@ internal constructor(
         internal const val W3C_TRACESTATE_DROP_SAMPLING_DECISION = "dd=p:%s;s:0"
         internal const val W3C_SAMPLING_DECISION_INDEX = 3
         internal const val W3C_TRACE_ID_LENGTH = 32
-        internal const val W3C_PARENT_ID_LENGTH = 16
 
         internal const val OKHTTP_INTERCEPTOR_SAMPLE_RATE = "okhttp_interceptor_sample_rate"
         internal const val OKHTTP_INTERCEPTOR_HEADER_TYPES = "okhttp_interceptor_header_types"
