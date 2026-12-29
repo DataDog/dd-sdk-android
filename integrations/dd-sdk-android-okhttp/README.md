@@ -23,5 +23,16 @@ the cache. For a `304` validation, a network interceptor sees the response witho
 context. In both cases, no cache status is reported, and the SDK logs a warning.
 `configureDatadogInstrumentation()` registers its RUM interceptor correctly.
 
+## GraphQL
+
+RUM Resources report the operation name, type, variables, payload and errors of the GraphQL requests
+made with Apollo Kotlin. This works with both `configureDatadogInstrumentation()` and
+`DatadogInterceptor`, and needs `DatadogApolloInterceptor` from the
+[Datadog integration for Apollo Kotlin][3]. Errors are read from the first 512 KB of a JSON response.
+
+`DatadogInterceptor` reports GraphQL data only for requests with a sampled trace.
+`configureDatadogInstrumentation()` reports it for every tracked request.
+
 [1]: https://docs.datadoghq.com/real_user_monitoring/android/advanced_configuration/?tab=kotlin#automatically-track-network-requests
 [2]: https://square.github.io/okhttp/features/caching/
+[3]: ../dd-sdk-android-apollo/README.md

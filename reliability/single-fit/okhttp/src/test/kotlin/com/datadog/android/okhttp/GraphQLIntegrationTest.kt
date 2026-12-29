@@ -66,7 +66,8 @@ import java.util.concurrent.TimeUnit
 /**
  * End-to-end test for the GraphQL data reported on RUM resources.
  *
- * Records what [DatadogInterceptor] reports for the scenarios shared with the other network libraries.
+ * Runs the scenarios shared with the other network libraries through both the legacy
+ * [DatadogInterceptor] and the [configureDatadogInstrumentation] paths, which must report the same data.
  */
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -141,6 +142,20 @@ internal class GraphQLIntegrationTest {
         // Then
         assertNoGraphQLHeaders(takeRequest())
         assertThat(getSingleResource().graphql).isNull()
+    }
+
+    @Test
+    fun `M report the GraphQL data W request {RumNetworkInstrumentation, trace not sampled}`(forge: Forge) {
+        // Given
+        val fakeExchange = GraphQLScenario.SEVERAL_ERRORS.create(forge)
+        val okHttpClient = buildClient(InstrumentationPath.RUM_NETWORK_INSTRUMENTATION, traceSampleRate = 0f)
+
+        // When
+        okHttpClient.execute(fakeExchange)
+
+        // Then
+        assertNoGraphQLHeaders(takeRequest())
+        assertThat(getSingleResource().graphql).isEqualTo(fakeExchange.expectedGraphQL)
     }
 
     @ParameterizedTest

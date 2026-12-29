@@ -251,9 +251,13 @@ class com.datadog.android.rum.internal.net.GraphQLExtractor
   fun extractGraphQLErrors(contentType: String?, body: String?, internalLogger: com.datadog.android.api.InternalLogger): String?
   companion object 
     const val MAX_GRAPHQL_BODY_PEEK: Long
+class com.datadog.android.rum.internal.net.GraphQLOperationTracker
+  fun saveApolloData(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, internalLogger: com.datadog.android.api.InternalLogger): com.datadog.android.api.instrumentation.network.HttpRequestInfo
+  fun loadApolloData(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, responseInfo: com.datadog.android.api.instrumentation.network.HttpResponseInfo, internalLogger: com.datadog.android.api.InternalLogger): Map<String, Any?>
 fun com.datadog.android.rum.internal.monitor.AdvancedNetworkRumMonitor.reportNetworkInstrumentationConfigured(type: com.datadog.android.internal.telemetry.InternalTelemetryEvent.ApiUsage.NetworkInstrumentation.LibraryType, resourceHeadersExtractor: com.datadog.android.rum.resource.ResourceHeadersExtractor?)
 class com.datadog.android.rum.internal.net.RumNetworkInstrumentation
   val sdkCore: com.datadog.android.api.SdkCore?
+  fun saveApolloData(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo): com.datadog.android.api.instrumentation.network.HttpRequestInfo
   fun sendWaitForResourceTimingEvent(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)
   fun sendTiming(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo, resourceTiming: com.datadog.android.rum.internal.domain.event.ResourceTiming)
   fun startResource(requestInfo: com.datadog.android.api.instrumentation.network.HttpRequestInfo)

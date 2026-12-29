@@ -27,6 +27,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.verifyNoInteractions
+import java.util.Locale
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -186,6 +187,64 @@ internal class GraphQLExtractorTest {
 
         // Then
         assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return errors JSON W extractGraphQLErrors() {JSON content type with parameters, any case}`(
+        forge: Forge,
+        @StringForgery(regex = "[a-z]{4,8}=[a-z0-9]{4,8}") fakeParameter: String
+    ) {
+        // Given
+        val body = """{"errors":[{"message":"err"}]}"""
+        val contentType =
+            forge.anElementFrom(JSON_CONTENT_TYPES).let { if (forge.aBool()) it.uppercase(Locale.US) else it }
+        val separator = forge.anElementFrom(";", "; ", " ; ")
+
+        // When
+        val result = testedExtractor.extractGraphQLErrors(
+            "$contentType$separator$fakeParameter",
+            body,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isEqualTo("""[{"message":"err"}]""")
+    }
+
+    @Test
+    fun `M return null W extractGraphQLErrors() {content type only starts like a JSON one}`(
+        forge: Forge,
+        @StringForgery(regex = "-[a-z]{3,8}") fakeSuffix: String
+    ) {
+        // Given
+        val body = """{"errors":[{"message":"err"}]}"""
+
+        // When
+        val result = testedExtractor.extractGraphQLErrors(
+            forge.anElementFrom(JSON_CONTENT_TYPES) + fakeSuffix,
+            body,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isNull()
+    }
+
+    @Test
+    fun `M return null without logging W extractGraphQLErrors() {null errors}`(forge: Forge) {
+        // Given
+        val body = """{"data":{"user":{"name":"John"}},"errors":null}"""
+
+        // When
+        val result = testedExtractor.extractGraphQLErrors(
+            forge.anElementFrom(JSON_CONTENT_TYPES),
+            body,
+            mockInternalLogger
+        )
+
+        // Then
+        assertThat(result).isNull()
+        verifyNoInteractions(mockInternalLogger)
     }
 
     @Test

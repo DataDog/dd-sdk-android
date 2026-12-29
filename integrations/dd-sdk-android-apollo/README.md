@@ -18,7 +18,8 @@ dependencies {
 ### Initial setup
 
 1. Set up RUM monitoring with [Datadog Android RUM][2].
-2. Set up OkHttp instrumentation with the [Datadog RUM SDK][3].
+2. Set up OkHttp instrumentation with the [Datadog RUM SDK][3]. Both `configureDatadogInstrumentation()` and
+   `DatadogInterceptor` report GraphQL operations and errors.
 
 Add the Datadog interceptor to your Apollo Client setup:
  
@@ -31,7 +32,7 @@ val apolloClient = ApolloClient.Builder()
 ```
 
 This automatically adds Datadog headers to your GraphQL requests, allowing them to be tracked
-by Datadog. Note that while `query` and `mutation` type operations are tracked, `subscription` operations are not.
+by Datadog. The OkHttp instrumentation removes these headers before the request is sent to your server. Note that while `query` and `mutation` type operations are tracked, `subscription` operations are not.
 
 #### Sending GraphQL payloads
 
