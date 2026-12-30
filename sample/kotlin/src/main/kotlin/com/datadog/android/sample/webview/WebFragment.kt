@@ -31,9 +31,9 @@ import com.datadog.android.webview.WebViewTracking
 internal class WebFragment : Fragment() {
 
     private lateinit var viewModel: WebViewModel
-    private var webView: WebView? = null
-    private var profilingButton: Button? = null
-    private var backPressedCallback: OnBackPressedCallback? = null
+    private lateinit var webView: WebView
+    private lateinit var profilingButton: Button
+    private lateinit var backPressedCallback: OnBackPressedCallback
     private var loadedPage: WebPage? = null
 
     private val webViewTrackingHosts = listOf(
@@ -52,12 +52,11 @@ internal class WebFragment : Fragment() {
     ): View? {
         val rootView = inflater.inflate(R.layout.fragment_web, container, false)
         profilingButton = rootView.findViewById(R.id.webview_profiling_button)
-        val currentWebView = rootView.findViewById<WebView>(R.id.webview)
-        webView = currentWebView
+        webView = rootView.findViewById(R.id.webview)
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
-        currentWebView.webViewClient = object : WebViewClient() {
+        webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 GlobalRumMonitor.get().addViewLoadingTime(overwrite = false)
@@ -97,9 +96,9 @@ internal class WebFragment : Fragment() {
                 }
             }
         }
-        currentWebView.settings.javaScriptEnabled = true
-        currentWebView.settings.domStorageEnabled = true
-        WebViewTracking.enable(currentWebView, webViewTrackingHosts)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        WebViewTracking.enable(webView, webViewTrackingHosts)
         return rootView
     }
 
@@ -122,16 +121,11 @@ internal class WebFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        backPressedCallback?.remove()
-        backPressedCallback = null
-        profilingButton?.setOnClickListener(null)
-        profilingButton = null
-        webView?.let { currentWebView ->
-            currentWebView.stopLoading()
-            (currentWebView.parent as? ViewGroup)?.removeView(currentWebView)
-            currentWebView.destroy()
-        }
-        webView = null
+        backPressedCallback.remove()
+        profilingButton.setOnClickListener(null)
+        webView.stopLoading()
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.destroy()
         loadedPage = null
         super.onDestroyView()
     }
@@ -139,17 +133,19 @@ internal class WebFragment : Fragment() {
     // endregion
 
     private fun setupNavigationControls() {
-        val callback = object : OnBackPressedCallback(
+        backPressedCallback = object : OnBackPressedCallback(
             viewModel.selectedPage == WebPage.JS_PROFILING
         ) {
             override fun handleOnBackPressed() {
                 navigateToPage(WebPage.PLAYGROUND)
             }
         }
-        backPressedCallback = callback
-        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            backPressedCallback
+        )
 
-        profilingButton?.setOnClickListener {
+        profilingButton.setOnClickListener {
             val nextPage = when (viewModel.selectedPage) {
                 WebPage.PLAYGROUND -> WebPage.JS_PROFILING
                 WebPage.JS_PROFILING -> WebPage.PLAYGROUND
@@ -167,8 +163,8 @@ internal class WebFragment : Fragment() {
 
     private fun updateNavigationControls() {
         val isOnProfilingPage = viewModel.selectedPage == WebPage.JS_PROFILING
-        backPressedCallback?.isEnabled = isOnProfilingPage
-        profilingButton?.setText(
+        backPressedCallback.isEnabled = isOnProfilingPage
+        profilingButton.setText(
             if (isOnProfilingPage) {
                 R.string.webview_back_to_playground
             } else {
@@ -181,7 +177,7 @@ internal class WebFragment : Fragment() {
         val targetPage = viewModel.selectedPage
         if (loadedPage != targetPage) {
             loadedPage = targetPage
-            webView?.loadUrl(viewModel.url)
+            webView.loadUrl(viewModel.url)
         }
     }
 
