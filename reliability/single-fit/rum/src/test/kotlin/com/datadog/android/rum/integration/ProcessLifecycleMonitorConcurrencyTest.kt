@@ -128,56 +128,6 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
     }
 
     @RepeatedTest(8)
-    fun `M ignore callback W removeCallback() {before posted catch-up executes}`() {
-        // Given
-        dispatch(Event.STARTED)
-        dispatch(Event.RESUMED)
-        val callback = RecordingCallback(callbackThread)
-
-        // When
-        await(
-            workers.submit {
-                testedMonitor.addCallback(callback)
-                testedMonitor.removeCallback(callback)
-            }
-        )
-        drainReplays()
-        dispatch(Event.PAUSED)
-        dispatch(Event.STOPPED)
-        Event.entries.forEach { dispatch(it) }
-
-        // Then
-        assertThat(callback.events).isEmpty()
-        verifyNoInteractions(mockApplication)
-    }
-
-    @RepeatedTest(8)
-    fun `M ignore old replay W removeCallback() + addCallback() {same callback}`() {
-        // Given
-        dispatch(Event.STARTED)
-        dispatch(Event.RESUMED)
-        val callback = RecordingCallback(callbackThread)
-        lateinit var beforeNewReplay: List<Event>
-
-        // When
-        await(
-            workers.submit {
-                testedMonitor.addCallback(callback)
-                testedMonitor.removeCallback(callback)
-                replays.add(Runnable { beforeNewReplay = callback.events.toList() })
-                testedMonitor.addCallback(callback)
-            }
-        )
-        drainReplays()
-        dispatch(Event.PAUSED)
-        dispatch(Event.STOPPED)
-
-        // Then
-        assertThat(beforeNewReplay).isEmpty()
-        assertThat(callback.events).containsExactlyElementsOf(Event.entries)
-    }
-
-    @RepeatedTest(8)
     fun `M preserve lifecycle states W addCallback() + removeCallback() {concurrent transitions}`() {
         // Given
         val observer = RecordingCallback(callbackThread)

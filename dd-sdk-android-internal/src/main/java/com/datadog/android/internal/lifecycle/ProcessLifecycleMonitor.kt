@@ -27,7 +27,7 @@ import java.util.WeakHashMap
  * registration. [com.datadog.android.rum.DdRumContentProvider] installs it before
  * `Application.onCreate()`, so it observes every activity from the first one. A [Callback] added
  * later first receives the events that bring it to the current state of the process, then receives
- * subsequent transitions directly on the main thread in registration order.
+ * subsequent transitions directly on the main thread in attachment order.
  *
  * When nothing installed the monitor that early (in a secondary process, or when the provider is
  * removed from the manifest), it cannot know about the activities started before it was installed.

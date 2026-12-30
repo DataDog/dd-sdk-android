@@ -30,7 +30,11 @@ internal class TimeseriesTrackingPlaygroundActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         if (!intent.getBooleanExtra(EXTRA_DEFER_SDK_INITIALIZATION, false)) {
-            initializeSdk(this, intent.getTrackingConsent())
+            initializeSdk(
+                this,
+                intent.getTrackingConsent(),
+                shortenSessionInactivity = intent.getBooleanExtra(EXTRA_SHORTEN_SESSION_INACTIVITY, true)
+            )
         }
     }
 
@@ -46,8 +50,13 @@ internal class TimeseriesTrackingPlaygroundActivity : Activity() {
         // Leaves the SDK uninitialized in onCreate, so that a test can initialize it once the activity is
         // visible, as cross-platform SDKs do.
         const val EXTRA_DEFER_SDK_INITIALIZATION = "defer_sdk_initialization"
+        const val EXTRA_SHORTEN_SESSION_INACTIVITY = "shorten_session_inactivity"
 
-        fun initializeSdk(context: Context, trackingConsent: TrackingConsent): SdkCore {
+        fun initializeSdk(
+            context: Context,
+            trackingConsent: TrackingConsent,
+            shortenSessionInactivity: Boolean = true
+        ): SdkCore {
             val sdkCore = checkNotNull(
                 Datadog.initialize(
                     context,
@@ -75,11 +84,13 @@ internal class TimeseriesTrackingPlaygroundActivity : Activity() {
                     .trackNonFatalAnrs(false)
                     .build()
             )
-            shortenSessionInactivity(
-                sdkCore,
-                inactivityMs = SESSION_INACTIVITY_MS,
-                checkIntervalMs = SESSION_EXPIRATION_CHECK_INTERVAL_MS
-            )
+            if (shortenSessionInactivity) {
+                shortenSessionInactivity(
+                    sdkCore,
+                    inactivityMs = SESSION_INACTIVITY_MS,
+                    checkIntervalMs = SESSION_EXPIRATION_CHECK_INTERVAL_MS
+                )
+            }
             return sdkCore
         }
     }

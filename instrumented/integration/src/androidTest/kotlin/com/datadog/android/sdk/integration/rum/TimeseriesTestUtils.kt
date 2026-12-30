@@ -56,7 +56,7 @@ internal fun RumMockServerActivityTestRule<out Activity>.rumEvents(): List<JsonO
     getRequests(RuntimeConfig.rumEndpointUrl).rumEvents()
 
 private fun List<HandledRequest>.rumEvents(): List<JsonObject> = flatMap { request ->
-    request.textBody?.let(::rumPayloadToJsonList).orEmpty()
+    request.textBody?.takeIf { it.isNotBlank() }?.let { rumPayloadToJsonList(it) }.orEmpty()
 }
 
 internal const val TYPE_KEY = "type"

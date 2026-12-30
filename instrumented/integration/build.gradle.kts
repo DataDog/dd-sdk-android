@@ -124,7 +124,6 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.kotlinRuntime)
     implementation(libs.bundles.androidXSupportBase)
-    implementation(libs.bundles.androidXNavigation)
     implementation(libs.elmyr)
     implementation(libs.leakCanaryAndroid)
 
