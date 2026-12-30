@@ -1580,7 +1580,68 @@ internal class AndroidCapturedSnapshotProducerTest {
         val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
-        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).containsExactly(
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString()
+        )
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+    }
+
+    @ParameterizedTest
+    @CsvSource("true,null", "null,true", "false,null", "null,false", nullValues = ["null"])
+    fun `M retain dimming across Activities W captureAndPrepare() { mixed known and unknown resume state }`(
+        fakeFirstResumed: Boolean?,
+        fakeSecondResumed: Boolean?,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(fakeFirstResumed)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(fakeSecondResumed)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
+    }
+
+    @Test
+    fun `M deduplicate same-token dimming W captureAndPrepare() { resume state unknown }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockThirdWindow: View
+    ) {
+        // Given
+        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        stubWindowToken(mockFirstWindow, mockFirstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, mockFirstToken)
+        stubWindowToken(mockThirdWindow, mockSecondToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        whenever(mockSecondWindow.context).thenReturn(mockFirstActivity)
+        whenever(mockThirdWindow.context).thenReturn(mockDecorContext)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(null)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(null)
+        val fakeThirdId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockThirdWindow)).thenReturn(fakeThirdId)
+        val fakeWindows = mockWindowSource.snapshot().copy(
+            windows = listOf(mockFirstWindow, mockSecondWindow, mockThirdWindow)
+        )
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).containsExactly(
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString(),
+            fakeThirdId.toString()
+        )
+        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, 0.6, 0.6)
     }
 
     @ParameterizedTest
@@ -1650,7 +1711,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
-        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.0, 0.6)
+        assertThat(checkNotNull(result).windows.map { it.dimAmount }).containsExactly(0.6, 0.6)
         mockInternalLogger.verifyLog(
             InternalLogger.Level.WARN,
             InternalLogger.Target.MAINTAINER,

@@ -379,7 +379,7 @@ internal class AndroidCapturedSnapshotProducer(
 
 private class CapturedActivityOwner(
     val activity: WeakReference<Activity>,
-    val isResumed: Boolean,
+    val isResumed: Boolean?,
     val multiWindow: Boolean,
     val independent: Boolean,
     val configuration: Configuration
@@ -393,12 +393,13 @@ private class CapturedDimOwner(
 )
 
 private object ActivityOwnerContext {
-    // No public resume-state API exists for plain Activities. Those keep discovery-order fallback
-    // until a real callback is observed; window focus and Task component names cannot prove state.
+    // No public resume-state API exists for plain Activities. Those keep conservative per-Activity
+    // dimming and discovery-order fallback until a real callback is observed; window focus and Task
+    // component names cannot prove state.
     @MainThread
     @Suppress("TooGenericExceptionCaught") // LifecycleOwner may be implemented by the host application.
-    fun isResumed(activity: Activity, internalLogger: InternalLogger): Boolean = try {
-        (activity as? LifecycleOwner)?.lifecycle?.currentState == Lifecycle.State.RESUMED
+    fun isResumed(activity: Activity, internalLogger: InternalLogger): Boolean? = try {
+        (activity as? LifecycleOwner)?.lifecycle?.currentState?.let { it == Lifecycle.State.RESUMED }
     } catch (e: Exception) {
         internalLogger.log(
             InternalLogger.Level.WARN,
@@ -407,7 +408,7 @@ private object ActivityOwnerContext {
             e,
             onlyOnce = true
         )
-        false
+        null
     }
 
     fun findActivity(
@@ -477,6 +478,32 @@ private object WindowDimming {
         val rootBounds = window.views.firstOrNull()?.bounds ?: return null
         return CoverageRectangle.from(rootBounds)?.let { bounds?.union(it) ?: it }
     }
+
+    fun suppressTaskDimming(
+        windows: MutableList<CapturedNativeWindow>,
+        order: List<Int>,
+        metadata: List<CapturedDimOwner>,
+        owners: Map<IBinder, CapturedActivityOwner?>,
+        tasks: Map<IBinder, Int>,
+        shouldContinue: () -> Boolean
+    ): Boolean {
+        val dimmedTasks = mutableSetOf<Int>()
+        for (position in order.indices.reversed()) {
+            if (!shouldContinue()) return false
+            val index = order[position]
+            val owner = metadata[index]
+            val token = owner.token
+            val task = token?.let { tasks[it] }
+            // Only suppress dim across Activities when known resume state confirms Task ordering;
+            // same-token dim requests are already deduplicated on the main thread.
+            if (task != null && owner.requestsDim && owners[token]?.isResumed != null) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable set and non-null Int keys.
+                val alreadyDimmed = !dimmedTasks.add(task)
+                if (alreadyDimmed) windows[index] = windows[index].copy(dimAmount = 0.0)
+            }
+        }
+        return true
+    }
 }
 
 /** Only copied ownership, weak Activities and the versioned source cross the worker boundary. */
@@ -508,20 +535,10 @@ private class CapturedTaskDimming(
         val tasks = resolveTasks(context) ?: return null
         val order = sortWindowOrder(snapshot.windows.size, tasks, context) ?: return null
         val windows = snapshot.windows.toMutableList()
-        val dimmedTasks = mutableSetOf<Int>()
-        for (position in order.indices.reversed()) {
-            if (!canContinue(context)) return null
-            val index = order[position]
-            val owner = metadata[index]
-            val task = owner.token?.let { tasks[it] }
-            if (task != null && owner.requestsDim) {
-                // With no current lifecycle state, retain the existing discovery-order ownership fallback.
-                @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable set and non-null Int keys.
-                val alreadyDimmed = !dimmedTasks.add(task)
-                if (alreadyDimmed) windows[index] = windows[index].copy(dimAmount = 0.0)
-            }
+        val suppressed = WindowDimming.suppressTaskDimming(windows, order, metadata, owners, tasks) {
+            canContinue(context)
         }
-        if (!resolveOwnerDimming(windows, tasks, snapshot, context)) return null
+        if (!suppressed || !resolveOwnerDimming(windows, tasks, snapshot, context)) return null
         val bounds = if (windows.any { it.dimAmount > 0.0 }) {
             resolveBounds(snapshot.windows, tasks, context) ?: snapshot.dimBounds
         } else {
