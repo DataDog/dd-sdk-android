@@ -149,6 +149,8 @@ When `rumInstrumentationConfiguration` is provided and RUM is enabled, the RUM R
 
 The operation is read from the headers that `DatadogApolloInterceptor` from [dd-sdk-android-apollo](../dd-sdk-android-apollo/README.md) adds to the request. The instrumentation removes these headers before the request is sent.
 
+**Note**: The headers are removed only from requests created with `newUrlRequestBuilder()`, and only when `rumInstrumentationConfiguration` is provided. Requests created with `openConnection()`, and all requests when it is `null` (APM only), send the headers, including the operation variables and payload, to your server. Don't use `DatadogApolloInterceptor` in these cases.
+
 **Note**: Datadog does not provide a Cronet transport for Apollo. To send Apollo requests with Cronet, configure `ApolloClient` with your own `HttpEngine` implementation that uses the instrumented `CronetEngine` and forwards the request headers.
 
 ## Known Limitations
