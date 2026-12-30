@@ -1534,36 +1534,88 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(doubles = [0.0, 0.3])
+    @CsvSource(
+        "0.0,same-task", "0.3,same-task",
+        "0.0,separate-tasks", "0.3,separate-tasks",
+        "0.0,unknown-foreground", "0.0,unknown-background", "0.0,both-resumed", "0.0,unknown-task",
+        "0.0,foreground-pane", "0.0,background-pane", "0.0,legacy-pane"
+    )
     fun `M preserve Activity stacking W captureAndPrepare() { lower Activity dialog added last }`(
         fakeTopDim: Double,
+        fakeScene: String,
         @Mock mockFirstToken: IBinder,
-        @Mock mockSecondToken: IBinder
+        @Mock mockSecondToken: IBinder,
+        @Mock mockBuildSdkVersionProvider: BuildSdkVersionProvider,
+        @Mock mockWindowManager: WindowManager,
+        @Mock mockMetrics: WindowMetrics
     ) {
         // Given
-        val testedProducer = taskProducer(mockFirstToken, mockSecondToken)
+        whenever(mockBuildSdkVersionProvider.isAtLeastR).thenReturn(true)
+        whenever(mockBuildSdkVersionProvider.isAtLeastS).thenReturn(fakeScene != "legacy-pane")
+        whenever(mockBuildSdkVersionProvider.isAtLeastN).thenReturn(true)
+        val fakeSameTask = fakeScene == "same-task"
+        val testedProducer = taskProducer(
+            mockFirstToken,
+            mockSecondToken,
+            secondTaskId = if (fakeSameTask) fakeTaskId else fakeTaskId + 1,
+            buildSdkVersionProvider = mockBuildSdkVersionProvider
+        )
+        if (fakeScene == "unknown-task") whenever(mockFirstActivity.getTaskId()).thenReturn(-1)
+        whenever(mockFirstActivity.isInMultiWindowMode())
+            .thenReturn(fakeScene == "foreground-pane" || fakeScene == "legacy-pane")
+        whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(fakeScene == "background-pane")
         stubWindowToken(mockFirstWindow, mockFirstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
         stubWindowToken(mockSecondWindow, mockSecondToken)
-        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(true)
-        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(false)
-        whenever(mockTraversal.traverseWindow(eq(mockFirstWindow), any(), any(), eq(fakeContext))).thenAnswer {
-            val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1))
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity))
+            .thenReturn(if (fakeScene == "unknown-foreground") null else true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity))
+            .thenReturn(if (fakeScene == "unknown-background") null else fakeScene == "both-resumed")
+        whenever(mockSecondActivity.windowManager).thenReturn(mockWindowManager)
+        whenever(mockWindowManager.maximumWindowMetrics).thenReturn(mockMetrics)
+        whenever(mockWindowManager.currentWindowMetrics).thenReturn(mockMetrics)
+        whenever(mockMetrics.bounds).thenReturn(Rect(0, 0, 1000, 1800))
+        whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext))).thenAnswer {
+            val fakeForeground = it.getArgument<View>(0) === mockFirstWindow
+            val fakeRoot = fakeCopiedWindow.views.first().copy(
+                identity = it.getArgument(1),
+                bounds = if (fakeForeground) CapturedBounds(200, 200, 200, 200) else CapturedBounds(0, 0, 100, 100)
+            )
             WindowCopyResult.Present(
-                fakeCopiedWindow.copy(views = listOf(fakeRoot), dimAmount = fakeTopDim),
+                fakeCopiedWindow.copy(
+                    views = listOf(fakeRoot),
+                    screenDensity = 1f,
+                    dimAmount = if (fakeForeground) fakeTopDim else 0.6
+                ),
                 emptyMap()
             )
         }
         val fakeFirstId = mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString()
         val fakeSecondId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString()
+        val fakeKnownStack = fakeSameTask || fakeScene == "separate-tasks"
 
         // When
         val result = testedProducer.captureAndPrepare(fakeContext)
 
         // Then
         val snapshot = checkNotNull(result)
-        assertThat(snapshot.windows.map { it.views.first().identity.localId })
-            .containsExactly(fakeSecondId, fakeFirstId)
-        assertThat(snapshot.windows.map { it.dimAmount }).containsExactly(0.0, fakeTopDim)
+        val fakeExpectedOrder = if (fakeKnownStack) {
+            listOf(fakeSecondId, fakeFirstId)
+        } else {
+            listOf(
+                fakeFirstId,
+                fakeSecondId
+            )
+        }
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).isEqualTo(fakeExpectedOrder)
+        val fakeExpectedDims = when {
+            fakeSameTask -> listOf(0.0, fakeTopDim)
+            fakeKnownStack -> listOf(0.6, fakeTopDim)
+            else -> listOf(fakeTopDim, 0.6)
+        }
+        assertThat(snapshot.windows.map { it.dimAmount }).isEqualTo(fakeExpectedDims)
+        if (fakeScene == "separate-tasks") {
+            assertThat(snapshot.windows.first().dimBounds).isEqualTo(CapturedBounds(0, 0, 1000, 1800))
+        }
     }
 
     @Test

@@ -383,7 +383,10 @@ private class CapturedActivityOwner(
     val multiWindow: Boolean,
     val independent: Boolean,
     val configuration: Configuration
-)
+) {
+    fun sharesFullscreenStack(other: CapturedActivityOwner?): Boolean =
+        !multiWindow && other?.multiWindow == false && isResumed != null && other.isResumed != null
+}
 
 private class CapturedDimOwner(
     val token: IBinder?,
@@ -613,13 +616,17 @@ private class CapturedTaskDimming(
         val current = order[index]
         val token = metadata[current].token ?: return true
         val task = tasks[token] ?: return true
-        val activityOrder = if (owners[token]?.isResumed == true) 1 else 0
+        val owner = owners[token]
+        val activityOrder = if (owner?.isResumed == true) 1 else 0
         var destination = index
         for (previous in index - 1 downTo 0) {
             if (!canContinue(context)) return false
             val previousIndex = order[previous]
             val previousToken = metadata[previousIndex].token
-            if (tasks[previousToken] == task) {
+            val previousTask = tasks[previousToken]
+            if (previousTask == task ||
+                (previousTask != null && owner?.sharesFullscreenStack(owners[previousToken]) == true)
+            ) {
                 val previousOrder = if (owners[previousToken]?.isResumed == true) 1 else 0
                 if (previousOrder <= activityOrder) break
                 order[destination] = previousIndex
