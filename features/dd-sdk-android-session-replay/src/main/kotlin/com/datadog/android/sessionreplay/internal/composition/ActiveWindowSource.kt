@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import android.app.Activity
 import android.graphics.Rect
 import android.view.View
 import androidx.annotation.UiThread
@@ -33,13 +34,33 @@ internal class ActiveWindowSource(
     private val lock = Any()
     private var windows: List<WeakReference<View>> = emptyList()
     private var version = 0L
+    private var activityStates: List<ActivityState> = emptyList()
+    private var activityStateChanged = false
     private var touchPrivacyVersion = 0L
     private var drawVersion = 0L
     private var privacyReadyWindows: List<WeakReference<View>> = emptyList()
     private var privacyScope: TouchPrivacyScope? = null
     private var privacyOverrides: List<WindowTouchOverrides> = emptyList()
 
-    /** Returns whether the ordered roots changed; an unchanged discovery refresh keeps captures valid. */
+    /** Current resume state is paired with pause; a background Activity's recreation must not raise it. */
+    fun setActivityResumed(activity: Activity, isResumed: Boolean) {
+        synchronized(lock) {
+            activityStates = activityStates.filter { it.activity.get() != null && it.activity.get() !== activity } +
+                ActivityState(WeakReference(activity), isResumed)
+            activityStateChanged = true
+            version++
+            invalidateTouchPrivacy()
+        }
+    }
+
+    fun isActivityResumed(activity: Activity): Boolean = recordedActivityResumeState(activity) == true
+
+    /** Null means that registration missed this Activity's lifecycle, rather than an observed pause. */
+    fun recordedActivityResumeState(activity: Activity): Boolean? = synchronized(lock) {
+        activityStates.firstOrNull { it.activity.get() === activity }?.isResumed
+    }
+
+    /** An Activity move also requests a fresh capture, even when its roots are unchanged. */
     fun update(views: List<View>): Boolean {
         val references = views.map { view -> WeakReference(view) }
         return synchronized(lock) {
@@ -50,7 +71,9 @@ internal class ActiveWindowSource(
                 invalidateTouchPrivacy()
             }
             windows = references
-            changed
+            val needsCapture = changed || activityStateChanged
+            activityStateChanged = false
+            needsCapture
         }
     }
 
@@ -61,12 +84,15 @@ internal class ActiveWindowSource(
         Snapshot(windows.mapNotNull { reference -> reference.get() }, version, touchPrivacyVersion, drawVersion)
     }
 
-    fun isCurrent(snapshot: Snapshot): Boolean = synchronized(lock) { version == snapshot.version }
+    fun isCurrent(snapshot: Snapshot): Boolean = isCurrentVersion(snapshot.version)
+
+    fun isCurrentVersion(capturedVersion: Long): Boolean = synchronized(lock) { version == capturedVersion }
 
     fun clear() {
         synchronized(lock) {
             if (windows.isNotEmpty()) version++
             windows = emptyList()
+            activityStateChanged = false
             invalidateTouchPrivacy()
         }
     }
@@ -175,6 +201,8 @@ internal class ActiveWindowSource(
         privacyScope = null
         privacyOverrides = emptyList()
     }
+
+    private class ActivityState(val activity: WeakReference<Activity>, val isResumed: Boolean)
 
     private class WindowTouchOverrides(
         val root: WeakReference<View>,

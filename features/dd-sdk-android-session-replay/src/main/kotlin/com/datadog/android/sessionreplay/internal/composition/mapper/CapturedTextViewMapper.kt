@@ -8,12 +8,20 @@ package com.datadog.android.sessionreplay.internal.composition.mapper
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristic
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.TextView
+import androidx.core.text.PrecomputedTextCompat
+import androidx.core.text.TextDirectionHeuristicCompat
 import androidx.core.text.TextDirectionHeuristicsCompat
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedAlignment
@@ -27,9 +35,12 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedTruncation
 import com.datadog.android.internal.sessionreplay.composition.CapturedVerticalAlignment
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
+import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.utils.densityNormalized
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
+import com.datadog.android.sessionreplay.internal.composition.CaptureWorkToken
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
+import com.datadog.android.sessionreplay.internal.composition.PixelFailure
 import com.datadog.android.sessionreplay.internal.composition.toCaptured
 import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper.Companion.FIXED_INPUT_MASK
@@ -38,6 +49,7 @@ import com.datadog.android.sessionreplay.utils.DefaultColorStringFormatter
 import com.datadog.android.sessionreplay.utils.DefaultViewBoundsResolver
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.sessionreplay.utils.ViewBoundsResolver
+import java.util.Locale
 
 /**
  * Copies masked text and native styling on the UI thread for wireframe construction on the worker.
@@ -60,6 +72,7 @@ internal open class CapturedTextViewMapper<T : TextView>(
 
     // The mapper belongs to one recording session and is accessed by UI-thread traversal.
     private var hasReportedUnsupportedFont = false
+    private val hintRasters = CapturedHintRasterCache()
 
     override fun map(view: T, mappingContext: CapturedMappingContext): CapturedViewMapperResult =
         capture(view, mappingContext).map(mappingContext)
@@ -76,9 +89,14 @@ internal open class CapturedTextViewMapper<T : TextView>(
             isOption = mappingContext.hasOptionSelectorParent
         )
         val isLayoutRtl = view.layoutDirection == TextView.LAYOUT_DIRECTION_RTL
+        val gravity = view.gravity
+        val ellipsize = view.ellipsize
+        val hintPadding = captureHintPadding(view, layout, gravity, ellipsize)
+        val hintWireframe = captureSpacedHint(view, capturedText, mappingContext, bounds)
         return CapturedTextViewData(
             bounds = bounds,
             text = capturedText.value,
+            hintWireframe = hintWireframe,
             background = background,
             backgroundWireframes = if (background == null && !backgroundShapeStyleResolver.isFullyTransparent(view)) {
                 resolveBackgroundWireframe(view, mappingContext, bounds)
@@ -86,33 +104,139 @@ internal open class CapturedTextViewMapper<T : TextView>(
                 emptyList()
             },
             compoundDrawableWireframes = resolveCompoundDrawableWireframes(view, mappingContext, bounds),
-            family = resolveFontFamily(view.typeface),
+            family = if (hintWireframe == null) resolveFontFamily(view.typeface) else SANS_SERIF_FAMILY_NAME,
             textSizePx = view.textSize.toLong(),
-            textColor = if (view.text.isNullOrEmpty()) {
-                if (view.hintTextColors != null) view.currentHintTextColor else view.currentTextColor
-            } else {
-                view.currentTextColor
-            },
-            truncationMode = when (view.ellipsize) {
+            textColor = resolveTextColor(view),
+            truncationMode = when (ellipsize) {
                 TextUtils.TruncateAt.START -> CapturedTruncationMode.HEAD
                 TextUtils.TruncateAt.END -> CapturedTruncationMode.TAIL
                 TextUtils.TruncateAt.MIDDLE -> CapturedTruncationMode.MIDDLE
                 TextUtils.TruncateAt.MARQUEE -> CapturedTruncationMode.CLIP
                 null -> null
             },
-            paddingTopPx = if (hasLayout) view.totalPaddingTop else view.paddingTop,
-            paddingBottomPx = if (hasLayout) view.totalPaddingBottom else view.paddingBottom,
+            paddingTopPx = hintPadding?.first ?: if (hasLayout) view.totalPaddingTop else view.paddingTop,
+            paddingBottomPx = hintPadding?.second ?: if (hasLayout) view.totalPaddingBottom else view.paddingBottom,
             paddingLeftPx = if (hasLayout) view.totalPaddingLeft else view.paddingLeft,
             paddingRightPx = if (hasLayout) view.totalPaddingRight else view.paddingRight,
             textAlignment = view.textAlignment,
-            gravity = view.gravity,
+            gravity = gravity,
             // Masked text must not reveal its script through alignment.
             isParagraphRtl = if (capturedText.isMasked) isLayoutRtl else isParagraphRtl(view),
             isLayoutRtl = isLayoutRtl,
-            hasLayout = hasLayout,
+            hasTextLayout = hasLayout && hintPadding == null,
             colorStringFormatter = colorStringFormatter
         )
     }
+
+    @Suppress("ReturnCount") // Only spaced, finitely ellipsized hints need a separate worker layout.
+    private fun captureSpacedHint(
+        view: T,
+        text: CapturedText,
+        mappingContext: CapturedMappingContext,
+        bounds: CapturedBounds
+    ): CapturedWireframe.Pixel? {
+        if (!view.text.isNullOrEmpty() || view.hint.isNullOrEmpty() ||
+            view.ellipsize != TextUtils.TruncateAt.END
+        ) {
+            return null
+        }
+        val maxLines = view.maxLines
+        if (maxLines <= 0 || maxLines == Int.MAX_VALUE) return null
+        val nativeLayout = view.layout ?: return null
+        if (view.lineSpacingExtra <= 0f && view.lineSpacingMultiplier <= 1f) return null
+        val width = view.width - view.compoundPaddingLeft - view.compoundPaddingRight
+        if (width <= 0) return null
+        if (view.height <= 0) return null
+        val hint = CapturedHintLayout(
+            text = text.value,
+            paint = CapturedHintPaint(copyHintPaint(view, text.isMasked)),
+            width = view.width,
+            height = view.height,
+            paddingLeft = view.compoundPaddingLeft,
+            paddingTop = view.compoundPaddingTop,
+            paddingRight = view.compoundPaddingRight,
+            paddingBottom = view.compoundPaddingBottom,
+            gravity = view.gravity,
+            alignment = nativeLayout.alignment,
+            includeFontPadding = view.includeFontPadding,
+            spacingExtra = view.lineSpacingExtra,
+            spacingMultiplier = view.lineSpacingMultiplier,
+            maxLines = maxLines,
+            breakStrategy = view.breakStrategy,
+            hyphenationFrequency = view.hyphenationFrequency,
+            direction = if (text.isMasked) {
+                if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                    TextDirectionHeuristicsCompat.RTL
+                } else {
+                    TextDirectionHeuristicsCompat.LTR
+                }
+            } else {
+                capturedTextDirection(view)
+            },
+            internalLogger = internalLogger
+        )
+        return registerHintCapture(hint, mappingContext, bounds, hintRasters)
+    }
+
+    private fun copyHintPaint(view: T, isMasked: Boolean): TextPaint {
+        // Copy only glyph styling. Shaders and shadows can paint content outside text privacy.
+        @Suppress("UnsafeThirdPartyFunctionCall") // TextView owns a non-null TextPaint.
+        val paint = TextPaint(view.paint)
+        return paint.apply {
+            shader = null
+            colorFilter = null
+            xfermode = null
+            pathEffect = null
+            maskFilter = null
+            clearShadowLayer()
+            style = Paint.Style.FILL
+            color = view.currentHintTextColor
+            bgColor = Color.TRANSPARENT
+            drawableState = null
+            if (isMasked) typeface = Typeface.DEFAULT
+        }
+    }
+
+    private fun captureHintPadding(
+        view: T,
+        layout: Layout?,
+        gravity: Int,
+        ellipsize: TextUtils.TruncateAt?
+    ): Pair<Int, Int>? {
+        if (!view.text.isNullOrEmpty() || view.hint.isNullOrEmpty() || view.maxLines == 0) return null
+        // Total padding uses the empty text layout, rather than the separate visible hint layout.
+        var paddingTopPx = view.compoundPaddingTop
+        var paddingBottomPx = view.compoundPaddingBottom
+        val maxLines = view.maxLines
+        val truncatesSingleLine = maxLines == 1 &&
+            (ellipsize == TextUtils.TruncateAt.START || ellipsize == TextUtils.TruncateAt.MIDDLE)
+        val limitsHintLines = ellipsize == TextUtils.TruncateAt.END || truncatesSingleLine
+        val hasFiniteLineLimit = maxLines > 0 && maxLines < Int.MAX_VALUE
+        if (layout != null && hasFiniteLineLimit && limitsHintLines) {
+            val maxHeightPx = if (maxLines == 1) {
+                layout.height.toLong()
+            } else {
+                layout.height.toLong() + (maxLines - 1L) * view.lineHeight
+            }
+            val extraPaddingPx = (view.height - paddingTopPx - paddingBottomPx - maxHeightPx)
+                .coerceAtLeast(0).toInt()
+            val extraTopPx = when (gravity.and(Gravity.VERTICAL_GRAVITY_MASK)) {
+                Gravity.TOP -> 0
+                Gravity.BOTTOM -> extraPaddingPx
+                else -> extraPaddingPx / 2
+            }
+            paddingTopPx += extraTopPx
+            paddingBottomPx += extraPaddingPx - extraTopPx
+        }
+        return paddingTopPx to paddingBottomPx
+    }
+
+    private fun resolveTextColor(view: T): Int =
+        if (view.text.isNullOrEmpty() && view.hintTextColors != null) {
+            view.currentHintTextColor
+        } else {
+            view.currentTextColor
+        }
 
     private fun resolveFontFamily(typeface: Typeface?): String {
         return when (typeface) {
@@ -327,16 +451,30 @@ internal open class CapturedTextViewMapper<T : TextView>(
 
     private fun isParagraphRtl(textView: TextView): Boolean {
         val layout = textView.layout
-        if (layout != null && layout.lineCount > 0) {
+        // The public layout describes the empty text, not the separate layout used to draw its hint.
+        if (!textView.text.isNullOrEmpty() && layout != null && layout.lineCount > 0) {
             @Suppress("UnsafeThirdPartyFunctionCall") // The first line exists.
             return layout.getParagraphDirection(0) < 0
         }
 
-        val heuristic = when (textView.textDirection) {
+        val heuristic = capturedTextDirection(textView)
+        val text = resolveLayoutText(textView)
+        @Suppress("UnsafeThirdPartyFunctionCall") // Range covers the captured string.
+        return heuristic.isRtl(text, 0, text.length)
+    }
+
+    private fun capturedTextDirection(textView: TextView): TextDirectionHeuristicCompat =
+        when (textView.textDirection) {
             TextView.TEXT_DIRECTION_LTR -> TextDirectionHeuristicsCompat.LTR
             TextView.TEXT_DIRECTION_RTL -> TextDirectionHeuristicsCompat.RTL
             TextView.TEXT_DIRECTION_ANY_RTL -> TextDirectionHeuristicsCompat.ANYRTL_LTR
-            TextView.TEXT_DIRECTION_LOCALE -> TextDirectionHeuristicsCompat.LOCALE
+            TextView.TEXT_DIRECTION_LOCALE -> if (
+                TextUtils.getLayoutDirectionFromLocale(Locale.getDefault()) == View.LAYOUT_DIRECTION_RTL
+            ) {
+                TextDirectionHeuristicsCompat.RTL
+            } else {
+                TextDirectionHeuristicsCompat.LTR
+            }
             TextView.TEXT_DIRECTION_FIRST_STRONG_LTR -> TextDirectionHeuristicsCompat.FIRSTSTRONG_LTR
             TextView.TEXT_DIRECTION_FIRST_STRONG_RTL -> TextDirectionHeuristicsCompat.FIRSTSTRONG_RTL
             else -> if (textView.layoutDirection == TextView.LAYOUT_DIRECTION_RTL) {
@@ -345,10 +483,6 @@ internal open class CapturedTextViewMapper<T : TextView>(
                 TextDirectionHeuristicsCompat.FIRSTSTRONG_LTR
             }
         }
-        val text = resolveLayoutText(textView)
-        @Suppress("UnsafeThirdPartyFunctionCall") // Range covers the captured string.
-        return heuristic.isRtl(text, 0, text.length)
-    }
 
     /** The text copied for replay, and whether it replaces the original. */
     protected class CapturedText(val value: String, val isMasked: Boolean)
@@ -361,9 +495,37 @@ internal open class CapturedTextViewMapper<T : TextView>(
     }
 }
 
+private fun registerHintCapture(
+    hint: CapturedHintLayout,
+    mappingContext: CapturedMappingContext,
+    bounds: CapturedBounds,
+    rasters: CapturedHintRasterCache
+): CapturedWireframe.Pixel {
+    val identity = mappingContext.identityFactory.imageWireframe(
+        mappingContext.identityFactory.layer(mappingContext.ownerIdentity, "finite-hint")
+    )
+    val owner = mappingContext.ownerIdentity
+    val keyBytes = hint.text.length * 2L
+    mappingContext.pendingPixelCaptureSink.register(
+        PendingPixelCapture(
+            wireframeIdentity = identity,
+            ownerIdentity = owner,
+            bitmap = null,
+            skipsTextDetection = true,
+            failure = PixelFailure.OMIT,
+            renderBitmap = { token ->
+                @Suppress("ThreadSafety") // Pixel processing invokes the provider on the construction worker.
+                rasters.resolve(owner, hint, keyBytes, token) { hint.renderBitmap(token) }
+            }
+        )
+    )
+    return CapturedWireframe.Pixel(identity = identity, bounds = bounds, resource = PixelResource.Unresolved)
+}
+
 private data class CapturedTextViewData(
     val bounds: CapturedBounds,
     val text: String,
+    val hintWireframe: CapturedWireframe.Pixel?,
     val background: CapturedBackgroundColor?,
     val backgroundWireframes: List<CapturedWireframe>,
     val compoundDrawableWireframes: List<CapturedWireframe>,
@@ -379,7 +541,7 @@ private data class CapturedTextViewData(
     val gravity: Int,
     val isParagraphRtl: Boolean,
     val isLayoutRtl: Boolean,
-    val hasLayout: Boolean,
+    val hasTextLayout: Boolean,
     val colorStringFormatter: ColorStringFormatter
 ) : CapturedViewData {
     override val isOcclusionBounded: Boolean get() = compoundDrawableWireframes.isEmpty()
@@ -396,7 +558,7 @@ private data class CapturedTextViewData(
         }
         wireframes += backgroundWireframes
         val density = mappingContext.screenDensity / mappingContext.viewScale
-        wireframes += CapturedWireframe.Text(
+        wireframes += hintWireframe ?: CapturedWireframe.Text(
             identity = mappingContext.identityFactory.textWireframe(mappingContext.ownerIdentity),
             bounds = bounds,
             text = text,
@@ -430,7 +592,7 @@ private data class CapturedTextViewData(
             TextView.TEXT_ALIGNMENT_GRAVITY -> return resolveAlignmentFromGravity()
             else -> CapturedHorizontalAlignment.LEFT
         }
-        val vertical = if (hasLayout) CapturedVerticalAlignment.CENTER else resolveVerticalAlignment(gravity)
+        val vertical = if (hasTextLayout) CapturedVerticalAlignment.CENTER else resolveVerticalAlignment(gravity)
         return CapturedAlignment(horizontal, vertical)
     }
 
@@ -446,6 +608,111 @@ private data class CapturedTextViewData(
     }
 }
 
+/** Measurement inputs plus glyph-drawing flags that measurement equivalence does not compare. */
+private class CapturedHintPaint(val value: TextPaint) {
+    private val metrics = PrecomputedTextCompat.Params.Builder(value).build()
+    private val color = value.color
+    private val hinting = value.hinting
+    private val alignment = value.textAlign
+    private val wordSpacing = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.wordSpacing else 0f
+    private val startHyphenEdit = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.startHyphenEdit else 0
+    private val endHyphenEdit = if (BuildSdkVersionProvider.DEFAULT.isAtLeastQ) value.endHyphenEdit else 0
+
+    @Suppress("DEPRECATION") // Still affects glyphs on supported API levels below 36.
+    private val elegantHeight = value.isElegantTextHeight
+
+    override fun equals(other: Any?): Boolean = other is CapturedHintPaint &&
+        color == other.color && hinting == other.hinting && alignment == other.alignment &&
+        elegantHeight == other.elegantHeight && wordSpacing == other.wordSpacing &&
+        startHyphenEdit == other.startHyphenEdit && endHyphenEdit == other.endHyphenEdit &&
+        metrics == other.metrics && sameMeasurements(other)
+
+    override fun hashCode(): Int = color
+
+    private fun sameMeasurements(other: CapturedHintPaint): Boolean =
+        if (BuildSdkVersionProvider.DEFAULT.isAtLeastP) {
+            value.equalsForTextMeasurement(other.value)
+        } else {
+            metrics == other.metrics
+        }
+}
+
+/** Native glyph pixels keep finite hint wrapping independent of the replay font and line height. */
+private data class CapturedHintLayout(
+    val text: String,
+    val paint: CapturedHintPaint,
+    val width: Int,
+    val height: Int,
+    val paddingLeft: Int,
+    val paddingTop: Int,
+    val paddingRight: Int,
+    val paddingBottom: Int,
+    val gravity: Int,
+    val alignment: Layout.Alignment,
+    val includeFontPadding: Boolean,
+    val spacingExtra: Float,
+    val spacingMultiplier: Float,
+    val maxLines: Int,
+    val breakStrategy: Int,
+    val hyphenationFrequency: Int,
+    val direction: TextDirectionHeuristicCompat,
+    val internalLogger: InternalLogger
+) {
+    @Suppress("ReturnCount", "TooGenericExceptionCaught") // Platform layout/raster failures omit this decoration.
+    fun renderBitmap(token: CaptureWorkToken): Bitmap? {
+        return try {
+            if (!token.isValid()) return null
+            val contentWidth = width - paddingLeft - paddingRight
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint.value, contentWidth)
+                .setAlignment(alignment)
+                .setIncludePad(includeFontPadding)
+                .setLineSpacing(spacingExtra, spacingMultiplier)
+                .setMaxLines(maxLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setEllipsizedWidth(contentWidth)
+                .setBreakStrategy(breakStrategy)
+                .setHyphenationFrequency(hyphenationFrequency)
+                .setTextDirection(nativeDirection())
+                .build()
+            if (!token.isValid()) return null
+            val (rasterWidth, rasterHeight) = PixelCaptureEligibility.rasterSize(width, height)
+            val bitmap = Bitmap.createBitmap(rasterWidth, rasterHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.scale(rasterWidth / width.toFloat(), rasterHeight / height.toFloat())
+            canvas.clipRect(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+            val extraHeight = (height - paddingTop - paddingBottom - layout.height).coerceAtLeast(0)
+            val verticalOffset = when (gravity.and(Gravity.VERTICAL_GRAVITY_MASK)) {
+                Gravity.TOP -> 0
+                Gravity.BOTTOM -> extraHeight
+                else -> extraHeight / 2
+            }
+            canvas.translate(paddingLeft.toFloat(), (paddingTop + verticalOffset).toFloat())
+            if (!token.isValid()) return null
+            layout.draw(canvas)
+            if (token.isValid()) bitmap else null
+        } catch (e: RuntimeException) {
+            internalLogger.log(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.TELEMETRY,
+                { "Failed to render privacy-filtered hint" },
+                e,
+                onlyOnce = true
+            )
+            null
+        }
+    }
+
+    private fun nativeDirection(): TextDirectionHeuristic = object : TextDirectionHeuristic {
+        @Suppress("UnsafeThirdPartyFunctionCall") // StaticLayout supplies a valid non-null paragraph range.
+        override fun isRtl(text: CharSequence, start: Int, count: Int): Boolean =
+            direction.isRtl(text, start, count)
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // StaticLayout supplies a valid non-null paragraph range.
+        override fun isRtl(text: CharArray, start: Int, count: Int): Boolean =
+            direction.isRtl(text, start, count)
+    }
+}
+
 private fun relativeAlignment(isRtl: Boolean, isEnd: Boolean): CapturedHorizontalAlignment =
     if (isRtl != isEnd) CapturedHorizontalAlignment.RIGHT else CapturedHorizontalAlignment.LEFT
 
@@ -457,7 +724,9 @@ private fun resolveVerticalAlignment(gravity: Int): CapturedVerticalAlignment =
     }
 
 private fun resolveLayoutText(textView: TextView): String =
-    (textView.layout?.text ?: textView.text)?.toString().orEmpty()
+    (textView.layout?.text ?: textView.text)?.toString().orEmpty().ifEmpty {
+        textView.hint?.toString().orEmpty()
+    }
 
 /** [compoundDrawables] centers the icon on the view's cross-axis, pinned to its own edge on the main axis. */
 private fun centerOffset(containerDp: Long, contentDp: Long): Long = (containerDp - contentDp) / 2

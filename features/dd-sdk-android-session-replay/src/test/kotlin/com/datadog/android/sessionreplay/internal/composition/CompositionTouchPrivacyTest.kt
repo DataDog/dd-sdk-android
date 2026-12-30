@@ -1534,7 +1534,7 @@ internal class CompositionTouchPrivacyTest {
             } else {
                 ImmediateCapturedSnapshotProcessor()
             },
-            consumer = CompletedSnapshotConsumer { capture -> consumed.add(capture) },
+            consumer = CompletedSnapshotConsumer { capture, _ -> consumed.add(capture) },
             timeProvider = CaptureTimeProvider { nowNs },
             captureScheduler = captureScheduler,
             mainThreadExecutor = mainThreadExecutor,

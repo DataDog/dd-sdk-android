@@ -27,6 +27,205 @@ import java.util.concurrent.TimeUnit
 internal class SnapshotCaptureOrchestratorTest {
 
     @Test
+    fun `M recapture the final state W fail() + complete() { invalidation without another draw }`(forge: Forge) {
+        // Given
+        var fakeSkippedFrames = 0
+        val fixture = Fixture(forge, onFrameSkipped = { fakeSkippedFrames++ })
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakeInvalidated = fixture.fakeProcessor.pending.single()
+        fakeInvalidated.request.generation.requestRecapture()
+        val fakeOldExpiry = fixture.expiryTask()
+
+        // When
+        fakeInvalidated.fail()
+        val fakeBudgetBeforeRetry = fakeInvalidated.request.generation.remainingBudgetNs()
+        fakeInvalidated.fail()
+        fixture.fakeClock.nowNs++
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakeFresh = fixture.fakeProcessor.pending.last()
+        fixture.fakeClock.nowNs = fakeInvalidated.request.generation.deadlineNs
+        fakeOldExpiry.run()
+        fakeInvalidated.fail()
+        fakeFresh.complete()
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(2)
+        assertThat(fixture.consumedCaptures.map { it.generation.id }).containsExactly(fakeFresh.request.generation.id)
+        assertThat(fakeBudgetBeforeRetry).isPositive()
+        assertThat(fakeFresh.request.generation.requiresRecapture).isFalse()
+        assertThat(fakeSkippedFrames).isZero()
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M share and replenish retries W fail() + requestCapture() { invalidation and expiry }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // When
+        repeat(3) { index ->
+            val fakePending = fixture.fakeProcessor.pending.last()
+            if (index == 1) {
+                fixture.fakeClock.nowNs = fakePending.request.generation.deadlineNs
+                fakePending.complete()
+            } else {
+                fakePending.request.generation.requestRecapture()
+                fakePending.fail()
+            }
+            if (index < 2) fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        }
+        val fakeCapturesAtExhaustion = fixture.producerCaptures
+        val fakeTasksAtExhaustion = fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakeNewDraw = fixture.fakeProcessor.pending.last()
+        fakeNewDraw.request.generation.requestRecapture()
+        fakeNewDraw.fail()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakeFresh = fixture.fakeProcessor.pending.last()
+        fakeFresh.complete()
+
+        // Then
+        assertThat(fakeCapturesAtExhaustion).isEqualTo(3)
+        assertThat(fakeTasksAtExhaustion).isZero()
+        assertThat(fixture.producerCaptures).isEqualTo(5)
+        assertThat(fixture.consumedCaptures.map { it.generation.id }).containsExactly(fakeFresh.request.generation.id)
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M stop invalidation recovery W stop() + fail()`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakePending = fixture.fakeProcessor.pending.single()
+        fakePending.request.generation.requestRecapture()
+
+        // When
+        fixture.testedOrchestrator.stop()
+        fakePending.fail()
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(1)
+        assertThat(fixture.consumedCaptures).isEmpty()
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M retain ordinary failure behavior W fail() { before deadline }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // When
+        fixture.fakeProcessor.pending.single().fail()
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(1)
+        assertThat(fixture.consumedCaptures).isEmpty()
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M bound final draw retries W complete() { deadlines pass without another draw }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // When
+        repeat(2) {
+            val pending = fixture.fakeProcessor.pending.last()
+            fixture.fakeClock.nowNs = pending.request.generation.deadlineNs
+            pending.complete()
+            fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        }
+        val last = fixture.fakeProcessor.pending.last()
+        fixture.fakeClock.nowNs = last.request.generation.deadlineNs
+        last.complete()
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(3)
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+        assertThat(fixture.consumedCaptures).isEmpty()
+    }
+
+    @Test
+    fun `M retry last handoff W onExpired() { latest handoff }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        fixture.fakeProcessor.pending.single().complete()
+        val fakeCapture = fixture.consumedCaptures.single()
+        val onExpired = fixture.completionExpiryCallbacks.single()
+
+        // When
+        fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
+        onExpired(fakeCapture.generation)
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        fixture.fakeProcessor.pending.last().complete()
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(2)
+        assertThat(fixture.consumedCaptures).hasSize(2)
+    }
+
+    @Test
+    fun `M ignore obsolete handoff W onExpired() { newer capture started }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        fixture.fakeProcessor.pending.single().complete()
+        val fakeCapture = fixture.consumedCaptures.single()
+        val onExpired = fixture.completionExpiryCallbacks.single()
+        fixture.testedOrchestrator.requestCapture()
+        fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // When
+        fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
+        onExpired(fakeCapture.generation)
+
+        // Then
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M bound completion retries W onExpired() { every handoff expires }`(forge: Forge) {
+        // Given
+        val fixture = Fixture(forge)
+        fixture.testedOrchestrator.start()
+        fixture.testedOrchestrator.requestCapture()
+
+        // When
+        repeat(3) {
+            fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+            fixture.fakeProcessor.pending.last().complete()
+            val fakeCapture = fixture.consumedCaptures.last()
+            val onExpired = fixture.completionExpiryCallbacks.last()
+            fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
+            onExpired(fakeCapture.generation)
+        }
+
+        // Then
+        assertThat(fixture.producerCaptures).isEqualTo(3)
+        assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
     fun `M use 90 ms deadline W requestCapture() { generation budget is not overridden }`(
         @LongForgery(min = 0L, max = 1_000_000L) fakeStartNs: Long
     ) {
@@ -40,7 +239,7 @@ internal class SnapshotCaptureOrchestratorTest {
                 null
             },
             processor = FakeProcessor(),
-            consumer = CompletedSnapshotConsumer { _ -> },
+            consumer = CompletedSnapshotConsumer { _, _ -> },
             timeProvider = fakeClock,
             captureScheduler = fakeCaptureScheduler,
             mainThreadExecutor = FakeMainThreadExecutor(),
@@ -791,6 +990,53 @@ internal class SnapshotCaptureOrchestratorTest {
         assertThat(fakeFixture.consumedCaptures).isEmpty()
     }
 
+    @Test
+    fun `M preserve fresh retry allowance W requestCapture() { older generation expires }`(forge: Forge) {
+        // Given
+        val fakeFixture = Fixture(forge)
+        fakeFixture.testedOrchestrator.start()
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // When
+        fakeFixture.testedOrchestrator.requestCapture()
+        repeat(3) {
+            val fakePending = fakeFixture.fakeProcessor.pending.last()
+            fakeFixture.fakeClock.nowNs = fakePending.request.generation.deadlineNs
+            fakePending.complete()
+            fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        }
+        val fakeLast = fakeFixture.fakeProcessor.pending.last()
+        fakeFixture.fakeClock.nowNs = fakeLast.request.generation.deadlineNs
+        fakeLast.complete()
+
+        // Then
+        assertThat(fakeFixture.producerCaptures).isEqualTo(4)
+        assertThat(fakeFixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
+    }
+
+    @Test
+    fun `M ignore timer-only denial W complete() { expiry retry without a fresh draw }`(forge: Forge) {
+        // Given
+        val fakeBudget = FakeTimeBudget(canStart = true)
+        var fakeSkippedFrames = 0
+        val fakeFixture = Fixture(forge, timeBudget = fakeBudget, onFrameSkipped = { fakeSkippedFrames++ })
+        fakeFixture.testedOrchestrator.start()
+        fakeFixture.testedOrchestrator.requestCapture()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+        val fakePending = fakeFixture.fakeProcessor.pending.single()
+        fakeFixture.fakeClock.nowNs = fakePending.request.generation.deadlineNs
+        fakeBudget.canStart = false
+
+        // When
+        fakePending.complete()
+        fakeFixture.fakeCaptureScheduler.runNext(IMMEDIATE)
+
+        // Then
+        assertThat(fakeSkippedFrames).isZero()
+        assertThat(fakeFixture.producerCaptures).isEqualTo(1)
+    }
+
     private class Fixture(
         forge: Forge,
         snapshotToProduce: CapturedFullSnapshot? = forge.aCompositionTestTree().snapshot,
@@ -808,6 +1054,7 @@ internal class SnapshotCaptureOrchestratorTest {
         val fakeExpiryScheduler = FakeScheduler()
         val fakeProcessor = FakeProcessor()
         val consumedCaptures = mutableListOf<CompletedSnapshotCapture>()
+        val completionExpiryCallbacks = mutableListOf<(CaptureGenerationContext) -> Unit>()
         val producerGenerations = mutableListOf<CaptureGenerationContext>()
         var producerCaptures = 0
         val testedOrchestrator = SnapshotCaptureOrchestrator(
@@ -819,7 +1066,10 @@ internal class SnapshotCaptureOrchestratorTest {
                 snapshotToProduce
             },
             processor = fakeProcessor,
-            consumer = CompletedSnapshotConsumer { capture -> consumedCaptures.add(capture) },
+            consumer = CompletedSnapshotConsumer { capture, onExpired ->
+                consumedCaptures.add(capture)
+                completionExpiryCallbacks.add(onExpired)
+            },
             timeProvider = fakeClock,
             captureScheduler = fakeCaptureScheduler,
             mainThreadExecutor = mainThreadExecutor,
@@ -881,6 +1131,10 @@ internal class SnapshotCaptureOrchestratorTest {
 
         override fun cancel() {
             cancelled = true
+        }
+
+        fun fail() {
+            callback.onProcessed(SnapshotProcessingResult.Failed(request.generation.id))
         }
 
         fun complete(generationId: Long = request.generation.id) {

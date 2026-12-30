@@ -6,6 +6,7 @@
 
 package com.datadog.android.sessionreplay.internal.composition
 
+import androidx.annotation.WorkerThread
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
@@ -14,7 +15,7 @@ import com.datadog.android.internal.sessionreplay.composition.RumViewIdentitySco
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewData
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 
-/** Values owned by a capture, with no live UI objects retained for processing. */
+/** Owned values; optional Task metadata retains only weak Activity references, never live Views. */
 internal sealed interface CapturedSnapshotInput
 
 internal data class CapturedNativeSnapshot(
@@ -23,15 +24,28 @@ internal data class CapturedNativeSnapshot(
     val windows: List<CapturedNativeWindow>,
     val viewportSize: CapturedViewportSize,
     val pendingPixelCaptures: List<PendingPixelCapture> = emptyList(),
-    val identityFactory: CapturedIdentityFactory? = null
-) : CapturedSnapshotInput
+    val identityFactory: CapturedIdentityFactory? = null,
+    val dimBounds: CapturedBounds? = null,
+    val prepareDimming: ((CapturedNativeSnapshot, CaptureGenerationContext) -> CapturedNativeSnapshot?)? = null
+) : CapturedSnapshotInput {
+    @WorkerThread
+    fun prepareForConstruction(context: CaptureGenerationContext): CapturedNativeSnapshot? =
+        if (!context.shouldContinue()) {
+            null
+        } else {
+            prepareDimming?.invoke(this, context)
+                ?: takeIf { prepareDimming == null }
+        }
+}
 
 /** Preorder copy; each parent index refers to an earlier entry, or -1 for the window root. */
 internal data class CapturedNativeWindow(
     val screenDensity: Float,
     val views: List<CapturedNativeView>,
     val isDrawingOrderReliable: Boolean = true,
-    val pendingPixelCaptures: List<PendingPixelCapture> = emptyList()
+    val pendingPixelCaptures: List<PendingPixelCapture> = emptyList(),
+    val dimAmount: Double = 0.0,
+    val dimBounds: CapturedBounds? = null
 )
 
 internal data class CapturedNativeView(

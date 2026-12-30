@@ -210,6 +210,8 @@ Unit test conventions (class boilerplate, naming, test rules, Elmyr Forge config
 
 `reliability/single-fit/*` contains E2E tests that run on the JVM without a device, e.g. `./gradlew :reliability:single-fit:rum:testReleaseUnitTest` (this is what CI runs). Tests that wire several real components together belong there, not in a feature module's unit or instrumented tests. `single-fit` tests use stubs (e.g. `stub-core`) rather than mocks. The Flags module also has a privacy suite that runs on a connected device or emulator: `./gradlew :reliability:single-fit:flags:connectedDebugAndroidTest`. Its shared conformance fixtures are git-ignored: Gradle runs `ci/sync-feature-flags-precomputed-fixtures.py` to fetch the commit pinned in `ci/feature-flags-precomputed-fixtures.json` before unit tests. The Session Replay Compose recording tests also run on a connected device or emulator: `./gradlew :reliability:single-fit:session-replay-compose:connectedDebugAndroidTest`.
 
+The [Session Replay minified consumer](reliability/single-fit/session-replay/README.md) also runs on a device or emulator with `:reliability:single-fit:session-replay:connectedReleaseAndroidTest`. It verifies the SDK project's consumer rules with real AndroidX protection views.
+
 ```bash
 ./gradlew instrumentTestAll                                        # all integration tests
 ./gradlew :instrumented:integration:connectedDebugAndroidTest     # legacy integration suite

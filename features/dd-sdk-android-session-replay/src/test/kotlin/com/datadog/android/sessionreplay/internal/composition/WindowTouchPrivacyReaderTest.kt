@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
+import com.datadog.android.sessionreplay.internal.recorder.AndroidXProtectionViewMatcher
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -42,6 +44,29 @@ import org.mockito.quality.Strictness
 @ForgeConfiguration(ForgeConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class WindowTouchPrivacyReaderTest {
+    @Test
+    fun `M filter protection views W read()`(@Mock mockProtectionViewMatcher: AndroidXProtectionViewMatcher) {
+        // Given
+        val mockRoot: View = mock {
+            on { isShown } doReturn true
+            on { width } doReturn 100
+            on { height } doReturn 100
+            on { getTag(R.id.datadog_touch_privacy) } doReturn TouchPrivacy.HIDE.name
+        }
+        whenever(mockProtectionViewMatcher.isEmptyProtectionView(mockRoot)).thenReturn(true)
+        val testedReader = WindowTouchPrivacyReader(
+            timeProvider = CaptureTimeProvider { 0L },
+            isMainThreadWindow = { true },
+            protectionViewMatcher = mockProtectionViewMatcher
+        )
+
+        // When
+        val result = testedReader.read(mockRoot)
+
+        // Then
+        assertThat(result).isNull()
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `M discard partial permissions W read() { live privacy pass exhausts budget }`(fakeOverrunInChild: Boolean) {

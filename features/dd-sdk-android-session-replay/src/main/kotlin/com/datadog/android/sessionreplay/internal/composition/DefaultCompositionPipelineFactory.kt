@@ -76,7 +76,8 @@ internal class DefaultCompositionPipelineFactory(
                 pixelCapture = ViewPixelCapture(sdkCore.internalLogger, canMaskText = textDetector != null),
                 optionSelectorDetector = optionSelectorDetector(customOptionSelectorDetectors)
             ),
-            touchPrivacyManager = touchPrivacyManager
+            touchPrivacyManager = touchPrivacyManager,
+            internalLogger = sdkCore.internalLogger
         )
     },
     private val recordingTimeBankFactory: () -> TimeBank = { RecordingTimeBank() }
@@ -172,7 +173,10 @@ internal class DefaultCompositionPipelineFactory(
                 interceptor = interceptor,
                 touchInterceptor = touchInterceptor,
                 internalLogger = internalLogger,
-                currentActivity = internalCallback.getCurrentActivity()
+                currentActivity = internalCallback.getCurrentActivity(),
+                onActivityResumedStateChanged = { activity, isResumed ->
+                    windowSource.setActivityResumed(activity, isResumed)
+                }
             ),
             completionQueue = completionQueue,
             constructionExecutor = constructionExecutor,

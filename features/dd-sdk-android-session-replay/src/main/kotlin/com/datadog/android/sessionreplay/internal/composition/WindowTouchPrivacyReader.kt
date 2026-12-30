@@ -16,6 +16,7 @@ import com.datadog.android.internal.time.DefaultTimeProvider
 import com.datadog.android.sessionreplay.R
 import com.datadog.android.sessionreplay.TouchPrivacy
 import com.datadog.android.sessionreplay.internal.putTouchOverrideArea
+import com.datadog.android.sessionreplay.internal.recorder.AndroidXProtectionViewMatcher
 import com.datadog.android.sessionreplay.internal.recorder.SnapshotProducer.Companion.INVALID_PRIVACY_LEVEL_ERROR
 import com.datadog.android.sessionreplay.internal.recorder.ViewUtilsInternal
 import java.util.Locale
@@ -31,7 +32,8 @@ internal class WindowTouchPrivacyReader(
     private val budgetNs: Long = DEFAULT_BUDGET_NS,
     private val internalLogger: InternalLogger = InternalLogger.UNBOUND,
     private val isMainThreadWindow: (View) -> Boolean = { view -> isAttachedToMainLooper(view) },
-    private val readCompositionTouchPrivacy: ((View, () -> Boolean) -> Map<Rect, TouchPrivacy>?)? = null
+    private val readCompositionTouchPrivacy: ((View, () -> Boolean) -> Map<Rect, TouchPrivacy>?)? = null,
+    private val protectionViewMatcher: AndroidXProtectionViewMatcher = AndroidXProtectionViewMatcher()
 ) {
     private val viewUtils = ViewUtilsInternal()
 
@@ -98,7 +100,8 @@ internal class WindowTouchPrivacyReader(
 
     @UiThread
     private fun shouldSkipSubtree(view: View): Boolean = viewUtils.isNotVisible(view) ||
-        viewUtils.isSystemNoise(view) || viewUtils.isOnSecondaryDisplay(view)
+        viewUtils.isSystemNoise(view) || protectionViewMatcher.isEmptyProtectionView(view) ||
+        viewUtils.isOnSecondaryDisplay(view)
 
     private companion object {
         const val TOUCH_PRIVACY_REFRESH_FAILED_MESSAGE = "Unable to refresh composition touch privacy"
