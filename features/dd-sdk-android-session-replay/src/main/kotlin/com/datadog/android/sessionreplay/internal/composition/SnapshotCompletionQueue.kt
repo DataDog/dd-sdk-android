@@ -25,31 +25,34 @@ internal class SnapshotCompletionQueue(
     private val executorService: ExecutorService,
     private val processor: SnapshotCompletionProcessor,
     private val internalLogger: InternalLogger,
-    maxQueuedCaptures: Int = DEFAULT_MAX_QUEUED_CAPTURES,
-    private val onExpiredCapture: (CaptureGenerationContext) -> Unit = {}
+    maxQueuedCaptures: Int = DEFAULT_MAX_QUEUED_CAPTURES
 ) : CompletedSnapshotConsumer {
     private val maxQueuedCaptures = maxQueuedCaptures.coerceAtLeast(1)
     private val lifecycleLock = Any()
     private val stopped = AtomicBoolean(false)
     private val drainScheduled = AtomicBoolean(false)
-    private val captures = ConcurrentLinkedQueue<CompletedSnapshotCapture>()
-    private var processingCapture: CompletedSnapshotCapture? = null
+    private val captures = ConcurrentLinkedQueue<QueuedCapture>()
+    private var processingCapture: QueuedCapture? = null
     private var droppedCaptureCount = 0L
 
-    // ConcurrentLinkedQueue.offer throws NPE only for a null element; `capture` is a non-null Kotlin type.
+    // ConcurrentLinkedQueue.offer throws NPE only for a null element; `entry` is a non-null Kotlin type.
     @Suppress("UnsafeThirdPartyFunctionCall")
-    override fun consume(capture: CompletedSnapshotCapture) {
-        var droppedCapture: CompletedSnapshotCapture? = null
+    override fun consume(
+        capture: CompletedSnapshotCapture,
+        onExpired: (CaptureGenerationContext) -> Unit
+    ) {
+        val entry = QueuedCapture(capture, onExpired)
+        var droppedCapture: QueuedCapture? = null
         val accepted = synchronized(lifecycleLock) {
             if (stopped.get() || !capture.generation.isActive()) return@synchronized false
             if (captures.size >= maxQueuedCaptures) {
                 droppedCapture = captures.poll()
                 droppedCaptureCount++
             }
-            captures.offer(capture)
+            captures.offer(entry)
         }
         droppedCapture?.let {
-            it.generation.expire()
+            it.capture.generation.expire()
             // Saturation persists for as long as the write path is slow, so this is reported once
             // per process; the running total is reported when the queue stops.
             internalLogger.log(
@@ -64,7 +67,7 @@ internal class SnapshotCompletionQueue(
             // This queue is the last stage of a generation, so a refused capture has to be expired
             // here or it would stay active - and keep its snapshot reachable - indefinitely.
             capture.generation.expire()
-            retryExpiredCapture(capture)
+            retryExpiredCapture(entry)
             return
         }
         scheduleDrain()
@@ -74,10 +77,10 @@ internal class SnapshotCompletionQueue(
         var totalDropped = 0L
         val didStop = synchronized(lifecycleLock) {
             if (!stopped.compareAndSet(false, true)) return@synchronized false
-            processingCapture?.generation?.expire()
+            processingCapture?.capture?.generation?.expire()
             while (true) {
-                val capture = captures.poll() ?: break
-                capture.generation.expire()
+                val entry = captures.poll() ?: break
+                entry.capture.generation.expire()
             }
             totalDropped = droppedCaptureCount
             true
@@ -107,8 +110,8 @@ internal class SnapshotCompletionQueue(
     private fun drain() {
         try {
             while (true) {
-                val capture = nextCapture() ?: break
-                processCapture(capture)
+                val entry = nextCapture() ?: break
+                processCapture(entry)
             }
         } finally {
             drainScheduled.set(false)
@@ -116,7 +119,7 @@ internal class SnapshotCompletionQueue(
         }
     }
 
-    private fun nextCapture(): CompletedSnapshotCapture? = synchronized(lifecycleLock) {
+    private fun nextCapture(): QueuedCapture? = synchronized(lifecycleLock) {
         if (stopped.get()) return@synchronized null
         captures.poll()?.also { processingCapture = it }
     }
@@ -126,9 +129,9 @@ internal class SnapshotCompletionQueue(
     // lookup and a RecordWriter disk write, whose failure types are not enumerable from here, and
     // the queue must keep draining regardless of which one surfaces.
     @Suppress("TooGenericExceptionCaught")
-    private fun processCapture(capture: CompletedSnapshotCapture) {
+    private fun processCapture(entry: QueuedCapture) {
         try {
-            if (capture.generation.isActive()) processor.process(capture)
+            if (entry.capture.generation.isActive()) processor.process(entry.capture)
         } catch (e: Exception) {
             internalLogger.log(
                 InternalLogger.Level.ERROR,
@@ -137,24 +140,30 @@ internal class SnapshotCompletionQueue(
                 e
             )
         } finally {
-            clearProcessingCapture(capture)
-            retryExpiredCapture(capture)
+            clearProcessingCapture(entry)
+            retryExpiredCapture(entry)
         }
     }
 
-    private fun retryExpiredCapture(capture: CompletedSnapshotCapture) {
+    private fun retryExpiredCapture(entry: QueuedCapture) {
         // Accepted snapshots remain accepted even if persistence finishes after their deadline.
         // Invalid snapshots rejected before the deadline are not retryable timeouts either.
-        if (!stopped.get() && capture.generation.hasExpired && capture.generation.remainingBudgetNs() == 0L) {
-            onExpiredCapture(capture.generation)
+        val generation = entry.capture.generation
+        if (!stopped.get() && generation.hasExpired && generation.remainingBudgetNs() == 0L) {
+            entry.onExpired(generation)
         }
     }
 
-    private fun clearProcessingCapture(capture: CompletedSnapshotCapture) {
+    private fun clearProcessingCapture(entry: QueuedCapture) {
         synchronized(lifecycleLock) {
-            if (processingCapture === capture) processingCapture = null
+            if (processingCapture === entry) processingCapture = null
         }
     }
+
+    private class QueuedCapture(
+        val capture: CompletedSnapshotCapture,
+        val onExpired: (CaptureGenerationContext) -> Unit
+    )
 
     internal companion object {
         internal const val DEFAULT_MAX_QUEUED_CAPTURES = 4

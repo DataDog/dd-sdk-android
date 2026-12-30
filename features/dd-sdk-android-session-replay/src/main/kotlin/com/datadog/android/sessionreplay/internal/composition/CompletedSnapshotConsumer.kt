@@ -13,5 +13,8 @@ internal data class CompletedSnapshotCapture(
 
 /** Receives only complete snapshots; traversal and enrichment never enter the downstream queue. */
 internal fun interface CompletedSnapshotConsumer {
-    fun consume(capture: CompletedSnapshotCapture)
+    fun consume(
+        capture: CompletedSnapshotCapture,
+        onExpired: (CaptureGenerationContext) -> Unit
+    )
 }

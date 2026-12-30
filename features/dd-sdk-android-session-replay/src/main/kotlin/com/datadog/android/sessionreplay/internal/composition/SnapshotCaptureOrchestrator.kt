@@ -175,8 +175,8 @@ internal class SnapshotCaptureOrchestrator(
         ).also { activeGeneration = it }
     }
 
-    /** A completed capture can still expire in the completion queue or during wire mapping. */
-    fun onCompletionExpired(generation: CaptureGenerationContext) {
+    // A completed capture can still expire in the completion queue or during wire mapping.
+    private fun onCompletionExpired(generation: CaptureGenerationContext) {
         synchronized(lock) {
             // Newer work already represents a later visual state. Never retry an obsolete handoff.
             if (!isRunning || activeGeneration != null || nextGenerationId != generation.id + 1L) return
@@ -218,7 +218,7 @@ internal class SnapshotCaptureOrchestrator(
         // snapshot silently, while expire() itself found activeGeneration already cleared. Removed
         // rather than duplicated: with expire() closing the gap on its side, this decision is final.
         expired?.cancel()
-        completed?.let { consumer.consume(it) }
+        completed?.let { capture -> consumer.consume(capture) { onCompletionExpired(it) } }
         scheduleCaptureIfRequested()
     }
 

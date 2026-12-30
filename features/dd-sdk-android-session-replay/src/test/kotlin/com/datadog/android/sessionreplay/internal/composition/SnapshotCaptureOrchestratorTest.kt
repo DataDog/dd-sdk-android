@@ -161,7 +161,7 @@ internal class SnapshotCaptureOrchestratorTest {
     }
 
     @Test
-    fun `M retry last handoff W onCompletionExpired() { latest handoff }`(forge: Forge) {
+    fun `M retry last handoff W onExpired() { latest handoff }`(forge: Forge) {
         // Given
         val fixture = Fixture(forge)
         fixture.testedOrchestrator.start()
@@ -169,10 +169,11 @@ internal class SnapshotCaptureOrchestratorTest {
         fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
         fixture.fakeProcessor.pending.single().complete()
         val fakeCapture = fixture.consumedCaptures.single()
+        val onExpired = fixture.completionExpiryCallbacks.single()
 
         // When
         fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
-        fixture.testedOrchestrator.onCompletionExpired(fakeCapture.generation)
+        onExpired(fakeCapture.generation)
         fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
         fixture.fakeProcessor.pending.last().complete()
 
@@ -182,7 +183,7 @@ internal class SnapshotCaptureOrchestratorTest {
     }
 
     @Test
-    fun `M ignore obsolete handoff W onCompletionExpired() { newer capture started }`(forge: Forge) {
+    fun `M ignore obsolete handoff W onExpired() { newer capture started }`(forge: Forge) {
         // Given
         val fixture = Fixture(forge)
         fixture.testedOrchestrator.start()
@@ -190,19 +191,20 @@ internal class SnapshotCaptureOrchestratorTest {
         fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
         fixture.fakeProcessor.pending.single().complete()
         val fakeCapture = fixture.consumedCaptures.single()
+        val onExpired = fixture.completionExpiryCallbacks.single()
         fixture.testedOrchestrator.requestCapture()
         fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
 
         // When
         fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
-        fixture.testedOrchestrator.onCompletionExpired(fakeCapture.generation)
+        onExpired(fakeCapture.generation)
 
         // Then
         assertThat(fixture.fakeCaptureScheduler.tasks.count { !it.executed && !it.cancelled }).isZero()
     }
 
     @Test
-    fun `M bound completion retries W onCompletionExpired() { every handoff expires }`(forge: Forge) {
+    fun `M bound completion retries W onExpired() { every handoff expires }`(forge: Forge) {
         // Given
         val fixture = Fixture(forge)
         fixture.testedOrchestrator.start()
@@ -213,8 +215,9 @@ internal class SnapshotCaptureOrchestratorTest {
             fixture.fakeCaptureScheduler.runNext(IMMEDIATE)
             fixture.fakeProcessor.pending.last().complete()
             val fakeCapture = fixture.consumedCaptures.last()
+            val onExpired = fixture.completionExpiryCallbacks.last()
             fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
-            fixture.testedOrchestrator.onCompletionExpired(fakeCapture.generation)
+            onExpired(fakeCapture.generation)
         }
 
         // Then
@@ -236,7 +239,7 @@ internal class SnapshotCaptureOrchestratorTest {
                 null
             },
             processor = FakeProcessor(),
-            consumer = CompletedSnapshotConsumer { _ -> },
+            consumer = CompletedSnapshotConsumer { _, _ -> },
             timeProvider = fakeClock,
             captureScheduler = fakeCaptureScheduler,
             mainThreadExecutor = FakeMainThreadExecutor(),
@@ -1051,6 +1054,7 @@ internal class SnapshotCaptureOrchestratorTest {
         val fakeExpiryScheduler = FakeScheduler()
         val fakeProcessor = FakeProcessor()
         val consumedCaptures = mutableListOf<CompletedSnapshotCapture>()
+        val completionExpiryCallbacks = mutableListOf<(CaptureGenerationContext) -> Unit>()
         val producerGenerations = mutableListOf<CaptureGenerationContext>()
         var producerCaptures = 0
         val testedOrchestrator = SnapshotCaptureOrchestrator(
@@ -1062,7 +1066,10 @@ internal class SnapshotCaptureOrchestratorTest {
                 snapshotToProduce
             },
             processor = fakeProcessor,
-            consumer = CompletedSnapshotConsumer { capture -> consumedCaptures.add(capture) },
+            consumer = CompletedSnapshotConsumer { capture, onExpired ->
+                consumedCaptures.add(capture)
+                completionExpiryCallbacks.add(onExpired)
+            },
             timeProvider = fakeClock,
             captureScheduler = fakeCaptureScheduler,
             mainThreadExecutor = mainThreadExecutor,

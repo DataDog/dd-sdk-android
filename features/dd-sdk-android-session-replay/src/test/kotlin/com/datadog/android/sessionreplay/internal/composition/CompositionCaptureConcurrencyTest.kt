@@ -341,7 +341,7 @@ internal class CompositionCaptureConcurrencyTest {
         val fakeCaptures = forge.aList(size = fakeQueuedCaptureCount + 1) { aCompletedCapture() }
 
         // When
-        fakeCaptures.forEach { capture -> testedQueue.consume(capture) }
+        fakeCaptures.forEach { capture -> testedQueue.consume(capture) {} }
         val processorStarted = fakeProcessorEntered.await(AWAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         testedQueue.stop()
         fakeStopCompleted.countDown()
@@ -366,7 +366,7 @@ internal class CompositionCaptureConcurrencyTest {
         val fakeFixture = QueueSaturationFixture(forge, fakeMaxQueuedCaptures)
 
         // When
-        fakeFixture.fakeOverflowingCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) }
+        fakeFixture.fakeOverflowingCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) {} }
 
         // Then
         assertThat(fakeFixture.fakeOverflowingCaptures.filterNot { it.generation.isActive() })
@@ -380,7 +380,7 @@ internal class CompositionCaptureConcurrencyTest {
     ) {
         // Given
         val fakeFixture = QueueSaturationFixture(forge, fakeMaxQueuedCaptures)
-        fakeFixture.fakeOverflowingCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) }
+        fakeFixture.fakeOverflowingCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) {} }
 
         // When
         fakeFixture.releaseAndDrain()
@@ -456,7 +456,7 @@ internal class CompositionCaptureConcurrencyTest {
                 }
                 CancellableCaptureWork { future.cancel(false) }
             },
-            consumer = CompletedSnapshotConsumer { capture -> consumedGenerationIds += capture.generation.id },
+            consumer = CompletedSnapshotConsumer { capture, _ -> consumedGenerationIds += capture.generation.id },
             timeProvider = { System.nanoTime() },
             captureScheduler = { _, task ->
                 task()
@@ -496,7 +496,7 @@ internal class CompositionCaptureConcurrencyTest {
         val fakeOverflowingCaptures = forge.aList(size = fakeCapacity + 1) { aCompletedCapture() }
 
         init {
-            testedQueue.consume(forge.aCompletedCapture())
+            testedQueue.consume(forge.aCompletedCapture()) {}
             check(fakeProcessorEntered.await(AWAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 "Completion worker must enter processing before the queue is saturated"
             }

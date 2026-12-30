@@ -68,7 +68,7 @@ internal class SnapshotCompletionQueueTest {
         val fakeCapture = fakeFixture.aCapture()
 
         // When
-        fakeFixture.testedQueue.consume(fakeCapture)
+        fakeFixture.testedQueue.consume(fakeCapture) {}
         fakeFixture.runQueuedTask()
 
         // Then
@@ -83,7 +83,7 @@ internal class SnapshotCompletionQueueTest {
 
         // When
         fakeFixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
-        fakeFixture.testedQueue.consume(fakeCapture)
+        fakeFixture.testedQueue.consume(fakeCapture) {}
 
         // Then
         verifyNoInteractions(fakeFixture.mockExecutorService, fakeFixture.mockProcessor)
@@ -94,7 +94,7 @@ internal class SnapshotCompletionQueueTest {
         // Given
         val fakeFixture = QueueFixture(forge)
         val fakeCapture = fakeFixture.aCapture()
-        fakeFixture.testedQueue.consume(fakeCapture)
+        fakeFixture.testedQueue.consume(fakeCapture) {}
 
         // When
         fakeFixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
@@ -110,12 +110,6 @@ internal class SnapshotCompletionQueueTest {
         val fixture = QueueFixture(forge)
         val fakeCapture = fixture.aCapture()
         val fakeExpiries = mutableListOf<CaptureGenerationContext>()
-        val testedQueue = SnapshotCompletionQueue(
-            fixture.mockExecutorService,
-            fixture.mockProcessor,
-            fixture.mockInternalLogger,
-            onExpiredCapture = fakeExpiries::add
-        )
         doAnswer {
             fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
             fakeCapture.generation.tryAccept()
@@ -123,7 +117,7 @@ internal class SnapshotCompletionQueueTest {
         }.whenever(fixture.mockProcessor).process(fakeCapture)
 
         // When
-        testedQueue.consume(fakeCapture)
+        fixture.testedQueue.consume(fakeCapture) { fakeExpiries.add(it) }
         fixture.runQueuedTask()
 
         // Then
@@ -136,12 +130,6 @@ internal class SnapshotCompletionQueueTest {
         val fixture = QueueFixture(forge)
         val fakeCapture = fixture.aCapture()
         val fakeExpiries = mutableListOf<CaptureGenerationContext>()
-        val testedQueue = SnapshotCompletionQueue(
-            fixture.mockExecutorService,
-            fixture.mockProcessor,
-            fixture.mockInternalLogger,
-            onExpiredCapture = fakeExpiries::add
-        )
         doAnswer {
             fakeCapture.generation.tryAccept()
             fixture.fakeClock.nowNs = fakeCapture.generation.deadlineNs
@@ -149,7 +137,7 @@ internal class SnapshotCompletionQueueTest {
         }.whenever(fixture.mockProcessor).process(fakeCapture)
 
         // When
-        testedQueue.consume(fakeCapture)
+        fixture.testedQueue.consume(fakeCapture) { fakeExpiries.add(it) }
         fixture.runQueuedTask()
 
         // Then
@@ -164,8 +152,8 @@ internal class SnapshotCompletionQueueTest {
         val fakeSecondCapture = fakeFixture.aCapture(generationId = 2L)
 
         // When
-        fakeFixture.testedQueue.consume(fakeFirstCapture)
-        fakeFixture.testedQueue.consume(fakeSecondCapture)
+        fakeFixture.testedQueue.consume(fakeFirstCapture) {}
+        fakeFixture.testedQueue.consume(fakeSecondCapture) {}
         fakeFixture.runQueuedTask()
 
         // Then
@@ -195,7 +183,7 @@ internal class SnapshotCompletionQueueTest {
         fakeFixture.testedQueue.stop()
 
         // When
-        fakeFixture.testedQueue.consume(fakeFixture.aCapture())
+        fakeFixture.testedQueue.consume(fakeFixture.aCapture()) {}
 
         // Then
         verify(fakeFixture.mockExecutorService, never()).execute(any())
@@ -209,7 +197,7 @@ internal class SnapshotCompletionQueueTest {
         fakeFixture.testedQueue.stop()
 
         // When
-        fakeFixture.testedQueue.consume(fakeCapture)
+        fakeFixture.testedQueue.consume(fakeCapture) {}
 
         // Then
         assertThat(fakeCapture.generation.isActive())
@@ -228,7 +216,7 @@ internal class SnapshotCompletionQueueTest {
         val fakeCaptures = (0..fakeMaxQueuedCaptures).map { fakeFixture.aCapture(generationId = it + 1L) }
 
         // When
-        fakeCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) }
+        fakeCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) {} }
 
         // Then
         assertThat(fakeCaptures.first().generation.isActive()).isFalse()
@@ -254,7 +242,7 @@ internal class SnapshotCompletionQueueTest {
         val fakeCaptures = (0..fakeMaxQueuedCaptures).map { fakeFixture.aCapture(generationId = it + 1L) }
 
         // When
-        fakeCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) }
+        fakeCaptures.forEach { capture -> fakeFixture.testedQueue.consume(capture) {} }
         fakeFixture.runQueuedTask()
 
         // Then
@@ -273,8 +261,8 @@ internal class SnapshotCompletionQueueTest {
         val fakeSecondCapture = fakeFixture.aCapture(generationId = 2L)
 
         // When
-        fakeFixture.testedQueue.consume(fakeFirstCapture)
-        fakeFixture.testedQueue.consume(fakeSecondCapture)
+        fakeFixture.testedQueue.consume(fakeFirstCapture) {}
+        fakeFixture.testedQueue.consume(fakeSecondCapture) {}
         fakeFixture.runQueuedTask()
 
         // Then
@@ -292,7 +280,7 @@ internal class SnapshotCompletionQueueTest {
         // Given
         val fakeFixture = QueueFixture(forge, maxQueuedCaptures = fakeMaxQueuedCaptures)
         val fakeCaptureCount = fakeMaxQueuedCaptures + fakeDroppedCount
-        repeat(fakeCaptureCount) { fakeFixture.testedQueue.consume(fakeFixture.aCapture(generationId = it + 1L)) }
+        repeat(fakeCaptureCount) { fakeFixture.testedQueue.consume(fakeFixture.aCapture(generationId = it + 1L)) {} }
 
         // When
         fakeFixture.testedQueue.stop()
@@ -318,8 +306,8 @@ internal class SnapshotCompletionQueueTest {
         val fakeFollowingCapture = fakeFixture.aCapture(generationId = 2L)
 
         // When
-        fakeFixture.testedQueue.consume(fakeThrowingCapture)
-        fakeFixture.testedQueue.consume(fakeFollowingCapture)
+        fakeFixture.testedQueue.consume(fakeThrowingCapture) {}
+        fakeFixture.testedQueue.consume(fakeFollowingCapture) {}
         fakeFixture.runQueuedTask()
 
         // Then
@@ -340,7 +328,7 @@ internal class SnapshotCompletionQueueTest {
         doAnswer { fakeFixture.testedQueue.stop() }.whenever(fakeFixture.mockProcessor).process(fakeCapture)
 
         // When
-        fakeFixture.testedQueue.consume(fakeCapture)
+        fakeFixture.testedQueue.consume(fakeCapture) {}
         fakeFixture.runQueuedTask()
 
         // Then
@@ -353,7 +341,7 @@ internal class SnapshotCompletionQueueTest {
     fun `M not report any drop W stop { queue never saturated }`(forge: Forge) {
         // Given
         val fakeFixture = QueueFixture(forge)
-        fakeFixture.testedQueue.consume(fakeFixture.aCapture())
+        fakeFixture.testedQueue.consume(fakeFixture.aCapture()) {}
 
         // When
         fakeFixture.testedQueue.stop()
