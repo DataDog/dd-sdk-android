@@ -27,13 +27,37 @@ internal class CronetRequestCallback(
     private val apmTracingStateHolder = AtomicReference<RequestTracingState?>(null)
     private val distributedTracingStateHolder = AtomicReference<RequestTracingState?>(null)
 
+    private val requestInfoHolder = AtomicReference<CronetHttpRequestInfo?>(null)
+    private val capturingRequestHolder = AtomicReference<CronetBodyCapturingRequestWrapper?>(null)
+
+    /** Creates a callback for another request: the state of this class belongs to one request. */
+    internal fun newInstance() = CronetRequestCallback(
+        delegate = delegate,
+        apmNetworkInstrumentation = apmNetworkInstrumentation,
+        rumNetworkInstrumentation = rumNetworkInstrumentation,
+        distributedTracingInstrumentation = distributedTracingInstrumentation
+    )
+
     /**
      * Must be called before [onRequestStarted], and the result used instead of [requestInfo] from then on.
      */
     internal fun saveApolloData(requestInfo: CronetHttpRequestInfo): CronetHttpRequestInfo =
         rumNetworkInstrumentation?.saveApolloData(requestInfo) as? CronetHttpRequestInfo ?: requestInfo
 
+    /** Must be called for each read which is not requested through the request given to the [delegate]. */
+    internal fun onRead(buffer: ByteBuffer) {
+        capturingRequestHolder.get()?.responseBody?.onRead(buffer)
+    }
+
+    /**
+     * Hands over the response body, if it was captured. It is not kept here anymore, as it can be large:
+     * the caller must release it after use.
+     */
+    internal fun takeResponseBody(): CronetResponseBodyCapture? =
+        capturingRequestHolder.getAndSet(null)?.responseBody
+
     internal fun onRequestStarted(initialRequestInfo: CronetHttpRequestInfo): RequestTracingState {
+        requestInfoHolder.set(initialRequestInfo)
         val distributedTracingState = distributedTracingInstrumentation?.onRequest(initialRequestInfo)
             .also(distributedTracingStateHolder::set)
 
@@ -84,12 +108,12 @@ internal class CronetRequestCallback(
 
     override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo?) {
         finishSuccessRequestTracing(info)
-        delegate.onSucceeded(request, info)
+        delegate.onSucceeded(capturingRequestHolder.get() ?: request, info)
     }
 
     override fun onCanceled(request: UrlRequest?, info: UrlResponseInfo?) {
         finishFailedRequestTracing(IOException("Response cancelled"))
-        delegate.onCanceled(request, info)
+        delegate.onCanceled(releaseCapturingRequest() ?: request, info)
     }
 
     override fun onFailed(
@@ -98,19 +122,48 @@ internal class CronetRequestCallback(
         error: CronetException?
     ) {
         finishFailedRequestTracing(error ?: IOException("Response failed"))
-        delegate.onFailed(request, info, error)
+        delegate.onFailed(releaseCapturingRequest() ?: request, info, error)
     }
 
     override fun onResponseStarted(
         request: UrlRequest?,
         info: UrlResponseInfo?
-    ) = delegate.onResponseStarted(request, info)
+    ) {
+        val capturingRequest = createCapturingRequest(request, info)
+        capturingRequestHolder.set(capturingRequest)
+        delegate.onResponseStarted(capturingRequest ?: request, info)
+    }
 
     override fun onReadCompleted(
         request: UrlRequest?,
         info: UrlResponseInfo?,
         byteBuffer: ByteBuffer?
-    ) = delegate.onReadCompleted(request, info, byteBuffer)
+    ) {
+        val capturingRequest = capturingRequestHolder.get()
+        capturingRequest?.responseBody?.onReadCompleted(byteBuffer)
+        delegate.onReadCompleted(capturingRequest ?: request, info, byteBuffer)
+    }
+
+    private fun releaseCapturingRequest(): CronetBodyCapturingRequestWrapper? =
+        capturingRequestHolder.getAndSet(null)?.also { it.responseBody.release() }
+
+    private fun createCapturingRequest(
+        request: UrlRequest?,
+        response: UrlResponseInfo?
+    ): CronetBodyCapturingRequestWrapper? {
+        val rumInstrumentation = rumNetworkInstrumentation
+        val requestInfo = requestInfoHolder.get()
+        if (rumInstrumentation == null || requestInfo == null || request == null) return null
+
+        return if (rumInstrumentation.isResponseBodyNeeded(requestInfo, response?.contentType)) {
+            CronetBodyCapturingRequestWrapper(
+                delegate = request,
+                responseBody = CronetResponseBodyCapture { rumInstrumentation.reportInstrumentationError(it) }
+            )
+        } else {
+            null
+        }
+    }
 
     private fun finishSuccessRequestTracing(response: UrlResponseInfo?) {
         apmTracingStateHolder.getAndSet(null)?.let { apmTracingState ->

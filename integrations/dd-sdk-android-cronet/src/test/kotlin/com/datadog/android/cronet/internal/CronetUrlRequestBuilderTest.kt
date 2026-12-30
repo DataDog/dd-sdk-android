@@ -25,6 +25,7 @@ import org.junit.jupiter.api.extension.Extensions
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -51,6 +52,9 @@ internal class CronetUrlRequestBuilderTest {
     lateinit var mockCallback: CronetRequestCallback
 
     @Mock
+    lateinit var mockRequestCallback: CronetRequestCallback
+
+    @Mock
     lateinit var mockExecutor: Executor
 
     lateinit var fakeUrl: String
@@ -62,6 +66,7 @@ internal class CronetUrlRequestBuilderTest {
     @BeforeEach
     fun setup(forge: Forge) {
         fakeUrl = forge.anUrlString()
+        whenever(mockCallback.newInstance()) doReturn mockRequestCallback
         requestContext = CronetRequestContext(
             url = fakeUrl,
             engine = mockEngine,

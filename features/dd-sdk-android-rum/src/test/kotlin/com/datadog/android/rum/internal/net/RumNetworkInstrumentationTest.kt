@@ -1023,6 +1023,53 @@ internal class RumNetworkInstrumentationTest {
         }
     }
 
+    @Test
+    fun `M return true W isResponseBodyNeeded() {GraphQL request, JSON response}`(
+        @StringForgery fakeOperationName: String
+    ) {
+        // Given
+        val requestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+
+        // When
+        val result = testedInstrumentation.isResponseBodyNeeded(requestInfo, HttpSpec.ContentType.APPLICATION_JSON)
+
+        // Then
+        assertThat(result).isTrue()
+    }
+
+    @Test
+    fun `M return false W isResponseBodyNeeded() {regular request, or not a JSON response}`(
+        @StringForgery fakeOperationName: String,
+        forge: Forge
+    ) {
+        // Given
+        val graphQLRequestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+        val (requestInfo, contentType) = forge.anElementFrom(
+            fakeRequestInfo to HttpSpec.ContentType.APPLICATION_JSON,
+            graphQLRequestInfo to HttpSpec.ContentType.TEXT_EVENT_STREAM,
+            graphQLRequestInfo to null
+        )
+
+        // When
+        val result = testedInstrumentation.isResponseBodyNeeded(requestInfo, contentType)
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `M return false W isResponseBodyNeeded() {RUM disabled}`(@StringForgery fakeOperationName: String) {
+        // Given
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn null
+        val requestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+
+        // When
+        val result = testedInstrumentation.isResponseBodyNeeded(requestInfo, HttpSpec.ContentType.APPLICATION_JSON)
+
+        // Then
+        assertThat(result).isFalse()
+    }
+
     // endregion
 
     private fun aGraphQLRequestInfo(operationName: String) = fakeRequestInfo.copy(

@@ -112,7 +112,7 @@ internal class CronetRequestContext internal constructor(
         requestParams.method = method
     }
 
-    internal fun copy() = CronetRequestContext(
+    internal fun copy(requestCallback: CronetRequestCallback = this.requestCallback) = CronetRequestContext(
         url = url,
         engine = engine,
         executor = executor,
@@ -133,6 +133,8 @@ internal class CronetRequestContext internal constructor(
             if (distributedTracingState != null) it.addRequestAnnotation(distributedTracingState)
         }
         .build()
+
+    internal fun takeResponseBody(): CronetResponseBodyCapture? = requestCallback.takeResponseBody()
 
     internal fun asCronetRequestInfo() = CronetHttpRequestInfo(this)
 }

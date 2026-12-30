@@ -52,31 +52,47 @@ internal class CronetRequestFinishedInfoListener(
             }
 
             RequestFinishedInfo.SUCCEEDED -> {
-                val responseInfo = finishedInfo.responseInfo?.let {
-                    CronetHttpResponseInfo(
-                        response = it,
-                        request = requestInfo,
-                        metricsReceivedByteCount = finishedInfo.metrics.receivedByteCount
-                    )
-                }
-
-                if (responseInfo == null) {
-                    rumNetworkInstrumentation.stopResourceWithError(
-                        requestInfo = requestInfo,
-                        throwable = IllegalStateException("Received null response")
-                    )
-                } else {
-                    rumNetworkInstrumentation.stopResource(
-                        requestInfo = requestInfo,
-                        responseInfo = responseInfo,
-                        attributes = distributingTracingState.toAttributesMap(
-                            RumAttributes.TRACE_ID,
-                            RumAttributes.SPAN_ID,
-                            RumAttributes.RULE_PSR
-                        )
-                    )
+                val responseBody = requestInfo.takeResponseBody()
+                try {
+                    stopResource(finishedInfo, requestInfo, distributingTracingState, responseBody)
+                } finally {
+                    responseBody?.release()
                 }
             }
+        }
+    }
+
+    @WorkerThread
+    private fun stopResource(
+        finishedInfo: RequestFinishedInfo,
+        requestInfo: CronetHttpRequestInfo,
+        distributingTracingState: RequestTracingState?,
+        responseBody: CronetResponseBodyCapture?
+    ) {
+        val responseInfo = finishedInfo.responseInfo?.let {
+            CronetHttpResponseInfo(
+                response = it,
+                request = requestInfo,
+                metricsReceivedByteCount = finishedInfo.metrics.receivedByteCount,
+                responseBody = responseBody
+            )
+        }
+
+        if (responseInfo == null) {
+            rumNetworkInstrumentation.stopResourceWithError(
+                requestInfo = requestInfo,
+                throwable = IllegalStateException("Received null response")
+            )
+        } else {
+            rumNetworkInstrumentation.stopResource(
+                requestInfo = requestInfo,
+                responseInfo = responseInfo,
+                attributes = distributingTracingState.toAttributesMap(
+                    RumAttributes.TRACE_ID,
+                    RumAttributes.SPAN_ID,
+                    RumAttributes.RULE_PSR
+                )
+            )
         }
     }
 

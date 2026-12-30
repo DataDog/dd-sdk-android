@@ -83,6 +83,18 @@ class RumNetworkInstrumentation internal constructor(
         graphQLOperationTracker.saveApolloData(requestInfo)
 
     /**
+     * Whether [stopResource] is going to read the response body. Network libraries which don't keep the
+     * body should make it available through [com.datadog.android.api.instrumentation.network.PeekableBodyInfo]
+     * for these responses only.
+     * @param requestInfo the request information, as returned by [saveApolloData]
+     * @param contentType the content type of the response
+     * @return true if the response body is needed
+     */
+    fun isResponseBodyNeeded(requestInfo: HttpRequestInfo, contentType: String?): Boolean =
+        graphQLOperationTracker.canHaveErrors(requestInfo, contentType) &&
+            (sdkCore as? FeatureSdkCore)?.getFeature(Feature.RUM_FEATURE_NAME) != null
+
+    /**
      * Sends an event to indicate that resource timing information is expected for this request.
      * @param requestInfo the request information
      */

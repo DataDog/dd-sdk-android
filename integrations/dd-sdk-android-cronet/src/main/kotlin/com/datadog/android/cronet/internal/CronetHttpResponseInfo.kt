@@ -5,44 +5,33 @@
  */
 package com.datadog.android.cronet.internal
 
+import com.datadog.android.api.instrumentation.network.HttpBodySnapshot
 import com.datadog.android.api.instrumentation.network.HttpCacheDelivery
 import com.datadog.android.api.instrumentation.network.HttpCacheInfo
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
+import com.datadog.android.api.instrumentation.network.PeekableBodyInfo
 import com.datadog.android.internal.network.HttpSpec
 import org.chromium.net.UrlResponseInfo
 
-// Deliberately does not implement PeekableBodyInfo, so HttpResponseInfo.peekBody() returns null for
-// Cronet responses. CronetRequestCallback.onReadCompleted does see each chunk of the payload, but
-// only in passing, in the buffer the application supplies and then consumes; nothing is retained,
-// and this instance is only built once the request has finished, by which point the chunks are
-// gone. Capturing them would mean copying every chunk of every response up front, at a memory cost
-// paid whether or not a snapshot is ever asked for.
+// Cronet keeps nothing of the payload: CronetRequestCallback.onReadCompleted sees each chunk only in
+// passing, in the buffer the application supplies and then consumes. The payload is therefore copied
+// while it is read, and only when RumNetworkInstrumentation.isResponseBodyNeeded says it is needed, so
+// that other responses have no memory cost. In all other cases responseBody is null, and so is the
+// result of HttpResponseInfo.peekBody().
 //
 // metricsReceivedByteCount comes from RequestFinishedInfo.Metrics, which is only available once
 // the request has finished. Instances built before that (e.g. for APM) pass null.
 internal data class CronetHttpResponseInfo(
     private val response: UrlResponseInfo,
     override val request: CronetHttpRequestInfo?,
-    private val metricsReceivedByteCount: Long?
-) : HttpResponseInfo, HttpCacheInfo {
+    private val metricsReceivedByteCount: Long?,
+    private val responseBody: CronetResponseBodyCapture? = null
+) : HttpResponseInfo, HttpCacheInfo, PeekableBodyInfo {
 
     override val url: String get() = response.url
     override val statusCode: Int get() = response.httpStatusCode
     override val headers: Map<String, List<String>> get() = response.allHeaders
-    override val contentType: String?
-        get() {
-            /*
-             * We're trying to take the latest header value if multiple specified, according to
-             *  https://www.rfc-editor.org/rfc/rfc9110.pdf, page 57:
-             *
-             * Although Content-Type is defined as a singleton field, it is sometimes incorrectly generated
-             * multiple times, resulting in a combined field value that appears to be a list. Recipients often
-             * attempt to handle this error by using the last syntactically valid member of the list, leading to
-             * potential interoperability and security issues if different implementations have different error
-             * handling behaviors.
-             */
-            return headers[HttpSpec.Header.CONTENT_TYPE]?.lastOrNull()
-        }
+    override val contentType: String? get() = response.contentType
 
     override val contentLength: Long?
         get() {
@@ -101,4 +90,22 @@ internal data class CronetHttpResponseInfo(
             // not measured
             else -> HttpCacheDelivery.CachedUnknownReason
         }
+
+    override fun peekBody(maxBytes: Long): HttpBodySnapshot? = responseBody?.snapshot(maxBytes, contentType)
 }
+
+internal val UrlResponseInfo.contentType: String?
+    get() {
+        /*
+         * We're trying to take the latest header value if multiple specified, according to
+         *  https://www.rfc-editor.org/rfc/rfc9110.pdf, page 57:
+         *
+         * Although Content-Type is defined as a singleton field, it is sometimes incorrectly generated
+         * multiple times, resulting in a combined field value that appears to be a list. Recipients often
+         * attempt to handle this error by using the last syntactically valid member of the list, leading to
+         * potential interoperability and security issues if different implementations have different error
+         * handling behaviors.
+         */
+        val headers: Map<String, List<String>> = allHeaders
+        return headers[HttpSpec.Header.CONTENT_TYPE]?.lastOrNull()
+    }

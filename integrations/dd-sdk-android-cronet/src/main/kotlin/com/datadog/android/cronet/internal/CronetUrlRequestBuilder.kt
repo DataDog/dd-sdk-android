@@ -77,8 +77,12 @@ internal class CronetUrlRequestBuilder(
         )
     }
 
-    override fun build() = CronetUrlRequest(
-        initialRequestInfo = requestContext.asCronetRequestInfo(),
-        requestCallback = requestCallback
-    )
+    override fun build(): CronetUrlRequest {
+        // The builder can be reused, and the callback keeps the state of its request
+        val newRequestCallback = requestCallback.newInstance()
+        return CronetUrlRequest(
+            initialRequestInfo = requestContext.copy(newRequestCallback).asCronetRequestInfo(),
+            requestCallback = newRequestCallback
+        )
+    }
 }

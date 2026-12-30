@@ -17,6 +17,7 @@ import com.datadog.android.trace.internal.ApmNetworkInstrumentation
 import com.datadog.android.trace.internal.net.RequestTracingState
 import com.datadog.android.utils.forge.Configurator
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
@@ -181,6 +182,83 @@ internal class CronetRequestCallbackTest {
 
         // Then
         assertThat(result).isSameAs(fakeRequestInfo)
+    }
+
+    // endregion
+
+    // region response body capture
+
+    @Test
+    fun `M pass the same wrapped request to the application W response body needed`() {
+        // Given
+        whenever(mockRumNetworkInstrumentation.isResponseBodyNeeded(eq(fakeRequestInfo), anyOrNull())) doReturn true
+        val testedCallback = createRumCallback()
+        val fakeByteBuffer = ByteBuffer.allocate(1024)
+        testedCallback.onRequestStarted(fakeRequestInfo)
+
+        // When
+        testedCallback.onResponseStarted(mockUrlRequest, mockUrlResponseInfo)
+        testedCallback.onRead(fakeByteBuffer)
+        testedCallback.onReadCompleted(mockUrlRequest, mockUrlResponseInfo, fakeByteBuffer)
+        testedCallback.onSucceeded(mockUrlRequest, mockUrlResponseInfo)
+
+        // Then
+        argumentCaptor<UrlRequest> {
+            verify(mockDelegate).onResponseStarted(capture(), eq(mockUrlResponseInfo))
+            verify(mockDelegate).onReadCompleted(capture(), eq(mockUrlResponseInfo), eq(fakeByteBuffer))
+            verify(mockDelegate).onSucceeded(capture(), eq(mockUrlResponseInfo))
+            assertThat((firstValue as CronetBodyCapturingRequestWrapper).delegate).isSameAs(mockUrlRequest)
+            assertThat(allValues.distinct()).hasSize(1)
+        }
+    }
+
+    @Test
+    fun `M pass the original request to the application W response body not needed`() {
+        // Given
+        val testedCallback = createRumCallback()
+        val fakeByteBuffer = ByteBuffer.allocate(1024)
+        testedCallback.onRequestStarted(fakeRequestInfo)
+
+        // When
+        testedCallback.onResponseStarted(mockUrlRequest, mockUrlResponseInfo)
+        testedCallback.onReadCompleted(mockUrlRequest, mockUrlResponseInfo, fakeByteBuffer)
+        testedCallback.onSucceeded(mockUrlRequest, mockUrlResponseInfo)
+
+        // Then
+        verify(mockDelegate).onResponseStarted(mockUrlRequest, mockUrlResponseInfo)
+        verify(mockDelegate).onReadCompleted(mockUrlRequest, mockUrlResponseInfo, fakeByteBuffer)
+        verify(mockDelegate).onSucceeded(mockUrlRequest, mockUrlResponseInfo)
+        assertThat(testedCallback.takeResponseBody()).isNull()
+    }
+
+    @Test
+    fun `M hand over the body only once W takeResponseBody()`() {
+        // Given
+        val testedCallback = createCapturingCallback()
+
+        // When
+        val firstResult = testedCallback.takeResponseBody()
+        val secondResult = testedCallback.takeResponseBody()
+
+        // Then
+        assertThat(firstResult).isNotNull()
+        assertThat(secondResult).isNull()
+    }
+
+    @Test
+    fun `M drop the body W request failed or cancelled`(@BoolForgery fakeIsCancelled: Boolean) {
+        // Given
+        val testedCallback = createCapturingCallback()
+
+        // When
+        if (fakeIsCancelled) {
+            testedCallback.onCanceled(mockUrlRequest, mockUrlResponseInfo)
+        } else {
+            testedCallback.onFailed(mockUrlRequest, mockUrlResponseInfo, mockCronetException)
+        }
+
+        // Then
+        assertThat(testedCallback.takeResponseBody()).isNull()
     }
 
     // endregion
@@ -750,4 +828,12 @@ internal class CronetRequestCallbackTest {
         rumNetworkInstrumentation = mockRumNetworkInstrumentation,
         distributedTracingInstrumentation = null
     )
+
+    private fun createCapturingCallback(): CronetRequestCallback {
+        whenever(mockRumNetworkInstrumentation.isResponseBodyNeeded(any(), anyOrNull())) doReturn true
+        return createRumCallback().also {
+            it.onRequestStarted(fakeRequestInfo)
+            it.onResponseStarted(mockUrlRequest, mockUrlResponseInfo)
+        }
+    }
 }
