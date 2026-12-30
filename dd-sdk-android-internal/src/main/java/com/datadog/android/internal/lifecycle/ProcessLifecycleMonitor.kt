@@ -15,8 +15,7 @@ import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.datadog.android.internal.thread.isMainThread
-import com.datadog.android.internal.utils.DDCoreStateHolder
-import com.datadog.android.internal.utils.DDCoreSubscription
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -24,12 +23,11 @@ import java.util.WeakHashMap
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
  * and delivers single process-level [Callback] events when the app enters or leaves the foreground.
  *
- * The tracker is shared by all SDK instances in the process.
- * [com.datadog.android.rum.DdRumContentProvider] installs it before `Application.onCreate()`,
- * so it observes every activity from the first one. A [Callback]
- * added later first receives the events that bring it to the current state of the process.
- * Each callback has its own Android lifecycle registration, so delivery keeps its registration order
- * relative to application callbacks and tracking strategies.
+ * The tracker is shared by all SDK instances in the process with a single Android lifecycle
+ * registration. [com.datadog.android.rum.DdRumContentProvider] installs it before
+ * `Application.onCreate()`, so it observes every activity from the first one. A [Callback] added
+ * later first receives the events that bring it to the current state of the process, then receives
+ * subsequent transitions directly on the main thread in registration order.
  *
  * When nothing installed the monitor that early (in a secondary process, or when the provider is
  * removed from the manifest), it cannot know about the activities started before it was installed.
@@ -42,7 +40,11 @@ class ProcessLifecycleMonitor internal constructor(
     private val isOnMainThread: () -> Boolean
 ) : Application.ActivityLifecycleCallbacks {
 
-    private val subscriptions = DDCoreSubscription.create<Subscription>()
+    private val lock = Any()
+    private val activeEntries = mutableListOf<Entry>()
+
+    // Main-thread-only: holds entries that have caught up and receive lifecycle notifications.
+    private val attachedEntries = mutableListOf<Entry>()
 
     // Membership uses Activity equality. Only main-thread lifecycle callbacks access these sets.
     @Suppress("UnsafeThirdPartyFunctionCall") // map is initialized empty
@@ -50,16 +52,8 @@ class ProcessLifecycleMonitor internal constructor(
 
     @Suppress("UnsafeThirdPartyFunctionCall") // map is initialized empty
     private val resumedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
-    private val stateHolder = DDCoreStateHolder.create<State, Subscription>(
-        initialState = State.STOPPED,
-        subscription = subscriptions,
-        onStateChanged = { newState -> targetState = newState }
-    )
-    private var state: State
-        get() = stateHolder.currentState
-        set(value) {
-            stateHolder.updateState(value)
-        }
+
+    private var state: State = State.STOPPED
 
     /**
      * Adds a [Callback]. On the main thread, it first receives the events that bring it to the
@@ -69,28 +63,24 @@ class ProcessLifecycleMonitor internal constructor(
      */
     @AnyThread
     fun addCallback(callback: Callback) {
-        val key = Any()
-        val subscription = Subscription(callback, key)
-        stateHolder.addListener(subscription)
-        application.registerActivityLifecycleCallbacks(subscription)
-        // Removal can race registration. A removed subscription must not remain registered on the app.
-        if (!subscription.active) {
-            stateHolder.removeListener(subscription)
-            application.unregisterActivityLifecycleCallbacks(subscription)
-        }
-        val replay = Runnable {
-            // A queued replay must not retain a removed subscription and its callback.
-            findSubscription { it.key === key }?.let {
-                @Suppress("ThreadSafety") // run on the main thread
-                deliverState(it)
-            }
+        val entry = Entry(callback)
+        synchronized(lock) {
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            activeEntries.add(entry)
         }
         if (isOnMainThread()) {
-            replay.run()
+            @Suppress("ThreadSafety") // guarded by isOnMainThread()
+            attachOnMain(entry)
+        } else {
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            val entryRef = WeakReference(entry)
+            postOnMainThread {
+                entryRef.get()?.let {
+                    @Suppress("ThreadSafety") // run on the main thread
+                    attachOnMain(it)
+                }
+            }
         }
-        // A subscription added during dispatch is absent from Android's current callback snapshot.
-        // Reconcile after dispatch as well, in case the tracker had not seen that event at registration.
-        postOnMainThread(replay)
     }
 
     /**
@@ -100,10 +90,29 @@ class ProcessLifecycleMonitor internal constructor(
      */
     @AnyThread
     fun removeCallback(callback: Callback) {
-        findSubscription { it.callback === callback }?.let {
-            it.active = false
-            stateHolder.removeListener(it)
-            application.unregisterActivityLifecycleCallbacks(it)
+        val removed = synchronized(lock) {
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            val index = activeEntries.indexOfFirst { it.callback === callback }
+            if (index >= 0) {
+                @Suppress("UnsafeThirdPartyFunctionCall")
+                activeEntries.removeAt(index).also { it.active = false }
+            } else {
+                null
+            }
+        } ?: return
+
+        if (isOnMainThread()) {
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            attachedEntries.remove(removed)
+        } else {
+            @Suppress("UnsafeThirdPartyFunctionCall")
+            val entryRef = WeakReference(removed)
+            postOnMainThread {
+                entryRef.get()?.let {
+                    @Suppress("UnsafeThirdPartyFunctionCall")
+                    attachedEntries.remove(it)
+                }
+            }
         }
     }
 
@@ -113,6 +122,7 @@ class ProcessLifecycleMonitor internal constructor(
         resumedActivities.remove(activity)
         if (resumedActivities.isEmpty() && state == State.RESUMED) {
             state = State.STARTED
+            notifyAttached { it.onPaused() }
         }
     }
 
@@ -122,19 +132,20 @@ class ProcessLifecycleMonitor internal constructor(
         startedActivities.add(activity)
         if (state == State.STOPPED) {
             state = State.STARTED
+            notifyAttached { it.onStarted() }
         }
     }
 
     /** @inheritDoc */
     @MainThread
     override fun onActivityDestroyed(activity: Activity) {
-        //  NO-OP
+        // NO-OP
     }
 
     /** @inheritDoc */
     @MainThread
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {
-        //  NO-OP
+        // NO-OP
     }
 
     /** @inheritDoc */
@@ -143,13 +154,14 @@ class ProcessLifecycleMonitor internal constructor(
         startedActivities.remove(activity)
         if (startedActivities.isEmpty() && state == State.STARTED) {
             state = State.STOPPED
+            notifyAttached { it.onStopped() }
         }
     }
 
     /** @inheritDoc */
     @MainThread
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-        //  NO-OP
+        // NO-OP
     }
 
     /** @inheritDoc */
@@ -158,41 +170,34 @@ class ProcessLifecycleMonitor internal constructor(
         // A resume also establishes visibility when installation missed the start.
         startedActivities.add(activity)
         resumedActivities.add(activity)
-        if (state != State.RESUMED) {
+        if (state == State.STOPPED) {
+            state = State.STARTED
+            notifyAttached { it.onStarted() }
+        }
+        if (state == State.STARTED) {
             state = State.RESUMED
+            notifyAttached { it.onResumed() }
         }
-    }
-
-    private fun findSubscription(predicate: (Subscription) -> Boolean): Subscription? {
-        var found: Subscription? = null
-        subscriptions.notifyListeners {
-            if (found == null && active && predicate(this)) found = this
-        }
-        return found
     }
 
     @MainThread
-    private fun deliverState(subscription: Subscription) {
-        val callback = subscription.callback
-        while (subscription.state != subscription.targetState) {
-            when (subscription.state) {
-                State.STOPPED -> {
-                    subscription.state = State.STARTED
-                    callback.onStarted()
-                }
+    private fun attachOnMain(entry: Entry) {
+        if (!entry.active) return
+        @Suppress("UnsafeThirdPartyFunctionCall")
+        attachedEntries.add(entry)
+        if (state != State.STOPPED) {
+            entry.callback.onStarted()
+        }
+        if (state == State.RESUMED && entry.active) {
+            entry.callback.onResumed()
+        }
+    }
 
-                State.STARTED -> if (subscription.targetState == State.RESUMED) {
-                    subscription.state = State.RESUMED
-                    callback.onResumed()
-                } else {
-                    subscription.state = State.STOPPED
-                    callback.onStopped()
-                }
-
-                State.RESUMED -> {
-                    subscription.state = State.STARTED
-                    callback.onPaused()
-                }
+    @MainThread
+    private fun notifyAttached(action: (Callback) -> Unit) {
+        attachedEntries.toList().forEach { entry ->
+            if (entry.active) {
+                action(entry.callback)
             }
         }
     }
@@ -223,40 +228,9 @@ class ProcessLifecycleMonitor internal constructor(
         RESUMED
     }
 
-    private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {
+    private class Entry(val callback: Callback) {
         @Volatile
         var active: Boolean = true
-
-        @Volatile
-        var targetState: State = State.STOPPED
-
-        // The last state delivered to the callback, only accessed on the main thread.
-        var state: State = State.STOPPED
-
-        @MainThread
-        override fun onActivityStarted(activity: Activity) = deliverCurrentState()
-
-        @MainThread
-        override fun onActivityResumed(activity: Activity) = deliverCurrentState()
-
-        @MainThread
-        override fun onActivityPaused(activity: Activity) = deliverCurrentState()
-
-        @MainThread
-        override fun onActivityStopped(activity: Activity) = deliverCurrentState()
-
-        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-
-        override fun onActivityDestroyed(activity: Activity) = Unit
-
-        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-
-        @MainThread
-        private fun deliverCurrentState() {
-            if (active) {
-                deliverState(this)
-            }
-        }
     }
 
     /**

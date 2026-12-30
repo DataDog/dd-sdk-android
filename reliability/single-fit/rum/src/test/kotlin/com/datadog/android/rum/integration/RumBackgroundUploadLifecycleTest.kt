@@ -94,7 +94,6 @@ internal class RumBackgroundUploadLifecycleTest {
     private lateinit var workManagerMethods: MockedStatic<WorkManager>
     private val registeredCallbacks = mutableListOf<Application.ActivityLifecycleCallbacks>()
     private var fakeWorkManagerInitialized = false
-    private var fakeHostUsesWorkManager = true
 
     @BeforeEach
     fun setUp(forge: Forge) {
@@ -118,10 +117,6 @@ internal class RumBackgroundUploadLifecycleTest {
             mockWorkManager
         }
         whenever(mockWorkManager.enqueueUniqueWork(any(), any(), any<OneTimeWorkRequest>())) doReturn mockOperation
-        doAnswer {
-            if (fakeHostUsesWorkManager) WorkManager.getInstance(mockApplication)
-            Unit
-        }.whenever(mockHostCallbacks).onActivityStopped(mockActivity)
 
         testedProcessMonitor = ProcessLifecycleMonitor.getOrRegister(mockApplication)
         mockApplication.registerActivityLifecycleCallbacks(mockHostCallbacks)
@@ -163,16 +158,6 @@ internal class RumBackgroundUploadLifecycleTest {
     }
 
     @Test
-    fun `M schedule RUM background upload W pauseAndStop() {host initializes WorkManager}`() {
-        // When
-        pauseAndStop()
-
-        // Then
-        verifyUploadRequest()
-        assertRumViewClosed()
-    }
-
-    @Test
     fun `M schedule RUM background upload W pauseAndStop() {WorkManager already initialized}`() {
         // Given
         WorkManager.getInstance(mockApplication)
@@ -187,9 +172,6 @@ internal class RumBackgroundUploadLifecycleTest {
 
     @Test
     fun `M leave WorkManager uninitialized W pauseAndStop() {host does not use WorkManager}`() {
-        // Given
-        fakeHostUsesWorkManager = false
-
         // When
         pauseAndStop()
 

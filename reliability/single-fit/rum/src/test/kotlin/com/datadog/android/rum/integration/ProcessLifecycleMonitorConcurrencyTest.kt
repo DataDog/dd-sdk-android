@@ -18,13 +18,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
-import org.mockito.kotlin.any
-import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.whenever
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.quality.Strictness
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -40,40 +36,23 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
     @Mock
     lateinit var mockActivity: Activity
 
-    @Mock
-    lateinit var mockHostCallbacks: Application.ActivityLifecycleCallbacks
-
     private lateinit var testedMonitor: ProcessLifecycleMonitor
     private lateinit var callbackThread: Thread
     private val workers = Executors.newFixedThreadPool(2)
-    private val registrations = CopyOnWriteArrayList<Application.ActivityLifecycleCallbacks>()
     private val replays = ConcurrentLinkedQueue<Runnable>()
-    private val releases = mutableListOf<CountDownLatch>()
 
     @BeforeEach
     fun setUp() {
         callbackThread = Thread.currentThread()
-        doAnswer {
-            registrations.add(it.getArgument(0))
-            Unit
-        }
-            .whenever(mockApplication).registerActivityLifecycleCallbacks(any())
-        doAnswer {
-            registrations.remove(it.getArgument<Application.ActivityLifecycleCallbacks>(0))
-            Unit
-        }
-            .whenever(mockApplication).unregisterActivityLifecycleCallbacks(any())
         testedMonitor = ProcessLifecycleMonitor(
             mockApplication,
             postOnMainThread = { replays.add(it) },
             isOnMainThread = { Thread.currentThread() === callbackThread }
         )
-        registrations.add(testedMonitor)
     }
 
     @AfterEach
     fun tearDown() {
-        releases.forEach { it.countDown() }
         workers.shutdownNow()
         assertThat(workers.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
     }
@@ -93,7 +72,7 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         dispatch(Event.STOPPED)
 
         // Then
-        assertThat(registrations).hasSize(2)
+        verifyNoInteractions(mockApplication)
         assertThat(callback.events).containsExactly(
             Event.STARTED,
             Event.STARTED,
@@ -121,7 +100,7 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         dispatch(Event.STOPPED)
 
         // Then
-        assertThat(registrations).hasSize(2)
+        verifyNoInteractions(mockApplication)
         assertThat(first.events).containsExactlyElementsOf(Event.entries)
         assertThat(second.events).containsExactly(Event.STARTED, Event.RESUMED)
     }
@@ -140,43 +119,36 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         await(workers.submit { testedMonitor.removeCallback(callback) })
         dispatch(Event.PAUSED)
         dispatch(Event.STOPPED)
+        drainReplays()
 
         // Then
         assertThat(beforeReplay).isEmpty()
         assertThat(callback.events).containsExactly(Event.STARTED, Event.RESUMED)
-        assertThat(registrations).containsExactly(testedMonitor)
+        verifyNoInteractions(mockApplication)
     }
 
     @RepeatedTest(8)
-    fun `M unregister removed callbacks W addCallback() {concurrent removal}`() {
+    fun `M ignore callback W removeCallback() {before posted catch-up executes}`() {
         // Given
+        dispatch(Event.STARTED)
+        dispatch(Event.RESUMED)
         val callback = RecordingCallback(callbackThread)
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        releases.add(release)
-        doAnswer {
-            entered.countDown()
-            await(release)
-            registrations.add(it.getArgument(0))
-            Unit
-        }.whenever(mockApplication).registerActivityLifecycleCallbacks(any())
 
         // When
-        val registration = workers.submit { testedMonitor.addCallback(callback) }
-        try {
-            await(entered)
-            await(workers.submit { testedMonitor.removeCallback(callback) })
-            Event.entries.forEach { dispatch(it) }
-        } finally {
-            release.countDown()
-        }
-        await(registration)
+        await(
+            workers.submit {
+                testedMonitor.addCallback(callback)
+                testedMonitor.removeCallback(callback)
+            }
+        )
         drainReplays()
+        dispatch(Event.PAUSED)
+        dispatch(Event.STOPPED)
         Event.entries.forEach { dispatch(it) }
 
         // Then
         assertThat(callback.events).isEmpty()
-        assertThat(registrations).containsExactly(testedMonitor)
+        verifyNoInteractions(mockApplication)
     }
 
     @RepeatedTest(8)
@@ -203,46 +175,6 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         // Then
         assertThat(beforeNewReplay).isEmpty()
         assertThat(callback.events).containsExactlyElementsOf(Event.entries)
-    }
-
-    @RepeatedTest(8)
-    fun `M preserve host ordering W addCallback() {worker registration}`() {
-        // Given
-        val order = mutableListOf<String>()
-        val first = RecordingCallback(callbackThread) { order.add("first:$it") }
-        val second = RecordingCallback(callbackThread) { order.add("second:$it") }
-        doAnswer {
-            order.add("host:${Event.STARTED}")
-            Unit
-        }
-            .whenever(mockHostCallbacks).onActivityStarted(mockActivity)
-        doAnswer {
-            order.add("host:${Event.RESUMED}")
-            Unit
-        }
-            .whenever(mockHostCallbacks).onActivityResumed(mockActivity)
-        doAnswer {
-            order.add("host:${Event.PAUSED}")
-            Unit
-        }
-            .whenever(mockHostCallbacks).onActivityPaused(mockActivity)
-        doAnswer {
-            order.add("host:${Event.STOPPED}")
-            Unit
-        }
-            .whenever(mockHostCallbacks).onActivityStopped(mockActivity)
-
-        // When
-        await(workers.submit { testedMonitor.addCallback(first) })
-        mockApplication.registerActivityLifecycleCallbacks(mockHostCallbacks)
-        await(workers.submit { testedMonitor.addCallback(second) })
-        Event.entries.forEach { dispatch(it) }
-        drainReplays()
-
-        // Then
-        assertThat(order).containsExactlyElementsOf(
-            Event.entries.flatMap { listOf("first:$it", "host:$it", "second:$it") }
-        )
     }
 
     @RepeatedTest(8)
@@ -289,7 +221,7 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
 
         // Then
         assertThat(observer.events).containsExactlyElementsOf(List(rounds) { Event.entries }.flatten())
-        assertThat(registrations).containsExactly(testedMonitor)
+        verifyNoInteractions(mockApplication)
         assertThat(epochs).hasSize(rounds * 2)
         epochs.forEach {
             assertThat(it.events.size).isBetween(2, 4)
@@ -299,13 +231,11 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
     }
 
     private fun dispatch(event: Event) {
-        registrations.toList().forEach {
-            when (event) {
-                Event.STARTED -> it.onActivityStarted(mockActivity)
-                Event.RESUMED -> it.onActivityResumed(mockActivity)
-                Event.PAUSED -> it.onActivityPaused(mockActivity)
-                Event.STOPPED -> it.onActivityStopped(mockActivity)
-            }
+        when (event) {
+            Event.STARTED -> testedMonitor.onActivityStarted(mockActivity)
+            Event.RESUMED -> testedMonitor.onActivityResumed(mockActivity)
+            Event.PAUSED -> testedMonitor.onActivityPaused(mockActivity)
+            Event.STOPPED -> testedMonitor.onActivityStopped(mockActivity)
         }
     }
 
@@ -320,13 +250,8 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
     }
 
-    private fun await(latch: CountDownLatch) {
-        assertThat(latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue()
-    }
-
     private class RecordingCallback(
-        private val expectedThread: Thread,
-        private val onEvent: (Event) -> Unit = {}
+        private val expectedThread: Thread
     ) : ProcessLifecycleMonitor.Callback {
         val events = mutableListOf<Event>()
 
@@ -338,7 +263,6 @@ internal class ProcessLifecycleMonitorConcurrencyTest {
         private fun record(event: Event) {
             assertThat(Thread.currentThread()).isSameAs(expectedThread)
             events.add(event)
-            onEvent(event)
         }
     }
 

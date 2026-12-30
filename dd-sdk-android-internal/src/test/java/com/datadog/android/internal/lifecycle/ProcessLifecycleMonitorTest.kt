@@ -574,94 +574,61 @@ internal class ProcessLifecycleMonitorTest {
     // endregion
 
     @Test
-    fun `M preserve registration order W startAndResume() + pauseAndStop()`(
-        @Mock mockBeforeSdk: Application.ActivityLifecycleCallbacks,
-        @Mock mockBetweenSubscribers: Application.ActivityLifecycleCallbacks,
-        @Mock mockAfterSdk: Application.ActivityLifecycleCallbacks
-    ) {
+    fun `M preserve callback registration order W startAndResume() + pauseAndStop()`() {
         // Given
-        mockApplication.registerActivityLifecycleCallbacks(mockBeforeSdk)
         testedMonitor.addCallback(mockCallback)
-        mockApplication.registerActivityLifecycleCallbacks(mockBetweenSubscribers)
         testedMonitor.addCallback(mockOtherCallback)
-        mockApplication.registerActivityLifecycleCallbacks(mockAfterSdk)
 
         // When
         startAndResume(mockActivity1)
         pauseAndStop(mockActivity1)
 
         // Then
-        inOrder(mockBeforeSdk, mockCallback, mockBetweenSubscribers, mockOtherCallback, mockAfterSdk) {
-            verify(mockBeforeSdk).onActivityStarted(mockActivity1)
+        inOrder(mockCallback, mockOtherCallback) {
             verify(mockCallback).onStarted()
-            verify(mockBetweenSubscribers).onActivityStarted(mockActivity1)
             verify(mockOtherCallback).onStarted()
-            verify(mockAfterSdk).onActivityStarted(mockActivity1)
-            verify(mockBeforeSdk).onActivityResumed(mockActivity1)
             verify(mockCallback).onResumed()
-            verify(mockBetweenSubscribers).onActivityResumed(mockActivity1)
             verify(mockOtherCallback).onResumed()
-            verify(mockAfterSdk).onActivityResumed(mockActivity1)
-            verify(mockBeforeSdk).onActivityPaused(mockActivity1)
             verify(mockCallback).onPaused()
-            verify(mockBetweenSubscribers).onActivityPaused(mockActivity1)
             verify(mockOtherCallback).onPaused()
-            verify(mockAfterSdk).onActivityPaused(mockActivity1)
-            verify(mockBeforeSdk).onActivityStopped(mockActivity1)
             verify(mockCallback).onStopped()
-            verify(mockBetweenSubscribers).onActivityStopped(mockActivity1)
             verify(mockOtherCallback).onStopped()
-            verify(mockAfterSdk).onActivityStopped(mockActivity1)
             verifyNoMoreInteractions()
         }
     }
 
     @Test
-    fun `M only record state W onActivityStarted() {tracker callback}`() {
-        // Given
-        testedMonitor.addCallback(mockCallback)
-
+    fun `M not register per-subscriber application callbacks W addCallback() + removeCallback()`() {
         // When
-        testedMonitor.onActivityStarted(mockActivity1)
-
-        // Then
-        verifyNoInteractions(mockCallback)
-    }
-
-    @Test
-    fun `M unregister the subscriber W removeCallback()`() {
-        // Given
         testedMonitor.addCallback(mockCallback)
-        val registration = registeredCallbacks.single()
-
-        // When
         testedMonitor.removeCallback(mockCallback)
 
         // Then
-        verify(mockApplication).unregisterActivityLifecycleCallbacks(registration)
+        verifyNoInteractions(mockApplication)
     }
 
     @Test
-    fun `M unregister a removed subscriber W addCallback() {removed before registration finishes}`() {
+    fun `M not notify callback W removeCallback() {before posted main-thread catch-up}`() {
         // Given
-        doAnswer {
-            testedMonitor.removeCallback(mockCallback)
-            registeredCallbacks += it.getArgument<Application.ActivityLifecycleCallbacks>(0)
-            Unit
-        }.whenever(mockApplication).registerActivityLifecycleCallbacks(any())
+        testedMonitor = ProcessLifecycleMonitor(
+            mockApplication,
+            postOnMainThread = { postedRunnables += it },
+            isOnMainThread = { false }
+        )
+        startAndResume(mockActivity1)
 
         // When
         testedMonitor.addCallback(mockCallback)
-        startAndResume(mockActivity1)
+        testedMonitor.removeCallback(mockCallback)
         postedRunnables.forEach { it.run() }
+        pauseAndStop(mockActivity1)
 
         // Then
-        assertThat(registeredCallbacks).isEmpty()
         verifyNoInteractions(mockCallback)
     }
 
     @Test
-    fun `M catch up again W addCallback() {during dispatch before the tracker}`(
+    fun `M notify callback synchronously W addCallback() {during dispatch before the tracker}`(
         @Mock mockEarlierProviderCallback: Application.ActivityLifecycleCallbacks
     ) {
         // Given
@@ -671,23 +638,23 @@ internal class ProcessLifecycleMonitorTest {
 
         // When
         snapshot.forEach { it.onActivityStarted(mockActivity1) }
-        postedRunnables.forEach { it.run() }
 
         // Then
         verify(mockCallback).onStarted()
         verifyNoMoreInteractions(mockCallback)
+        assertThat(postedRunnables).isEmpty()
     }
 
     @Test
-    fun `M not replay twice W addCallback() {main thread and deferred reconciliation}`() {
+    fun `M not post reconciliation runnable W addCallback() {main thread}`() {
         // Given
         startAndResume(mockActivity1)
 
         // When
         testedMonitor.addCallback(mockCallback)
-        postedRunnables.forEach { it.run() }
 
         // Then
+        assertThat(postedRunnables).isEmpty()
         inOrder(mockCallback) {
             verify(mockCallback).onStarted()
             verify(mockCallback).onResumed()
@@ -767,8 +734,7 @@ internal class ProcessLifecycleMonitorTest {
     // endregion
 
     private fun dispatchLifecycleEvent(action: (Application.ActivityLifecycleCallbacks) -> Unit) {
-        val snapshot = listOf(testedMonitor) + registeredCallbacks.toList()
-        snapshot.forEach { action(it) }
+        action(testedMonitor)
     }
 
     private fun startAndResume(activity: Activity) {
