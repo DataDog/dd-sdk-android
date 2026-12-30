@@ -21,8 +21,9 @@ import org.chromium.net.UrlResponseInfo
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
 /** Sends the request of a [GraphQLExchange], and returns the response body received by the application. */
@@ -63,8 +64,8 @@ internal class CronetGraphQLClient(
         body = exchange.requestBody.toByteArray()
     ).get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS).body.decodeToString()
 
-    fun start(url: String, headers: Map<String, String>, body: ByteArray): CompletableFuture<CronetResponse> {
-        val result = CompletableFuture<CronetResponse>()
+    fun start(url: String, headers: Map<String, String>, body: ByteArray): Future<CronetResponse> {
+        val result = ResponseFuture()
         engine.newUrlRequestBuilder(url, BodyReader(result), executor)
             .setHttpMethod(HttpSpec.Method.POST)
             .apply { headers.forEach { (name, value) -> addHeader(name, value) } }
@@ -75,7 +76,7 @@ internal class CronetGraphQLClient(
         return result
     }
 
-    private inner class BodyReader(private val result: CompletableFuture<CronetResponse>) : UrlRequest.Callback() {
+    private inner class BodyReader(private val result: ResponseFuture) : UrlRequest.Callback() {
         private val body = ByteArrayOutputStream()
         private var consumedPosition = 0
 
@@ -103,16 +104,22 @@ internal class CronetGraphQLClient(
         }
 
         override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) {
-            result.complete(CronetResponse(info, body.toByteArray()))
+            result.set(CronetResponse(info, body.toByteArray()))
         }
 
         override fun onFailed(request: UrlRequest, info: UrlResponseInfo?, error: CronetException) {
-            result.completeExceptionally(error)
+            result.setException(error)
         }
 
         override fun onCanceled(request: UrlRequest, info: UrlResponseInfo?) {
-            result.completeExceptionally(IOException("Request cancelled"))
+            result.setException(IOException("Request cancelled"))
         }
+    }
+
+    // CompletableFuture requires API 24
+    private class ResponseFuture : FutureTask<CronetResponse>({ error("Completed by the request callback") }) {
+        public override fun set(response: CronetResponse) = super.set(response)
+        public override fun setException(error: Throwable) = super.setException(error)
     }
 
     private class ByteArrayUploadDataProvider(private val bytes: ByteArray) : UploadDataProvider() {
