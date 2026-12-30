@@ -1538,7 +1538,8 @@ internal class AndroidCapturedSnapshotProducerTest {
         "0.0,same-task", "0.3,same-task",
         "0.0,separate-tasks", "0.3,separate-tasks",
         "0.0,unknown-foreground", "0.0,unknown-background", "0.0,both-resumed", "0.0,unknown-task",
-        "0.0,foreground-pane", "0.0,background-pane", "0.0,legacy-pane"
+        "0.0,foreground-pane", "0.0,background-pane", "0.0,legacy-pane",
+        "0.0,closing-background", "0.3,closing-background", "0.0,closing-foreground"
     )
     fun `M preserve Activity stacking W captureAndPrepare() { lower Activity dialog added last }`(
         fakeTopDim: Double,
@@ -1561,6 +1562,8 @@ internal class AndroidCapturedSnapshotProducerTest {
             buildSdkVersionProvider = mockBuildSdkVersionProvider
         )
         if (fakeScene == "unknown-task") whenever(mockFirstActivity.getTaskId()).thenReturn(-1)
+        whenever(mockFirstActivity.isFinishing).thenReturn(fakeScene == "closing-foreground")
+        whenever(mockSecondActivity.isFinishing).thenReturn(fakeScene == "closing-background")
         whenever(mockFirstActivity.isInMultiWindowMode())
             .thenReturn(fakeScene == "foreground-pane" || fakeScene == "legacy-pane")
         whenever(mockSecondActivity.isInMultiWindowMode()).thenReturn(fakeScene == "background-pane")

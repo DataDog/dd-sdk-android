@@ -370,7 +370,8 @@ internal class AndroidCapturedSnapshotProducer(
                     },
                     multiWindow,
                     independent,
-                    configuration
+                    configuration,
+                    activity.isFinishing()
                 )
             }
         }
@@ -382,10 +383,13 @@ private class CapturedActivityOwner(
     val isResumed: Boolean?,
     val multiWindow: Boolean,
     val independent: Boolean,
-    val configuration: Configuration
+    val configuration: Configuration,
+    val isFinishing: Boolean
 ) {
+    // Closing Tasks can remain above resumed content until their native transition completes.
     fun sharesFullscreenStack(other: CapturedActivityOwner?): Boolean =
-        !multiWindow && other?.multiWindow == false && isResumed != null && other.isResumed != null
+        !isFinishing && other?.isFinishing == false &&
+            !multiWindow && !other.multiWindow && isResumed != null && other.isResumed != null
 }
 
 private class CapturedDimOwner(
