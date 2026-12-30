@@ -494,6 +494,23 @@ private object WindowDimming {
         return CoverageRectangle.from(rootBounds)?.let { bounds?.union(it) ?: it }
     }
 
+    fun insertWindow(
+        order: MutableList<Int>,
+        index: Int,
+        target: Int,
+        current: Int,
+        shouldContinue: () -> Boolean
+    ): Boolean {
+        if (target < index) {
+            for (slot in index downTo target + 1) {
+                if (!shouldContinue()) return false
+                order[slot] = order[slot - 1]
+            }
+            order[target] = current
+        }
+        return true
+    }
+
     fun suppressTaskDimming(
         windows: MutableList<CapturedNativeWindow>,
         order: List<Int>,
@@ -646,23 +663,20 @@ private class CapturedTaskDimming(
         val task = tasks[token] ?: return true
         val owner = owners[token]
         val activityOrder = if (owner?.isResumed == true) 1 else 0
-        var destination = index
+        var target = index
         for (previous in index - 1 downTo 0) {
             if (!canContinue(context)) return false
-            val previousIndex = order[previous]
-            val previousToken = metadata[previousIndex].token
+            val previousToken = metadata[order[previous]].token
             val previousTask = tasks[previousToken]
             if (previousTask == task ||
                 (previousTask != null && owner?.sharesFullscreenStack(owners[previousToken]) == true)
             ) {
                 val previousOrder = if (owners[previousToken]?.isResumed == true) 1 else 0
                 if (previousOrder <= activityOrder) break
-                order[destination] = previousIndex
-                destination = previous
+                target = previous
             }
         }
-        order[destination] = current
-        return true
+        return WindowDimming.insertWindow(order, index, target, current) { canContinue(context) }
     }
 
     @Suppress("ReturnCount") // Unknown owners keep the existing fallback; each union step checks expiry.

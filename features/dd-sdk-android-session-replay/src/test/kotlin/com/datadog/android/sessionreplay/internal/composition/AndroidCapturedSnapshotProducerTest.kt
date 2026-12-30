@@ -1707,6 +1707,102 @@ internal class AndroidCapturedSnapshotProducerTest {
     }
 
     @Test
+    fun `M keep resumed Activity below closing Activity W captureAndPrepare() { lower Task dialog added last }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockClosingToken: IBinder,
+        @Mock mockClosingWindow: View,
+        @Mock mockClosingActivity: Activity,
+        @Mock mockClosingActivityWindow: Window
+    ) {
+        // Given
+        val testedProducer = interveningWindowProducer(mockFirstToken, mockSecondToken, mockClosingWindow)
+        stubWindowToken(mockClosingWindow, mockClosingToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubActivityTask(mockClosingActivity, mockClosingActivityWindow, mockClosingToken, fakeTaskId + 2)
+        whenever(mockClosingWindow.context).thenReturn(mockClosingActivity)
+        whenever(mockClosingActivity.isFinishing).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockClosingActivity)).thenReturn(false)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).containsExactly(
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockClosingWindow).toString()
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `M keep resumed Activity below system window W captureAndPrepare() { lower Task dialog added last }`(
+        fakeToast: Boolean,
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockSystemWindow: View,
+        @Mock mockSdk: BuildSdkVersionProvider
+    ) {
+        // Given
+        whenever(mockSdk.isAtLeastN).thenReturn(fakeToast)
+        whenever(mockSdk.isAtLeastO).thenReturn(fakeToast)
+        val testedProducer = interveningWindowProducer(
+            mockFirstToken,
+            mockSecondToken,
+            mockSystemWindow,
+            buildSdkVersionProvider = mockSdk
+        )
+
+        @Suppress("DEPRECATION")
+        val fakeSystemType = if (fakeToast) {
+            WindowManager.LayoutParams.TYPE_TOAST
+        } else {
+            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+        }
+        stubWindowToken(mockSystemWindow, null, fakeSystemType, dimBehind = false)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).containsExactly(
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockSystemWindow).toString()
+        )
+    }
+
+    @Test
+    fun `M preserve unknown Activity order W captureAndPrepare() { lower Task dialog added last }`(
+        @Mock mockFirstToken: IBinder,
+        @Mock mockSecondToken: IBinder,
+        @Mock mockUnknownToken: IBinder,
+        @Mock mockUnknownWindow: View,
+        @Mock mockUnknownActivity: Activity,
+        @Mock mockUnknownActivityWindow: Window
+    ) {
+        // Given
+        val testedProducer = interveningWindowProducer(mockFirstToken, mockSecondToken, mockUnknownWindow)
+        stubWindowToken(mockUnknownWindow, mockUnknownToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubActivityTask(mockUnknownActivity, mockUnknownActivityWindow, mockUnknownToken, fakeTaskId + 2)
+        whenever(mockUnknownWindow.context).thenReturn(mockUnknownActivity)
+        whenever(mockWindowSource.recordedActivityResumeState(mockUnknownActivity)).thenReturn(null)
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        assertThat(snapshot.windows.map { it.views.first().identity.localId }).containsExactly(
+            mockViewIdentifierResolver.resolveViewId(mockSecondWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockFirstWindow).toString(),
+            mockViewIdentifierResolver.resolveViewId(mockUnknownWindow).toString()
+        )
+    }
+
+    @Test
     fun `M preserve discovery fallback W captureAndPrepare() { resume state unknown }`(
         @Mock mockFirstToken: IBinder,
         @Mock mockSecondToken: IBinder
@@ -2186,6 +2282,32 @@ internal class AndroidCapturedSnapshotProducerTest {
             flags = if (dimBehind) WindowManager.LayoutParams.FLAG_DIM_BEHIND else 0
         }
         whenever(window.layoutParams).thenReturn(fakeParameters)
+    }
+
+    private fun interveningWindowProducer(
+        firstToken: IBinder,
+        secondToken: IBinder,
+        interveningWindow: View,
+        buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
+    ): AndroidCapturedSnapshotProducer {
+        val testedProducer = taskProducer(
+            firstToken,
+            secondToken,
+            secondTaskId = fakeTaskId + 1,
+            buildSdkVersionProvider = buildSdkVersionProvider
+        )
+        stubWindowToken(mockFirstWindow, firstToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, secondToken)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(false)
+        val fakeWindows = mockWindowSource.snapshot().copy(
+            windows = listOf(mockFirstWindow, interveningWindow, mockSecondWindow)
+        )
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+        val fakeInterveningId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow) + 1L
+        whenever(mockViewIdentifierResolver.resolveViewId(interveningWindow)).thenReturn(fakeInterveningId)
+        return testedProducer
     }
 
     private fun taskProducer(
