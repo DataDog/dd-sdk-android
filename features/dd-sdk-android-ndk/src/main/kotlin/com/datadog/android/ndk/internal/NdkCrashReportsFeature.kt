@@ -68,18 +68,20 @@ internal class NdkCrashReportsFeature(
         val nowElapsedNs = sdkCore.timeProvider.getDeviceElapsedTimeNanos()
         val appStartTimestamp =
             TimeUnit.MILLISECONDS.toNanos(nowMs) - nowElapsedNs + sdkCore.appStartTimeNs
-        registerSignalHandler(
-            ndkCrashesDirs.absolutePath,
-            consentToInt(internalSdkCore.trackingConsent),
-            TimeUnit.NANOSECONDS.toMillis(appStartTimestamp)
-        )
+        runNativeCall {
+            registerSignalHandler(
+                ndkCrashesDirs.absolutePath,
+                consentToInt(internalSdkCore.trackingConsent),
+                TimeUnit.NANOSECONDS.toMillis(appStartTimestamp)
+            )
+        }
     }
 
     override fun onStop() {
         if (!nativeLibraryLoaded) {
             return
         }
-        unregisterSignalHandler()
+        runNativeCall { unregisterSignalHandler() }
     }
 
     // endregion
@@ -90,7 +92,7 @@ internal class NdkCrashReportsFeature(
         if (!nativeLibraryLoaded) {
             return
         }
-        updateTrackingConsent(consentToInt(newConsent))
+        runNativeCall { updateTrackingConsent(consentToInt(newConsent)) }
     }
 
     internal fun consentToInt(newConsent: TrackingConsent): Int {
@@ -129,6 +131,20 @@ internal class NdkCrashReportsFeature(
         }
     }
 
+    private fun runNativeCall(call: () -> Unit) {
+        try {
+            call()
+        } catch (e: UnsatisfiedLinkError) {
+            nativeLibraryLoaded = false
+            sdkCore.internalLogger.log(
+                InternalLogger.Level.ERROR,
+                InternalLogger.Target.USER,
+                { ERROR_CALLING_NATIVE_MESSAGE },
+                e
+            )
+        }
+    }
+
     private external fun registerSignalHandler(
         storagePath: String,
         consent: Int,
@@ -145,6 +161,8 @@ internal class NdkCrashReportsFeature(
         internal const val NDK_CRASH_REPORTS_FOLDER = "ndk_crash_reports_v2"
         private const val ERROR_LOADING_NATIVE_MESSAGE =
             "We could not load the native library for NDK crash reporting."
+        private const val ERROR_CALLING_NATIVE_MESSAGE =
+            "We could not call the native library for NDK crash reporting."
         internal const val NO_SDK_ROOT_DIR_MESSAGE =
             "Cannot get a directory for SDK data storage. Please make sure that SDK is initialized."
         internal const val TRACKING_CONSENT_PENDING = 0
