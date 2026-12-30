@@ -17,7 +17,7 @@ private const val SNAPSHOT_PRODUCER_FAILED_MESSAGE = "Composition snapshot produ
  * processing, expiry, and handoff. A draw signal only calls [requestCapture]; it owns no capture
  * state. At most one generation is active, while additional signals coalesce into one follow-up.
  */
-@Suppress("TooManyFunctions") // Capture scheduling, completion and bounded expiry retries share one lifetime lock.
+@Suppress("TooManyFunctions") // Capture scheduling, completion and bounded recaptures share one lifetime lock.
 internal class SnapshotCaptureOrchestrator(
     private val producer: CapturedSnapshotProducer,
     private val processor: CapturedSnapshotProcessor,
@@ -73,7 +73,7 @@ internal class SnapshotCaptureOrchestrator(
         val shouldSchedule = synchronized(lock) {
             if (!isRunning) return
             hasUnreportedDrawSignal = true
-            retriesRemaining = MAX_EXPIRY_RETRIES
+            retriesRemaining = MAX_CAPTURE_RETRIES
             captureRequested = true
             activeGeneration == null && !captureScheduled
         }
@@ -181,7 +181,7 @@ internal class SnapshotCaptureOrchestrator(
             // Newer work already represents a later visual state. Never retry an obsolete handoff.
             if (!isRunning || activeGeneration != null || nextGenerationId != generation.id + 1L) return
             if (!generation.hasExpired) return
-            retryExpiredCapture(generation)
+            retryCaptureIfNeeded(generation)
         }
         scheduleCaptureIfRequested()
     }
@@ -193,7 +193,7 @@ internal class SnapshotCaptureOrchestrator(
             if (!isRunning || active?.generation?.id != result.generationId) return
             if (!active.generation.isActive()) {
                 activeGeneration = null
-                retryExpiredCapture(active.generation)
+                retryCaptureIfNeeded(active.generation)
                 expired = active
                 return@synchronized null
             }
@@ -204,6 +204,7 @@ internal class SnapshotCaptureOrchestrator(
                 CompletedSnapshotCapture(active.generation, result.snapshot)
             } else {
                 active.generation.expire()
+                retryCaptureIfNeeded(active.generation)
                 null
             }
         }
@@ -227,17 +228,17 @@ internal class SnapshotCaptureOrchestrator(
             if (active?.generation !== generation) return
             generation.expire()
             activeGeneration = null
-            retryExpiredCapture(generation)
+            retryCaptureIfNeeded(generation)
             active
         }
         expired.cancel()
         scheduleCaptureIfRequested()
     }
 
-    // Called under lock. A null/failed adapter before its deadline is not a retryable expiry.
-    private fun retryExpiredCapture(generation: CaptureGenerationContext) {
-        if (captureRequested) return
-        if (isRunning && generation.remainingBudgetNs() == 0L && retriesRemaining > 0) {
+    // Called under lock. Known invalidation and expiry share a limit; ordinary failures do not retry.
+    private fun retryCaptureIfNeeded(generation: CaptureGenerationContext) {
+        if (captureRequested || !isRunning || retriesRemaining <= 0) return
+        if (generation.requiresRecapture || generation.remainingBudgetNs() == 0L) {
             retriesRemaining--
             captureRequested = true
         }
@@ -266,7 +267,7 @@ internal class SnapshotCaptureOrchestrator(
     }
 
     private companion object {
-        const val MAX_EXPIRY_RETRIES = 2
+        const val MAX_CAPTURE_RETRIES = 2
         val DEFAULT_CAPTURE_DELAY_NS: Long = TimeUnit.MILLISECONDS.toNanos(64)
         val DEFAULT_GENERATION_BUDGET_NS: Long = TimeUnit.MILLISECONDS.toNanos(90)
 

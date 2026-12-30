@@ -492,7 +492,11 @@ private class CapturedTaskDimming(
 
     @Suppress("ThreadSafety") // Invoked only by prepareForConstruction on the existing construction worker.
     val prepare: (CapturedNativeSnapshot, CaptureGenerationContext) -> CapturedNativeSnapshot? =
-        { snapshot, context -> resolve(snapshot, context) }
+        { snapshot, context ->
+            val prepared = resolve(snapshot, context)
+            if (configurationChanged) context.requestRecapture()
+            prepared
+        }
 
     @WorkerThread
     @Suppress("ReturnCount") // Incomplete Task metadata or ordering abandons this generation.

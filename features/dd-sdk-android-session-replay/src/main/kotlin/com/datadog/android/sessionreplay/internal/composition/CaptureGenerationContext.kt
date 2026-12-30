@@ -25,6 +25,15 @@ internal class CaptureGenerationContext(
     private val state = AtomicReference(State.ACTIVE)
     private val mainThreadWorkAllowed = AtomicBoolean(true)
 
+    @Volatile
+    internal var requiresRecapture: Boolean = false
+        private set
+
+    /** Signals invalid owned input without conflating it with cancellation or a deadline. */
+    internal fun requestRecapture() {
+        requiresRecapture = true
+    }
+
     fun remainingBudgetNs(): Long {
         val remaining = deadlineNs - timeProvider.elapsedRealtimeNanos()
         if (remaining <= 0L) {

@@ -67,6 +67,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.Locale
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -1722,6 +1723,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         "false,false,inset-fitted",
         "false,true,inset-fitted",
         "false,true,resized-before",
+        "false,true,locale-before",
         "false,false,resized-during",
         "true,true,resized-during",
         "false,false,resized-failed",
@@ -1853,6 +1855,7 @@ internal class AndroidCapturedSnapshotProducerTest {
         verify(mockWindowManager, never()).currentWindowMetrics
         when (fakeQueryState) {
             "resized-before" -> fakeSecondConfiguration.orientation = Configuration.ORIENTATION_LANDSCAPE
+            "locale-before" -> fakeSecondConfiguration.setLocale(Locale.FRANCE)
             "equivalent" -> whenever(mockSecondResources.configuration)
                 .thenReturn(Configuration(fakeSecondConfiguration))
         }
@@ -1865,7 +1868,9 @@ internal class AndroidCapturedSnapshotProducerTest {
         }
 
         // Then
-        if (fakeQueryState.startsWith("resized-") || fakeQueryState == "expired" || fakeQueryState == "stale") {
+        val fakeInvalidated = fakeQueryState.startsWith("resized-") || fakeQueryState == "locale-before"
+        assertThat(fakeContext.requiresRecapture).isEqualTo(fakeInvalidated)
+        if (fakeInvalidated || fakeQueryState == "expired" || fakeQueryState == "stale") {
             assertThat(prepared).isNull()
             if (fakeQueryState == "resized-before") {
                 assertThat(checkNotNull(refreshed).windows.last().dimBounds).isEqualTo(CapturedBounds(0, 0, 1800, 1000))
@@ -1879,7 +1884,7 @@ internal class AndroidCapturedSnapshotProducerTest {
             assertThat(checkNotNull(prepared).windows.last().dimBounds).isEqualTo(fakeBounds)
         }
         verify(mockFirstActivity, never()).windowManager
-        if (fakeQueryState == "not-dimming") {
+        if (fakeQueryState == "not-dimming" || fakeQueryState == "locale-before") {
             verifyNoInteractions(mockWindowManager, mockMetrics)
             return
         }
