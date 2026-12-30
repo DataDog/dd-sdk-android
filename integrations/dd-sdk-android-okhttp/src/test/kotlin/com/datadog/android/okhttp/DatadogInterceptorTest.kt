@@ -1221,6 +1221,36 @@ internal class DatadogInterceptorTest : TracingInterceptorNotSendingSpanTest() {
     }
 
     @Test
+    fun `M let provider attributes override GraphQL attributes W intercept()`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeGraphQLName: String,
+        @StringForgery fakeProvidedName: String
+    ) {
+        // Given
+        fakeRequest = forgeRequest { builder ->
+            builder.addHeader(GraphQLHeaders.DD_GRAPHQL_NAME_HEADER.headerValue, fakeGraphQLName.toBase64())
+        }
+        @Suppress("DEPRECATION")
+        whenever(
+            mockRumAttributesProvider.onProvideAttributes(
+                any<Request>(),
+                anyOrNull<Response>(),
+                anyOrNull<Throwable>()
+            )
+        ) doReturn mapOf(RumAttributes.GRAPHQL_OPERATION_NAME to fakeProvidedName)
+        stubChain(mockChain, statusCode)
+
+        // When
+        testedInterceptor.intercept(mockChain)
+
+        // Then
+        argumentCaptor<Map<String, Any?>> {
+            verify(rumMonitor.mockInstance).stopResource(any<ResourceId>(), any(), any(), any(), capture())
+            assertThat(firstValue[RumAttributes.GRAPHQL_OPERATION_NAME]).isEqualTo(fakeProvidedName)
+        }
+    }
+
+    @Test
     fun `M not pass GraphQL errors W intercept() {GraphQL response without errors}`(
         @IntForgery(min = 200, max = 300) statusCode: Int,
         @StringForgery fakeGraphQLName: String,
