@@ -1621,6 +1621,91 @@ internal class AndroidCapturedSnapshotProducerTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `M keep overlays above Activity dimming W captureAndPrepare() { lower Task dialog added last }`(
+        fakeAttachedMedia: Boolean,
+        @Mock mockForegroundToken: IBinder,
+        @Mock mockLowerToken: IBinder,
+        @Mock mockOverlayWindowToken: IBinder,
+        @Mock mockOverlay: View,
+        @Mock mockMedia: View,
+        @Mock mockSdk: BuildSdkVersionProvider,
+        @Mock mockWindowManager: WindowManager,
+        @Mock mockMetrics: WindowMetrics
+    ) {
+        // Given
+        whenever(mockSdk.isAtLeastN).thenReturn(true)
+        whenever(mockSdk.isAtLeastO).thenReturn(true)
+        whenever(mockSdk.isAtLeastR).thenReturn(true)
+        whenever(mockSdk.isAtLeastS).thenReturn(true)
+        val testedProducer = taskProducer(
+            mockForegroundToken,
+            mockLowerToken,
+            secondTaskId = fakeTaskId + 1,
+            buildSdkVersionProvider = mockSdk
+        )
+        stubWindowToken(mockFirstWindow, mockForegroundToken, WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+        stubWindowToken(mockSecondWindow, mockLowerToken, dimBehind = false)
+        stubWindowToken(mockOverlay, null, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, dimBehind = false)
+        whenever(mockOverlay.windowToken).thenReturn(mockOverlayWindowToken)
+        stubWindowToken(
+            mockMedia,
+            mockOverlayWindowToken,
+            WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA,
+            dimBehind = false
+        )
+        val fakeOverlayRoots = if (fakeAttachedMedia) listOf(mockOverlay, mockMedia) else listOf(mockOverlay)
+        val fakeWindows = mockWindowSource.snapshot().copy(
+            windows = listOf(mockFirstWindow) + fakeOverlayRoots + mockSecondWindow
+        )
+        whenever(mockWindowSource.snapshot()).thenReturn(fakeWindows)
+        whenever(mockWindowSource.isCurrent(fakeWindows)).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockFirstActivity)).thenReturn(true)
+        whenever(mockWindowSource.recordedActivityResumeState(mockSecondActivity)).thenReturn(false)
+        whenever(mockFirstActivity.windowManager).thenReturn(mockWindowManager)
+        whenever(mockWindowManager.maximumWindowMetrics).thenReturn(mockMetrics)
+        whenever(mockMetrics.bounds).thenReturn(Rect(0, 0, 1000, 1800))
+        val fakeForegroundId = mockViewIdentifierResolver.resolveViewId(mockFirstWindow)
+        val fakeLowerId = mockViewIdentifierResolver.resolveViewId(mockSecondWindow)
+        val fakeOverlayId = fakeForegroundId + 2L
+        val fakeMediaId = fakeForegroundId + 3L
+        whenever(mockViewIdentifierResolver.resolveViewId(mockOverlay)).thenReturn(fakeOverlayId)
+        whenever(mockViewIdentifierResolver.resolveViewId(mockMedia)).thenReturn(fakeMediaId)
+        whenever(mockTraversal.traverseWindow(any(), any(), any(), eq(fakeContext))).thenAnswer {
+            val fakeView = it.getArgument<View>(0)
+            val fakeBounds = when (fakeView) {
+                mockFirstWindow -> CapturedBounds(200, 200, 200, 200)
+                mockSecondWindow -> CapturedBounds(0, 0, 100, 100)
+                else -> CapturedBounds(600, 600, 100, 200)
+            }
+            val fakeRoot = fakeCopiedWindow.views.first().copy(identity = it.getArgument(1), bounds = fakeBounds)
+            WindowCopyResult.Present(
+                fakeCopiedWindow.copy(
+                    views = listOf(fakeRoot),
+                    screenDensity = 1f,
+                    dimAmount = if (fakeView === mockFirstWindow) 0.6 else 0.0
+                ),
+                emptyMap()
+            )
+        }
+
+        // When
+        val result = testedProducer.captureAndPrepare(fakeContext)
+
+        // Then
+        val snapshot = checkNotNull(result)
+        val fakePaintOrder = if (fakeAttachedMedia) {
+            listOf(fakeLowerId, fakeForegroundId, fakeMediaId, fakeOverlayId)
+        } else {
+            listOf(fakeLowerId, fakeForegroundId, fakeOverlayId)
+        }
+        assertThat(snapshot.windows.map { it.views.first().identity.localId })
+            .isEqualTo(fakePaintOrder.map { it.toString() })
+        assertThat(snapshot.windows.single { it.dimAmount > 0.0 }.dimBounds)
+            .isEqualTo(CapturedBounds(0, 0, 1000, 1800))
+    }
+
     @Test
     fun `M preserve discovery fallback W captureAndPrepare() { resume state unknown }`(
         @Mock mockFirstToken: IBinder,
