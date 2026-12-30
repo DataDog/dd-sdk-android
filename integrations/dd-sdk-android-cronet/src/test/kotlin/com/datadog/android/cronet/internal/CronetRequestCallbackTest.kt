@@ -158,6 +158,33 @@ internal class CronetRequestCallbackTest {
         )
     }
 
+    // region saveApolloData
+
+    @Test
+    fun `M return the request prepared by RUM W saveApolloData()`(
+        @Mock mockPreparedRequestInfo: CronetHttpRequestInfo
+    ) {
+        // Given
+        whenever(mockRumNetworkInstrumentation.saveApolloData(fakeRequestInfo)) doReturn mockPreparedRequestInfo
+
+        // When
+        val result = createRumCallback().saveApolloData(fakeRequestInfo)
+
+        // Then
+        assertThat(result).isSameAs(mockPreparedRequestInfo)
+    }
+
+    @Test
+    fun `M return the same request W saveApolloData() {no RUM instrumentation}`() {
+        // When
+        val result = testedCallback.saveApolloData(fakeRequestInfo)
+
+        // Then
+        assertThat(result).isSameAs(fakeRequestInfo)
+    }
+
+    // endregion
+
     // region onRedirectReceived
 
     @Test
@@ -716,4 +743,11 @@ internal class CronetRequestCallbackTest {
     }
 
     // endregion
+
+    private fun createRumCallback() = CronetRequestCallback(
+        delegate = mockDelegate,
+        apmNetworkInstrumentation = null,
+        rumNetworkInstrumentation = mockRumNetworkInstrumentation,
+        distributedTracingInstrumentation = null
+    )
 }

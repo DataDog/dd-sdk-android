@@ -72,6 +72,7 @@ dependencies {
 }
 
 unMock {
+    keepStartingWith("android.util.Base64")
     keepStartingWith("org.json")
 }
 

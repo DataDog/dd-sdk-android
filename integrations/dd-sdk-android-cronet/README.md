@@ -143,6 +143,16 @@ val cronetEngine = CronetEngine.Builder(context)
 **Note:** RUM feature should be enabled: `Rum.enable(...)`
 
 
+## GraphQL
+
+When `rumInstrumentationConfiguration` is provided and RUM is enabled, the RUM Resource of a GraphQL request contains the operation name, type, variables and payload. No option is needed for Cronet, but the payload is not sent by default, see [Sending GraphQL payloads](../dd-sdk-android-apollo/README.md#sending-graphql-payloads).
+
+The operation is read from the headers that `DatadogApolloInterceptor` from [dd-sdk-android-apollo](../dd-sdk-android-apollo/README.md) adds to the request. The instrumentation removes these headers before the request is sent.
+
+**Note**: The headers are removed only from requests created with `newUrlRequestBuilder()`, and only when `rumInstrumentationConfiguration` is provided. Requests created with `openConnection()`, and all requests when it is `null` (APM only), send the headers, including the operation variables and payload, to your server. Don't use `DatadogApolloInterceptor` in these cases.
+
+**Note**: Datadog does not provide a Cronet transport for Apollo. To send Apollo requests with Cronet, configure `ApolloClient` with your own `HttpEngine` implementation that uses the instrumented `CronetEngine` and forwards the request headers.
+
 ## Known Limitations
 
 ### Tracing redirects
@@ -166,5 +176,3 @@ val cronetEngine = CronetEngine.Builder(context)
 ### Tracing retries
 
 At the moment, Cronet does not allow retry requests to be intercepted, so retries cannot be instrumented directly.
-
-

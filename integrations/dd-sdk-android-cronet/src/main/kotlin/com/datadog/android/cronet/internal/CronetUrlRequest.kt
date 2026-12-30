@@ -22,7 +22,7 @@ internal class CronetUrlRequest(
         // the RUM resource events of this request (start/timing/stop) resolve to the very same
         // ResourceId. Without it the ResourceId falls back to a method+url+body based key, and
         // concurrent requests to the same URL end up sharing a single RUM resource scope.
-        val requestInfo = initialRequestInfo.withUniqueResourceIdTag()
+        val requestInfo = requestCallback.saveApolloData(initialRequestInfo.withUniqueResourceIdTag())
         val requestTracingState = requestCallback.onRequestStarted(requestInfo)
         val requestInfoBuilder =
             (requestTracingState.requestInfoBuilder as? CronetHttpRequestInfoBuilder)

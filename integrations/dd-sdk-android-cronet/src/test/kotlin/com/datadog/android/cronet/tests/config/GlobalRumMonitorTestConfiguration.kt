@@ -1,0 +1,36 @@
+/*
+ * Unless explicitly stated otherwise all files in this repository are licensed under the Apache License Version 2.0.
+ * This product includes software developed at Datadog (https://www.datadoghq.com/).
+ * Copyright 2016-Present Datadog, Inc.
+ */
+
+package com.datadog.android.cronet.tests.config
+
+import com.datadog.android.rum.GlobalRumMonitor
+import com.datadog.android.rum.internal.monitor.AdvancedNetworkRumMonitor
+import com.datadog.tools.unit.extensions.config.MockTestConfiguration
+import fr.xgouchet.elmyr.Forge
+import kotlin.reflect.full.declaredFunctions
+import kotlin.reflect.jvm.isAccessible
+
+// TODO RUMM-2949 Share forgeries/test configurations between modules
+internal class GlobalRumMonitorTestConfiguration(
+    private val datadogSingletonTestConfiguration: DatadogSingletonTestConfiguration
+) : MockTestConfiguration<AdvancedNetworkRumMonitor>(AdvancedNetworkRumMonitor::class.java) {
+
+    override fun setUp(forge: Forge) {
+        super.setUp(forge)
+        GlobalRumMonitor::class.declaredFunctions.first { it.name == "registerIfAbsent" }.apply {
+            isAccessible = true
+            call(GlobalRumMonitor::class.objectInstance, mockInstance, datadogSingletonTestConfiguration.mockInstance)
+        }
+    }
+
+    override fun tearDown(forge: Forge) {
+        GlobalRumMonitor::class.java.getDeclaredMethod("reset").apply {
+            isAccessible = true
+            invoke(null)
+        }
+        super.tearDown(forge)
+    }
+}
