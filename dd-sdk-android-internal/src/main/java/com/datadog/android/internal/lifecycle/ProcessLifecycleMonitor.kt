@@ -14,11 +14,11 @@ import android.os.Looper
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
-import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.internal.thread.isMainThread
 import com.datadog.android.internal.utils.DDCoreStateHolder
 import com.datadog.android.internal.utils.DDCoreSubscription
-import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Monitors the app process lifecycle by tracking [android.app.Activity] starts and stops,
@@ -44,9 +44,12 @@ class ProcessLifecycleMonitor internal constructor(
 
     private val subscriptions = DDCoreSubscription.create<Subscription>()
 
-    // Only accessed on the main thread, where activity lifecycle callbacks are delivered.
-    private val startedActivities: MutableSet<ActivityReference> = hashSetOf()
-    private val resumedActivities: MutableSet<ActivityReference> = hashSetOf()
+    // Membership uses Activity equality. Only main-thread lifecycle callbacks access these sets.
+    @Suppress("UnsafeThirdPartyFunctionCall") // map is initialized empty
+    private val startedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // map is initialized empty
+    private val resumedActivities = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val stateHolder = DDCoreStateHolder.create<State, Subscription>(
         initialState = State.STOPPED,
         subscription = subscriptions,
@@ -107,7 +110,7 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityPaused(activity: Activity) {
-        resumedActivities.removeActivity(activity)
+        resumedActivities.remove(activity)
         if (resumedActivities.isEmpty() && state == State.RESUMED) {
             state = State.STARTED
         }
@@ -116,7 +119,7 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityStarted(activity: Activity) {
-        startedActivities.addActivity(activity)
+        startedActivities.add(activity)
         if (state == State.STOPPED) {
             state = State.STARTED
         }
@@ -137,7 +140,7 @@ class ProcessLifecycleMonitor internal constructor(
     /** @inheritDoc */
     @MainThread
     override fun onActivityStopped(activity: Activity) {
-        startedActivities.removeActivity(activity)
+        startedActivities.remove(activity)
         if (startedActivities.isEmpty() && state == State.STARTED) {
             state = State.STOPPED
         }
@@ -153,29 +156,11 @@ class ProcessLifecycleMonitor internal constructor(
     @MainThread
     override fun onActivityResumed(activity: Activity) {
         // A resume also establishes visibility when installation missed the start.
-        startedActivities.addActivity(activity)
-        resumedActivities.addActivity(activity)
+        startedActivities.add(activity)
+        resumedActivities.add(activity)
         if (state != State.RESUMED) {
             state = State.RESUMED
         }
-    }
-
-    @MainThread
-    private fun MutableSet<ActivityReference>.addActivity(activity: Activity) {
-        removeClearedActivities()
-        add(ActivityReference(activity))
-    }
-
-    @MainThread
-    private fun MutableSet<ActivityReference>.removeActivity(activity: Activity) {
-        removeClearedActivities()
-        remove(ActivityReference(activity))
-    }
-
-    @MainThread
-    private fun MutableSet<ActivityReference>.removeClearedActivities() {
-        val useRefersTo = BuildSdkVersionProvider.DEFAULT.isAtLeastTiramisu
-        removeAll { if (useRefersTo) it.refersTo(null) else it.get() == null }
     }
 
     private fun findSubscription(predicate: (Subscription) -> Boolean): Subscription? {
@@ -236,23 +221,6 @@ class ProcessLifecycleMonitor internal constructor(
         STOPPED,
         STARTED,
         RESUMED
-    }
-
-    internal class ActivityReference(activity: Activity) : WeakReference<Activity>(activity) {
-        private val identityHash = System.identityHashCode(activity)
-
-        override fun hashCode(): Int = identityHash
-
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is ActivityReference) return false
-            val activity = get() ?: return false
-            return if (BuildSdkVersionProvider.DEFAULT.isAtLeastTiramisu) {
-                other.refersTo(activity)
-            } else {
-                activity === other.get()
-            }
-        }
     }
 
     private inner class Subscription(val callback: Callback, val key: Any) : Application.ActivityLifecycleCallbacks {

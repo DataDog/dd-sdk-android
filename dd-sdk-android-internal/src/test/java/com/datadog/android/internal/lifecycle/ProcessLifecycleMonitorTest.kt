@@ -398,60 +398,6 @@ internal class ProcessLifecycleMonitorTest {
     // region addCallback / removeCallback
 
     @Test
-    fun `M track distinct equal resumed activities W pauseAndStop() + addCallback()`() {
-        // Given
-        val fakeActivity1 = EqualActivity()
-        val fakeActivity2 = EqualActivity()
-        testedMonitor.addCallback(mockCallback)
-        startAndResume(fakeActivity1)
-        startAndResume(fakeActivity2)
-
-        // When
-        pauseAndStop(fakeActivity1)
-        testedMonitor.addCallback(mockOtherCallback)
-        pauseAndStop(fakeActivity2)
-
-        // Then
-        inOrder(mockCallback, mockOtherCallback) {
-            verify(mockCallback).onStarted()
-            verify(mockCallback).onResumed()
-            verify(mockOtherCallback).onStarted()
-            verify(mockOtherCallback).onResumed()
-            verify(mockCallback).onPaused()
-            verify(mockOtherCallback).onPaused()
-            verify(mockCallback).onStopped()
-            verify(mockOtherCallback).onStopped()
-            verifyNoMoreInteractions()
-        }
-    }
-
-    @Test
-    fun `M track distinct equal visible activities W onActivityStopped() + addCallback()`() {
-        // Given
-        val fakeActivity1 = EqualActivity()
-        val fakeActivity2 = EqualActivity()
-        startAndResume(fakeActivity1)
-        startAndResume(fakeActivity2)
-        dispatchLifecycleEvent { it.onActivityPaused(fakeActivity1) }
-        dispatchLifecycleEvent { it.onActivityPaused(fakeActivity2) }
-        testedMonitor.addCallback(mockCallback)
-
-        // When
-        dispatchLifecycleEvent { it.onActivityStopped(fakeActivity1) }
-        testedMonitor.addCallback(mockOtherCallback)
-        dispatchLifecycleEvent { it.onActivityStopped(fakeActivity2) }
-
-        // Then
-        inOrder(mockCallback, mockOtherCallback) {
-            verify(mockCallback).onStarted()
-            verify(mockOtherCallback).onStarted()
-            verify(mockCallback).onStopped()
-            verify(mockOtherCallback).onStopped()
-            verifyNoMoreInteractions()
-        }
-    }
-
-    @Test
     fun `M replay foreground W addCallback() {remaining activity shares a hash code}`() {
         // Given
         val fakeActivity1 = HashCollisionActivity()
@@ -772,41 +718,6 @@ internal class ProcessLifecycleMonitorTest {
         }
     }
 
-    @Test
-    fun `M keep hash and set removal stable W clear() {identity reference}`() {
-        // Given
-        val reference = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
-        val references = hashSetOf(reference)
-        val identityHash = System.identityHashCode(mockActivity1)
-
-        // When
-        reference.clear()
-        val removed = references.remove(reference)
-
-        // Then
-        assertThat(reference.hashCode()).isEqualTo(identityHash)
-        assertThat(reference.equals(reference)).isTrue()
-        assertThat(removed).isTrue()
-        assertThat(references).isEmpty()
-    }
-
-    @Test
-    fun `M keep cleared collision keys distinct W clear() {identity reference}`() {
-        // Given
-        val first = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
-        val second = ProcessLifecycleMonitor.ActivityReference(mockActivity1)
-
-        // When
-        first.clear()
-        second.clear()
-        val references = hashSetOf(first, second)
-
-        // Then
-        assertThat(first.hashCode()).isEqualTo(second.hashCode())
-        assertThat(first.equals(second)).isFalse()
-        assertThat(references).hasSize(2)
-    }
-
     // region getOrRegister
 
     @Test
@@ -874,12 +785,6 @@ internal class ProcessLifecycleMonitorTest {
         dispatchLifecycleEvent { it.onActivityPaused(from) }
         startAndResume(to)
         dispatchLifecycleEvent { it.onActivityStopped(from) }
-    }
-
-    private class EqualActivity : Activity() {
-        override fun equals(other: Any?): Boolean = other is EqualActivity
-
-        override fun hashCode(): Int = 0
     }
 
     private class HashCollisionActivity : Activity() {
