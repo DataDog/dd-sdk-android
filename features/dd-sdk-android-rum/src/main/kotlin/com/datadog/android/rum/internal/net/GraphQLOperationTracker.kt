@@ -8,11 +8,13 @@ package com.datadog.android.rum.internal.net
 
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
 import com.datadog.android.api.instrumentation.network.MutableHttpRequestInfo
 import com.datadog.android.api.instrumentation.network.peekBody
 import com.datadog.android.api.instrumentation.network.tag
+import com.datadog.android.core.SdkReference
 import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.lint.InternalApi
 import com.datadog.android.rum.RumAttributes
@@ -26,22 +28,28 @@ import com.datadog.android.rum.RumAttributes
  * request is sent, and [loadApolloData] reads the tag when the response is received.
  *
  * This class is stateless: everything known about a request is stored in the request itself.
+ *
+ * @param sdkCoreReference the reference to the SDK instance, which can be initialized after this class is created
+ * @param graphQLExtractor reads the GraphQL data from the headers of a request and the body of a response
  */
 @InternalApi
-class GraphQLOperationTracker {
+class GraphQLOperationTracker(
+    private val sdkCoreReference: SdkReference,
+    private val graphQLExtractor: GraphQLExtractor = GraphQLExtractor()
+) {
 
-    private val graphQLExtractor = GraphQLExtractor()
+    private val internalLogger: InternalLogger
+        get() = (sdkCoreReference.get() as? FeatureSdkCore)?.internalLogger ?: InternalLogger.UNBOUND
 
     /**
      * Moves the GraphQL attributes from the request headers to a request tag, for [loadApolloData].
      * Must be called before the request is sent.
      *
      * @param requestInfo the request about to be sent
-     * @param internalLogger the logger for reporting a request that can't be modified
      * @return the request to send instead of [requestInfo], or [requestInfo] itself if it has no
      * GraphQL headers or can't be modified
      */
-    fun saveApolloData(requestInfo: HttpRequestInfo, internalLogger: InternalLogger): HttpRequestInfo {
+    fun saveApolloData(requestInfo: HttpRequestInfo): HttpRequestInfo {
         val attributes = graphQLExtractor.extractGraphQLAttributes(requestInfo)
         return when {
             attributes.isEmpty() -> requestInfo
@@ -77,15 +85,10 @@ class GraphQLOperationTracker {
      *
      * @param requestInfo the request returned by [saveApolloData]
      * @param responseInfo the response to read the errors from
-     * @param internalLogger the logger for reporting parsing failures
      * @return the GraphQL attributes, or an empty map if the request is not a GraphQL one
      */
     @WorkerThread
-    fun loadApolloData(
-        requestInfo: HttpRequestInfo,
-        responseInfo: HttpResponseInfo,
-        internalLogger: InternalLogger
-    ): Map<String, Any?> {
+    fun loadApolloData(requestInfo: HttpRequestInfo, responseInfo: HttpResponseInfo): Map<String, Any?> {
         val attributes = requestInfo.graphQLAttributes ?: return emptyMap()
         val contentType = responseInfo.contentType
         val errors = if (canHaveErrors(requestInfo, contentType)) {
@@ -104,16 +107,16 @@ class GraphQLOperationTracker {
     private val HttpRequestInfo.graphQLAttributes: Map<String, Any?>?
         get() = tag(GraphQLAttributes::class.java)?.attributes
 
+    internal data class GraphQLAttributes(
+        val attributes: Map<String, Any?>
+    ) {
+        // Network libraries can print the tags of a request, and the application can log the result
+        override fun toString(): String = "GraphQLAttributes(redacted)"
+    }
+
     internal companion object {
         internal const val WARN_REQUEST_NOT_MUTABLE =
             "GraphQL request can't be modified: its internal headers are sent to the server, " +
                 "and its RUM resource has no GraphQL data."
     }
-}
-
-internal data class GraphQLAttributes(
-    val attributes: Map<String, Any?>
-) {
-    // Network libraries can print the tags of a request, and the application can log the result
-    override fun toString(): String = "GraphQLAttributes(redacted)"
 }

@@ -934,7 +934,7 @@ internal class RumNetworkInstrumentationTest {
 
         // Then
         assertThat(result.headers).isEmpty()
-        assertThat(result.tag(GraphQLAttributes::class.java)?.attributes)
+        assertThat(result.tag(GraphQLOperationTracker.GraphQLAttributes::class.java)?.attributes)
             .isEqualTo(mapOf(RumAttributes.GRAPHQL_OPERATION_NAME to fakeOperationName))
     }
 

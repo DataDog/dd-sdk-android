@@ -7,16 +7,19 @@
 package com.datadog.android.rum.internal.net
 
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.instrumentation.network.HttpBodySnapshot
 import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
 import com.datadog.android.api.instrumentation.network.PeekableBodyInfo
 import com.datadog.android.api.instrumentation.network.tag
+import com.datadog.android.core.SdkReference
 import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.internal.utils.toBase64
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.internal.net.GraphQLExtractor.Companion.JSON_CONTENT_TYPES
+import com.datadog.android.rum.internal.net.GraphQLOperationTracker.GraphQLAttributes
 import com.datadog.android.rum.utils.forge.Configurator
 import com.datadog.android.tests.elmyr.anHttpRequestInfo
 import com.datadog.android.utils.verifyLog
@@ -55,6 +58,15 @@ internal class GraphQLOperationTrackerTest {
     @Mock
     lateinit var mockInternalLogger: InternalLogger
 
+    @Mock
+    lateinit var mockSdkCore: FeatureSdkCore
+
+    @Mock
+    lateinit var mockSdkReference: SdkReference
+
+    @Mock
+    lateinit var mockGraphQLExtractor: GraphQLExtractor
+
     @Mock(extraInterfaces = [PeekableBodyInfo::class])
     lateinit var mockResponseInfo: HttpResponseInfo
 
@@ -89,7 +101,9 @@ internal class GraphQLOperationTrackerTest {
         )
         fakeContentType = forge.anElementFrom(JSON_CONTENT_TYPES)
         whenever(mockResponseInfo.contentType) doReturn fakeContentType
-        testedTracker = GraphQLOperationTracker()
+        whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
+        whenever(mockSdkReference.get()) doReturn mockSdkCore
+        testedTracker = GraphQLOperationTracker(mockSdkReference)
     }
 
     // region saveApolloData
@@ -104,7 +118,7 @@ internal class GraphQLOperationTrackerTest {
         val fakeRequestInfo = forge.aGraphQLRequestInfo(mapOf(fakeHeaderName to fakeHeaderValue))
 
         // When
-        val result = testedTracker.saveApolloData(fakeRequestInfo, mockInternalLogger)
+        val result = testedTracker.saveApolloData(fakeRequestInfo)
 
         // Then
         assertThat(result.headers.keys).doesNotContainAnyElementsOf(GraphQLHeaders.entries.map { it.headerValue })
@@ -113,6 +127,21 @@ internal class GraphQLOperationTrackerTest {
         assertThat(result.method).isEqualTo(fakeRequestInfo.method)
         assertThat(result.tag(GraphQLAttributes::class.java)).isEqualTo(GraphQLAttributes(fakeAttributes))
         verifyNoInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M save the extracted attributes W saveApolloData() {custom extractor}`(
+        @Forgery fakeRequestInfo: HttpRequestInfo
+    ) {
+        // Given
+        testedTracker = GraphQLOperationTracker(mockSdkReference, mockGraphQLExtractor)
+        whenever(mockGraphQLExtractor.extractGraphQLAttributes(fakeRequestInfo)) doReturn fakeAttributes
+
+        // When
+        val result = testedTracker.saveApolloData(fakeRequestInfo)
+
+        // Then
+        assertThat(result.tag(GraphQLAttributes::class.java)).isEqualTo(GraphQLAttributes(fakeAttributes))
     }
 
     @Test
@@ -132,7 +161,7 @@ internal class GraphQLOperationTrackerTest {
             .toMap()
 
         // When
-        val result = testedTracker.saveApolloData(forge.anHttpRequestInfo(fakeHeaders), mockInternalLogger)
+        val result = testedTracker.saveApolloData(forge.anHttpRequestInfo(fakeHeaders))
 
         // Then
         assertThat(result.headers.keys.map { it.lowercase(Locale.US) })
@@ -152,7 +181,7 @@ internal class GraphQLOperationTrackerTest {
         val fakeRequestInfo = forge.anHttpRequestInfo(mapOf(header.headerValue to fakePayload.toBase64()))
 
         // When
-        val result = testedTracker.saveApolloData(fakeRequestInfo, mockInternalLogger)
+        val result = testedTracker.saveApolloData(fakeRequestInfo)
 
         // Then
         assertThat(result.headers).doesNotContainKey(header.headerValue)
@@ -165,7 +194,7 @@ internal class GraphQLOperationTrackerTest {
         @Forgery fakeRequestInfo: HttpRequestInfo
     ) {
         // When
-        val result = testedTracker.saveApolloData(fakeRequestInfo, mockInternalLogger)
+        val result = testedTracker.saveApolloData(fakeRequestInfo)
 
         // Then
         assertThat(result).isSameAs(fakeRequestInfo)
@@ -176,13 +205,10 @@ internal class GraphQLOperationTrackerTest {
     @Test
     fun `M keep the tag W saveApolloData() twice {two instrumentations installed}`(forge: Forge) {
         // Given
-        val preparedRequestInfo = testedTracker.saveApolloData(
-            forge.aGraphQLRequestInfo(),
-            mockInternalLogger
-        )
+        val preparedRequestInfo = testedTracker.saveApolloData(forge.aGraphQLRequestInfo())
 
         // When
-        val result = GraphQLOperationTracker().saveApolloData(preparedRequestInfo, mockInternalLogger)
+        val result = GraphQLOperationTracker(mockSdkReference).saveApolloData(preparedRequestInfo)
 
         // Then
         assertThat(result.tag(GraphQLAttributes::class.java)).isEqualTo(GraphQLAttributes(fakeAttributes))
@@ -194,10 +220,27 @@ internal class GraphQLOperationTrackerTest {
         val fakeRequestInfo = ImmutableRequestInfo(forge.aGraphQLRequestInfo())
 
         // When
-        val result = testedTracker.saveApolloData(fakeRequestInfo, mockInternalLogger)
+        val result = testedTracker.saveApolloData(fakeRequestInfo)
 
         // Then
         assertThat(result).isSameAs(fakeRequestInfo)
+        mockInternalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            GraphQLOperationTracker.WARN_REQUEST_NOT_MUTABLE
+        )
+    }
+
+    @Test
+    fun `M log only the second request W saveApolloData() {SDK initialized after the first one}`(forge: Forge) {
+        // Given
+        val fakeRequestInfo = ImmutableRequestInfo(forge.aGraphQLRequestInfo())
+        whenever(mockSdkReference.get()).doReturn(null, mockSdkCore)
+
+        // When
+        repeat(2) { testedTracker.saveApolloData(fakeRequestInfo) }
+
+        // Then
         mockInternalLogger.verifyLog(
             InternalLogger.Level.WARN,
             InternalLogger.Target.MAINTAINER,
@@ -244,16 +287,33 @@ internal class GraphQLOperationTrackerTest {
     // region loadApolloData
 
     @Test
+    fun `M return the extracted errors W loadApolloData() {custom extractor}`(
+        forge: Forge,
+        @StringForgery fakeBody: String,
+        @StringForgery fakeErrors: String
+    ) {
+        // Given
+        val fakeRequestInfo = forge.aPreparedRequestInfo()
+        testedTracker = GraphQLOperationTracker(mockSdkReference, mockGraphQLExtractor)
+        stubBody(fakeBody)
+        whenever(mockGraphQLExtractor.isSupportedContentType(fakeContentType)) doReturn true
+        whenever(mockGraphQLExtractor.extractGraphQLErrors(fakeContentType, fakeBody, mockInternalLogger))
+            .doReturn(fakeErrors)
+
+        // When
+        val result = testedTracker.loadApolloData(fakeRequestInfo, mockResponseInfo)
+
+        // Then
+        assertThat(result).isEqualTo(fakeAttributes + (RumAttributes.GRAPHQL_ERRORS to fakeErrors))
+    }
+
+    @Test
     fun `M return attributes and errors W loadApolloData() {response with errors}`(forge: Forge) {
         // Given
         stubBody("""{"data":null,"errors":[{"message":"$fakeErrorMessage"}]}""")
 
         // When
-        val result = testedTracker.loadApolloData(
-            forge.aPreparedRequestInfo(),
-            mockResponseInfo,
-            mockInternalLogger
-        )
+        val result = testedTracker.loadApolloData(forge.aPreparedRequestInfo(), mockResponseInfo)
 
         // Then
         assertThat(result - RumAttributes.GRAPHQL_ERRORS).isEqualTo(fakeAttributes)
@@ -268,11 +328,7 @@ internal class GraphQLOperationTrackerTest {
         stubBody(forge.aNullable { """{"data":{"user":"$fakeErrorMessage"}}""" })
 
         // When
-        val result = testedTracker.loadApolloData(
-            forge.aPreparedRequestInfo(),
-            mockResponseInfo,
-            mockInternalLogger
-        )
+        val result = testedTracker.loadApolloData(forge.aPreparedRequestInfo(), mockResponseInfo)
 
         // Then
         assertThat(result).isEqualTo(fakeAttributes)
@@ -288,11 +344,7 @@ internal class GraphQLOperationTrackerTest {
         whenever(mockNotPeekableResponseInfo.contentType) doReturn fakeContentType
 
         // When
-        val result = testedTracker.loadApolloData(
-            forge.aPreparedRequestInfo(),
-            mockNotPeekableResponseInfo,
-            mockInternalLogger
-        )
+        val result = testedTracker.loadApolloData(forge.aPreparedRequestInfo(), mockNotPeekableResponseInfo)
 
         // Then
         assertThat(result).isEqualTo(fakeAttributes)
@@ -304,11 +356,7 @@ internal class GraphQLOperationTrackerTest {
         stubBody("""{"errors":[{"message":"$fakeErrorMessage""")
 
         // When
-        val result = testedTracker.loadApolloData(
-            forge.aPreparedRequestInfo(),
-            mockResponseInfo,
-            mockInternalLogger
-        )
+        val result = testedTracker.loadApolloData(forge.aPreparedRequestInfo(), mockResponseInfo)
 
         // Then
         assertThat(result).isEqualTo(fakeAttributes)
@@ -326,11 +374,7 @@ internal class GraphQLOperationTrackerTest {
         whenever(mockResponseInfo.contentType) doReturn forge.aNullable { forge.aNotSupportedContentType() }
 
         // When
-        val result = testedTracker.loadApolloData(
-            forge.aPreparedRequestInfo(),
-            mockResponseInfo,
-            mockInternalLogger
-        )
+        val result = testedTracker.loadApolloData(forge.aPreparedRequestInfo(), mockResponseInfo)
 
         // Then
         assertThat(result).isEqualTo(fakeAttributes)
@@ -342,7 +386,7 @@ internal class GraphQLOperationTrackerTest {
         @Forgery fakeRequestInfo: HttpRequestInfo
     ) {
         // When
-        val result = testedTracker.loadApolloData(fakeRequestInfo, mockResponseInfo, mockInternalLogger)
+        val result = testedTracker.loadApolloData(fakeRequestInfo, mockResponseInfo)
 
         // Then
         assertThat(result).isEmpty()
@@ -366,7 +410,7 @@ internal class GraphQLOperationTrackerTest {
     )
 
     private fun Forge.aPreparedRequestInfo() =
-        testedTracker.saveApolloData(aGraphQLRequestInfo(), mockInternalLogger)
+        testedTracker.saveApolloData(aGraphQLRequestInfo())
 
     private fun Forge.aNotSupportedContentType() =
         anElementFrom(HttpSpec.ContentType.values() - HttpSpec.ContentType.APPLICATION_JSON)

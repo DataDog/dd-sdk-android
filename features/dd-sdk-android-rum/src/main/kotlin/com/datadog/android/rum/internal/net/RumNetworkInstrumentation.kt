@@ -60,7 +60,7 @@ class RumNetworkInstrumentation internal constructor(
         )
     }
 
-    private val graphQLOperationTracker = GraphQLOperationTracker()
+    private val graphQLOperationTracker = GraphQLOperationTracker(sdkCoreReference)
 
     /** SDK core instance. */
     val sdkCore: SdkCore?
@@ -80,7 +80,7 @@ class RumNetworkInstrumentation internal constructor(
      * @return the information of the request to send
      */
     fun saveApolloData(requestInfo: HttpRequestInfo): HttpRequestInfo =
-        graphQLOperationTracker.saveApolloData(requestInfo, internalLogger)
+        graphQLOperationTracker.saveApolloData(requestInfo)
 
     /**
      * Sends an event to indicate that resource timing information is expected for this request.
@@ -137,7 +137,7 @@ class RumNetworkInstrumentation internal constructor(
             responseInfo.getBodyLength(),
             responseInfo.getRumResourceKind(),
             attributes +
-                graphQLOperationTracker.loadApolloData(requestInfo, responseInfo, sdkCore.internalLogger) +
+                graphQLOperationTracker.loadApolloData(requestInfo, responseInfo) +
                 rumResourceAttributesProvider.onProvideAttributes(requestInfo, responseInfo, null) +
                 resourceHeaderAttributes +
                 responseInfo.createCacheDeliveryAttributes()
