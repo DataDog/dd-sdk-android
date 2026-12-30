@@ -114,6 +114,8 @@
 
     <string name="webview_show">Show</string>
     <string name="webview_hide">Hide</string>
+    <string name="webview_profiling_testing">Profiling testing</string>
+    <string name="webview_back_to_playground">Back to Playground</string>
 
     <string-array name="log_levels">
         <item>💬 Verbose</item>
