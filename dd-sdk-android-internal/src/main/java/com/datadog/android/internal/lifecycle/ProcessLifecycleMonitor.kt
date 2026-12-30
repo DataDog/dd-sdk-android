@@ -69,7 +69,7 @@ class ProcessLifecycleMonitor internal constructor(
             activeEntries.add(entry)
         }
         if (isOnMainThread()) {
-            @Suppress("ThreadSafety") // guarded by isOnMainThread()
+            @Suppress("ThreadSafety", "ThreadConstraint") // guarded by isOnMainThread()
             attachOnMain(entry)
         } else {
             @Suppress("UnsafeThirdPartyFunctionCall")
