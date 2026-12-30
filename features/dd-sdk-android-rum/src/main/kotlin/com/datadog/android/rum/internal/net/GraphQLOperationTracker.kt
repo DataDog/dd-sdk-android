@@ -113,4 +113,7 @@ class GraphQLOperationTracker {
 
 internal data class GraphQLAttributes(
     val attributes: Map<String, Any?>
-)
+) {
+    // Network libraries can print the tags of a request, and the application can log the result
+    override fun toString(): String = "GraphQLAttributes(redacted)"
+}

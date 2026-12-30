@@ -116,6 +116,15 @@ internal class GraphQLOperationTrackerTest {
     }
 
     @Test
+    fun `M not expose the GraphQL data W toString()`() {
+        // When
+        val result = GraphQLAttributes(fakeAttributes).toString()
+
+        // Then
+        assertThat(result).isEqualTo("GraphQLAttributes(redacted)")
+    }
+
+    @Test
     fun `M move GraphQL headers to a tag W saveApolloData() {header names in another case}`(forge: Forge) {
         // Given
         val fakeHeaders = forge.aGraphQLRequestInfo().headers
