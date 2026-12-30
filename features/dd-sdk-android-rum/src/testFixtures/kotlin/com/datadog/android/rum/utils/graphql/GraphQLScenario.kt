@@ -83,6 +83,14 @@ enum class GraphQLScenario(private val forgeExchange: Forge.() -> GraphQLExchang
     ERROR_IN_SERVER_ERROR_RESPONSE({
         exchange(errors = someErrors()).copy(statusCode = anElementFrom(500, 501, 502, 504))
     }),
+    ERROR_IN_RESPONSE_OF_512_KB({
+        val exchange = exchange(errors = someErrors())
+        val data = JSONObject().put("padding", "")
+        val response = JSONObject(exchange.responseBody).put(DATA_KEY, data)
+        val paddingSize = BODY_LIMIT_BYTES - response.toString().toByteArray().size
+        data.put("padding", anAlphabeticalString(size = paddingSize))
+        exchange.copy(responseBody = response.toString())
+    }),
 
     // Recorded as is: one error without a message drops all of them.
     ERROR_WITHOUT_MESSAGE({

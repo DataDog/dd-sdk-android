@@ -189,7 +189,15 @@ internal class GraphQLIntegrationTest {
 
     private fun OkHttpClient.execute(exchange: GraphQLExchange): String? {
         mockServer.enqueue(exchange.toMockResponse())
-        return newCall(exchange.toRequest()).execute().use { it.body?.string() }
+        return newCall(exchange.toRequest()).execute().use { response ->
+            val body = response.body
+            if (exchange.contentType == HttpSpec.ContentType.TEXT_EVENT_STREAM) {
+                assertThat(body?.source()?.buffer?.size)
+                    .describedAs("Bytes of the stream read by the instrumentation")
+                    .isZero()
+            }
+            body?.string()
+        }
     }
 
     private fun GraphQLExchange.toRequest(): Request = Request.Builder()
@@ -219,8 +227,9 @@ internal class GraphQLIntegrationTest {
     }
 
     private fun assertNoGraphQLHeaders(request: RecordedRequest) {
-        assertThat(request.headers.names())
-            .doesNotContainAnyElementsOf(GraphQLHeaders.entries.map { it.headerValue })
+        GraphQLHeaders.entries.forEach {
+            assertThat(request.getHeader(it.headerValue)).describedAs(it.headerValue).isNull()
+        }
     }
 
     private fun getSingleResource(): ResourceEvent.Resource =
