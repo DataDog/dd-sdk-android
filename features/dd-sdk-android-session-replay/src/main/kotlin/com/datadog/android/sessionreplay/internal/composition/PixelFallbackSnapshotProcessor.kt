@@ -162,9 +162,15 @@ internal class PixelFallbackSnapshotProcessor(
     ) {
         if (request.generation.isActive()) {
             var settled = 0
-            var unsettled = 0
-            outcomes.values.forEach { if (it.isSettled) settled++ else unsettled++ }
-            unsettledCapturesRemain.set(unsettled > 0)
+            var retryable = 0
+            outcomes.values.forEach { outcome ->
+                when (outcome.state) {
+                    OutcomeState.SETTLED -> settled++
+                    OutcomeState.RETRYABLE -> retryable++
+                    OutcomeState.NON_RETRYABLE -> Unit
+                }
+            }
+            unsettledCapturesRemain.set(retryable > 0)
             val progressed = settled > lastSettledCount.getAndSet(settled)
             val changed = synchronized(retryRecaptureLock) {
                 val signature = content.signature()
@@ -173,8 +179,8 @@ internal class PixelFallbackSnapshotProcessor(
                 changed
             }
             val detectedChangedContent = changed && content.hasNewResult.get()
-            if (detectedChangedContent || progressed || unsettled == 0) {
-                allowRetryRecapture(retryForProgress = settled > 0 && unsettled > 0)
+            if (detectedChangedContent || progressed || retryable == 0) {
+                allowRetryRecapture(retryForProgress = settled > 0 && retryable > 0)
             } else if (settled > 0) {
                 requestRetryRecapture()
             }
@@ -271,6 +277,9 @@ internal class PixelFallbackSnapshotProcessor(
         @Volatile
         private var waitingFor: InFlightDetections.Detection? = null
 
+        @Volatile
+        private var followedSignature: Long? = null
+
         fun start() {
             val rendered = resolveInputBitmap() ?: return
             bitmap = rendered
@@ -285,7 +294,7 @@ internal class PixelFallbackSnapshotProcessor(
 
                 detector == null -> {
                     content.record(capture.wireframeIdentity.wireId, signature = null)
-                    failClosed()
+                    failClosed(OutcomeState.NON_RETRYABLE)
                 }
                 else -> detect(detector)
             }
@@ -302,7 +311,7 @@ internal class PixelFallbackSnapshotProcessor(
 
                 deferred == null -> {
                     content.record(capture.wireframeIdentity.wireId, signature = null)
-                    failClosed()
+                    failClosed(OutcomeState.NON_RETRYABLE)
                     null
                 }
 
@@ -322,6 +331,9 @@ internal class PixelFallbackSnapshotProcessor(
             if (resourceId != null && token.isValid()) {
                 content.hasNewResult.set(true)
                 resolve(PixelOutcome.Resolved(resourceId))
+            } else if (token.isValid() && isUnverifiable(followedSignature)) {
+                content.hasNewResult.set(true)
+                failClosed(OutcomeState.SETTLED)
             } else {
                 failClosed()
             }
@@ -332,7 +344,7 @@ internal class PixelFallbackSnapshotProcessor(
             advance(Stage.PENDING, Stage.DETECTING)
             if (guarded(DETECTION_FAILED_MESSAGE) { detector.canDetect(bitmap.width, bitmap.height) } != true) {
                 content.record(capture.wireframeIdentity.wireId, signature = null)
-                failClosed()
+                failClosed(OutcomeState.NON_RETRYABLE)
                 return
             }
             val signature = signatureGenerator.generateSignature(bitmap)
@@ -341,15 +353,13 @@ internal class PixelFallbackSnapshotProcessor(
             @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
             val remembered = signature?.let { resolvedContent.get(it) }
 
-            @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
-            val isUnverifiable = signature != null && unverifiableContent.get(signature) != null
             when {
                 remembered != null ->
                     if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
 
-                isUnverifiable -> failClosed(isSettled = true)
+                isUnverifiable(signature) -> failClosed(OutcomeState.SETTLED)
 
-                signature != null && !detectionAdmission.admits(signature) -> failClosed()
+                signature != null && !detectionAdmission.admits(signature) -> failClosed(OutcomeState.NON_RETRYABLE)
 
                 signature == null || startsDetection(signature) -> callDetector(detector, signature)
             }
@@ -374,8 +384,9 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        private fun startsDetection(signature: Long): Boolean =
-            when (val joined = inFlightDetections.join(signature, this)) {
+        private fun startsDetection(signature: Long): Boolean {
+            followedSignature = signature
+            return when (val joined = inFlightDetections.join(signature, this)) {
                 is InFlightDetections.Joined.Leads -> {
                     started = joined.detection
                     true
@@ -387,6 +398,7 @@ internal class PixelFallbackSnapshotProcessor(
                     false
                 }
             }
+        }
 
         private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
@@ -420,7 +432,9 @@ internal class PixelFallbackSnapshotProcessor(
         private fun resolveDetection(detection: TextDetectionOutcome, signature: Long?) {
             when (detection) {
                 is TextDetectionOutcome.Unavailable -> failDetection()
-                is TextDetectionOutcome.Unverifiable -> failDetection(isSettled = signature != null)
+                is TextDetectionOutcome.Unverifiable -> failDetection(
+                    if (signature != null) OutcomeState.SETTLED else OutcomeState.NON_RETRYABLE
+                )
 
                 is TextDetectionOutcome.Detected ->
                     if (maskRegions(bitmap, detection.regions)) {
@@ -472,24 +486,31 @@ internal class PixelFallbackSnapshotProcessor(
             )
         }
 
-        private fun failDetection(isSettled: Boolean = false) {
-            failClosed(isSettled)
+        private fun isUnverifiable(signature: Long?): Boolean {
+            if (signature == null) return false
+            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and the key is non-null.
+            return unverifiableContent.get(signature) != null
+        }
+
+        private fun failDetection(state: OutcomeState = OutcomeState.RETRYABLE) {
+            failClosed(state)
             started?.end(resourceId = null)
         }
 
-        private fun failClosed(isSettled: Boolean = false) {
-            resolve(failedOutcome(isSettled))
+        private fun failClosed(state: OutcomeState = OutcomeState.RETRYABLE) {
+            resolve(failedOutcome(state))
         }
 
-        private fun failedOutcome(isSettled: Boolean = false): PixelOutcome = when (capture.failure) {
-            PixelFailure.PLACEHOLDER -> PixelOutcome.Placeholder(
-                identityFactory.placeholderWireframe(capture.ownerIdentity),
-                capture.placeholderBounds,
-                isSettled
-            )
+        private fun failedOutcome(state: OutcomeState = OutcomeState.RETRYABLE): PixelOutcome =
+            when (capture.failure) {
+                PixelFailure.PLACEHOLDER -> PixelOutcome.Placeholder(
+                    identityFactory.placeholderWireframe(capture.ownerIdentity),
+                    capture.placeholderBounds,
+                    state
+                )
 
-            PixelFailure.OMIT -> PixelOutcome.Omitted(isSettled)
-        }
+                PixelFailure.OMIT -> PixelOutcome.Omitted(state)
+            }
 
         private fun resolve(outcome: PixelOutcome) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
@@ -576,19 +597,21 @@ internal class PixelFallbackSnapshotProcessor(
         }
     }
 
+    private enum class OutcomeState { SETTLED, RETRYABLE, NON_RETRYABLE }
+
     private sealed interface PixelOutcome {
-        val isSettled: Boolean
+        val state: OutcomeState
 
         data class Resolved(val resourceId: String) : PixelOutcome {
-            override val isSettled: Boolean get() = true
+            override val state: OutcomeState get() = OutcomeState.SETTLED
         }
         data class Placeholder(
             val identity: CapturedIdentity,
             val bounds: CapturedBounds?,
-            override val isSettled: Boolean = false
+            override val state: OutcomeState = OutcomeState.RETRYABLE
         ) : PixelOutcome
 
-        class Omitted(override val isSettled: Boolean = false) : PixelOutcome
+        class Omitted(override val state: OutcomeState = OutcomeState.RETRYABLE) : PixelOutcome
     }
 
     internal companion object {
