@@ -16,6 +16,7 @@ import com.datadog.android.rum.RumAttributes
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Extracts GraphQL-related attributes and errors from network requests and responses.
@@ -32,9 +33,10 @@ class GraphQLExtractor {
         val headers = requestInfo.headers
         return buildMap {
             GRAPHQL_HEADER_TO_ATTRIBUTE.forEach { (header, attribute) ->
-                headers[header.headerValue]?.firstOrNull()?.let {
-                    put(attribute, it.fromBase64())
-                }
+                headers.entries
+                    .firstOrNull { (name, _) -> name.equals(header.headerValue, ignoreCase = true) }
+                    ?.value?.firstOrNull()
+                    ?.let { put(attribute, it.fromBase64()) }
             }
         }
     }
@@ -52,13 +54,13 @@ class GraphQLExtractor {
         body: String?,
         internalLogger: InternalLogger
     ): String? {
-        if (body == null || contentType == null || JSON_CONTENT_TYPES.none { contentType.startsWith(it) }) return null
+        if (body == null || !isSupportedContentType(contentType)) return null
         // Most responses have no errors: skip building the full JSON tree for them.
         if (!body.contains("\"$ERRORS_KEY\"")) return null
 
         return try {
             val json = JSONObject(body)
-            val errorsArray = if (json.has(ERRORS_KEY)) json.getJSONArray(ERRORS_KEY) else null
+            val errorsArray = if (json.isNull(ERRORS_KEY)) null else json.getJSONArray(ERRORS_KEY)
 
             if (errorsArray == null || errorsArray.length() == 0) {
                 null
@@ -83,6 +85,9 @@ class GraphQLExtractor {
         }
     }
 
+    internal fun isSupportedContentType(contentType: String?): Boolean =
+        contentType?.substringBefore(PARAMETERS_SEPARATOR)?.trim()?.lowercase(Locale.US) in JSON_CONTENT_TYPES
+
     private fun normalizeErrorCode(error: JSONObject) {
         if (!error.has(CODE_KEY)) {
             val code = error.optJSONObject(EXTENSIONS_KEY)?.opt(CODE_KEY)
@@ -101,6 +106,7 @@ class GraphQLExtractor {
         internal const val ERROR_EXTRACT_GRAPHQL_ERRORS =
             "Failed to extract GraphQL errors from response body."
 
+        private const val PARAMETERS_SEPARATOR = ';'
         private const val ERRORS_KEY = "errors"
         private const val EXTENSIONS_KEY = "extensions"
         private const val CODE_KEY = "code"

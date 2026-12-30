@@ -1277,6 +1277,7 @@ datadog:
       - "org.json.JSONArray.toJsonArray()"
       - "org.json.JSONObject.constructor()"
       - "org.json.JSONObject.has(kotlin.String?)"
+      - "org.json.JSONObject.isNull(kotlin.String?)"
       - "org.json.JSONObject.keys()"
       - "org.json.JSONObject.length()"
       - "org.json.JSONObject.opt(kotlin.String?)"

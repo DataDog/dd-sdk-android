@@ -60,9 +60,27 @@ class RumNetworkInstrumentation internal constructor(
         )
     }
 
+    private val graphQLOperationTracker = GraphQLOperationTracker(sdkCoreReference)
+
     /** SDK core instance. */
     val sdkCore: SdkCore?
         get() = sdkCoreReference.get()
+
+    private val internalLogger: InternalLogger
+        get() = (sdkCore as? FeatureSdkCore)?.internalLogger ?: InternalLogger.UNBOUND
+
+    /**
+     * Moves the GraphQL operation described by `DatadogApolloInterceptor` from the request headers to a
+     * request tag, for [stopResource].
+     *
+     * Every network library integration must call it before [startResource], and must then use the returned
+     * request everywhere, including for the network call. It must be called even if RUM is disabled or the
+     * request is not tracked, because these headers must not reach the server.
+     * @param requestInfo the request information
+     * @return the information of the request to send
+     */
+    fun saveApolloData(requestInfo: HttpRequestInfo): HttpRequestInfo =
+        graphQLOperationTracker.saveApolloData(requestInfo)
 
     /**
      * Sends an event to indicate that resource timing information is expected for this request.
@@ -119,6 +137,7 @@ class RumNetworkInstrumentation internal constructor(
             responseInfo.getBodyLength(),
             responseInfo.getRumResourceKind(),
             attributes +
+                graphQLOperationTracker.loadApolloData(requestInfo, responseInfo) +
                 rumResourceAttributesProvider.onProvideAttributes(requestInfo, responseInfo, null) +
                 resourceHeaderAttributes +
                 responseInfo.createCacheDeliveryAttributes()
@@ -165,7 +184,7 @@ class RumNetworkInstrumentation internal constructor(
                 "SDK instance with name=$sdkInstanceName"
             }
 
-            (featureSdkCore?.internalLogger ?: InternalLogger.UNBOUND).log(
+            internalLogger.log(
                 InternalLogger.Level.INFO,
                 InternalLogger.Target.USER,
                 { WARN_RUM_DISABLED.format(Locale.US, networkInstrumentationName, prefix) }

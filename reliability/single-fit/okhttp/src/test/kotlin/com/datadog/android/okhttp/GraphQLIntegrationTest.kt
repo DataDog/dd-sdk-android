@@ -66,7 +66,8 @@ import java.util.concurrent.TimeUnit
 /**
  * End-to-end test for the GraphQL data reported on RUM resources.
  *
- * Records what [DatadogInterceptor] reports for the scenarios shared with the other network libraries.
+ * Runs the scenarios shared with the other network libraries through both the legacy
+ * [DatadogInterceptor] and the [configureDatadogInstrumentation] paths, which must report the same data.
  */
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -143,6 +144,20 @@ internal class GraphQLIntegrationTest {
         assertThat(getSingleResource().graphql).isNull()
     }
 
+    @Test
+    fun `M report the GraphQL data W request {RumNetworkInstrumentation, trace not sampled}`(forge: Forge) {
+        // Given
+        val fakeExchange = GraphQLScenario.SEVERAL_ERRORS.create(forge)
+        val okHttpClient = buildClient(InstrumentationPath.RUM_NETWORK_INSTRUMENTATION, traceSampleRate = 0f)
+
+        // When
+        okHttpClient.execute(fakeExchange)
+
+        // Then
+        assertNoGraphQLHeaders(takeRequest())
+        assertThat(getSingleResource().graphql).isEqualTo(fakeExchange.expectedGraphQL)
+    }
+
     @ParameterizedTest
     @EnumSource(InstrumentationPath::class)
     fun `M report an error without GraphQL data W request {network failure}`(
@@ -174,7 +189,15 @@ internal class GraphQLIntegrationTest {
 
     private fun OkHttpClient.execute(exchange: GraphQLExchange): String? {
         mockServer.enqueue(exchange.toMockResponse())
-        return newCall(exchange.toRequest()).execute().use { it.body?.string() }
+        return newCall(exchange.toRequest()).execute().use { response ->
+            val body = response.body
+            if (exchange.contentType == HttpSpec.ContentType.TEXT_EVENT_STREAM) {
+                assertThat(body?.source()?.buffer?.size)
+                    .describedAs("Bytes of the stream read by the instrumentation")
+                    .isZero()
+            }
+            body?.string()
+        }
     }
 
     private fun GraphQLExchange.toRequest(): Request = Request.Builder()
@@ -204,8 +227,9 @@ internal class GraphQLIntegrationTest {
     }
 
     private fun assertNoGraphQLHeaders(request: RecordedRequest) {
-        assertThat(request.headers.names())
-            .doesNotContainAnyElementsOf(GraphQLHeaders.entries.map { it.headerValue })
+        GraphQLHeaders.entries.forEach {
+            assertThat(request.getHeader(it.headerValue)).describedAs(it.headerValue).isNull()
+        }
     }
 
     private fun getSingleResource(): ResourceEvent.Resource =

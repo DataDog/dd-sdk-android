@@ -18,6 +18,7 @@ import com.datadog.android.core.stub.StubSDKCore
 import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.okhttp.tests.elmyr.OkHttpConfigurator
+import com.datadog.android.okhttp.tests.utils.InstrumentationPath
 import com.datadog.android.okhttp.tests.utils.MainLooperTestConfiguration
 import com.datadog.android.okhttp.tests.utils.unregisterGlobalRumMonitor
 import com.datadog.android.okhttp.trace.TracingInterceptor
@@ -51,9 +52,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.AutoClose
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.quality.Strictness
@@ -65,7 +67,7 @@ import org.mockito.quality.Strictness
 )
 @ForgeConfiguration(OkHttpConfigurator::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-class ApolloIntegrationTest {
+internal class ApolloIntegrationTest {
 
     @StringForgery
     lateinit var fakeUserId: String
@@ -102,7 +104,6 @@ class ApolloIntegrationTest {
 
     @AutoClose
     private lateinit var mockServer: MockWebServer
-    private lateinit var apolloClient: ApolloClient
     private lateinit var rumMonitor: RumMonitor
 
     @BeforeEach
@@ -122,28 +123,30 @@ class ApolloIntegrationTest {
         val fakeTraceConfiguration = TraceConfiguration.Builder().build()
         Trace.enable(fakeTraceConfiguration, stubSdkCore)
 
-        val tracingInterceptor = createTracingInterceptor()
-        val datadogInterceptor = createDatadogInterceptor()
-        val okHttpClient = OkHttpClient.Builder()
-            .addInterceptor(datadogInterceptor)
-            .addInterceptor(tracingInterceptor)
-            .build()
-
-        apolloClient = ApolloClient
-            .Builder()
-            .serverUrl(mockServer.url("/").toString())
-            .okHttpClient(okHttpClient)
-            .addInterceptor(DatadogApolloInterceptor(sendGraphQLPayloads = true))
-            .build()
-
         mockServer.enqueue(MockResponse().setResponseCode(200).setBody(fakeResponseBody))
         rumMonitor = GlobalRumMonitor.get(stubSdkCore)
     }
 
-    private fun createDatadogInterceptor(): DatadogInterceptor {
-        return DatadogInterceptor
-            .Builder(tracedHosts = listOf(mockServer.hostName))
-            .setSdkInstanceName(stubSdkCore.name)
+    private fun buildOkHttpClient(path: InstrumentationPath): OkHttpClient = path.buildClient(
+        builder = OkHttpClient.Builder(),
+        sdkInstanceName = stubSdkCore.name,
+        tracedHosts = listOf(mockServer.hostName),
+        traceSampleRate = 100f
+    )
+
+    private fun buildApolloClient(path: InstrumentationPath): ApolloClient {
+        val okHttpClient = buildOkHttpClient(path)
+        return ApolloClient
+            .Builder()
+            .serverUrl(mockServer.url("/").toString())
+            .okHttpClient(
+                when (path) {
+                    InstrumentationPath.DATADOG_INTERCEPTOR ->
+                        okHttpClient.newBuilder().addInterceptor(createTracingInterceptor()).build()
+                    InstrumentationPath.RUM_NETWORK_INSTRUMENTATION -> okHttpClient
+                }
+            )
+            .addInterceptor(DatadogApolloInterceptor(sendGraphQLPayloads = true))
             .build()
     }
 
@@ -163,8 +166,14 @@ class ApolloIntegrationTest {
 
     // region graphQL headers
 
-    @Test
-    fun `M remove GraphQL headers W DatadogInterceptor { with query and Apollo headers }`() = runBlocking {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M remove GraphQL headers W network instrumentation { with query and Apollo headers }`(
+        path: InstrumentationPath
+    ) = runBlocking {
+        // Given
+        val apolloClient = buildApolloClient(path)
+
         // When
         apolloClient.query(
             FakeQuery(
@@ -181,8 +190,14 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M remove GraphQL headers W DatadogInterceptor { with mutation and Apollo headers }`() = runBlocking {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M remove GraphQL headers W network instrumentation { with mutation and Apollo headers }`(
+        path: InstrumentationPath
+    ) = runBlocking {
+        // Given
+        val apolloClient = buildApolloClient(path)
+
         // When
         apolloClient.mutation(FakeMutation(input = UserInput(name = fakeUserName, email = fakeUserEmail))).execute()
 
@@ -194,12 +209,13 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M not affect regular requests W DatadogInterceptor { without GraphQL headers }`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M not affect regular requests W network instrumentation { without GraphQL headers }`(
+        path: InstrumentationPath
+    ) {
         // Given
-        val okHttpClient = OkHttpClient.Builder()
-            .addInterceptor(createDatadogInterceptor())
-            .build()
+        val okHttpClient = buildOkHttpClient(path)
 
         val regularRequest = Request.Builder()
             .url(mockServer.url("/api/users"))
@@ -214,12 +230,13 @@ class ApolloIntegrationTest {
         assertThat(requestSent.getHeader(fakeHeaderName)).isEqualTo(fakeHeaderValue)
     }
 
-    @Test
-    fun `M remove partial GraphQL headers W DatadogInterceptor { query, some GraphQL headers }`() = runBlocking {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M remove partial GraphQL headers W network instrumentation { query, some GraphQL headers }`(
+        path: InstrumentationPath
+    ) = runBlocking {
         // Given
-        val okHttpClient = OkHttpClient.Builder()
-            .addInterceptor(createDatadogInterceptor())
-            .build()
+        val okHttpClient = buildOkHttpClient(path)
 
         val partialHeadersApolloClient = ApolloClient
             .Builder()
@@ -245,9 +262,13 @@ class ApolloIntegrationTest {
 
     // region RUM Resource Creation
 
-    @Test
-    fun `M create RUM resource events W DatadogApolloInterceptor { with GraphQL query }`() = runBlocking {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M create RUM resource events W DatadogApolloInterceptor { with GraphQL query }`(
+        path: InstrumentationPath
+    ) = runBlocking {
         // Given
+        val apolloClient = buildApolloClient(path)
         rumMonitor.startView(fakeViewKey, fakeViewName)
 
         // When
@@ -271,9 +292,13 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M create RUM resource events W DatadogApolloInterceptor { with GraphQL mutation }`() = runBlocking {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M create RUM resource events W DatadogApolloInterceptor { with GraphQL mutation }`(
+        path: InstrumentationPath
+    ) = runBlocking {
         // Given
+        val apolloClient = buildApolloClient(path)
         rumMonitor.startView(fakeViewKey, fakeViewName)
 
         // When
@@ -294,10 +319,12 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M create resource events with GraphQL attributes W DatadogApolloInterceptor`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M create resource events with GraphQL attributes W DatadogApolloInterceptor`(path: InstrumentationPath) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
 
             // When
@@ -321,10 +348,14 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M track RUM resource timing W DatadogApolloInterceptor { resource duration tracked }`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M track RUM resource timing W DatadogApolloInterceptor { resource duration tracked }`(
+        path: InstrumentationPath
+    ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
 
             // When
@@ -351,10 +382,14 @@ class ApolloIntegrationTest {
 
     // region GraphQL errors
 
-    @Test
-    fun `M extract GraphQL errors W DatadogInterceptor { response body contains errors }`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M extract GraphQL errors W network instrumentation { response body contains errors }`(
+        path: InstrumentationPath
+    ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
             // Drain the default response enqueued in setUp, then enqueue our GraphQL error response
             apolloClient.query(FakeQuery(userId = fakeUserId, filters = Optional.present(emptyList()))).execute()
@@ -386,10 +421,14 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M extract multiple GraphQL errors W DatadogInterceptor { response body contains multiple errors }`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M extract multiple GraphQL errors W network instrumentation { response body contains multiple errors }`(
+        path: InstrumentationPath
+    ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
             apolloClient.query(FakeQuery(userId = fakeUserId, filters = Optional.present(emptyList()))).execute()
             mockServer.enqueue(
@@ -421,10 +460,14 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M not extract GraphQL errors W DatadogInterceptor { response body has no errors }`() {
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M not extract GraphQL errors W network instrumentation { response body has no errors }`(
+        path: InstrumentationPath
+    ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
             apolloClient.query(FakeQuery(userId = fakeUserId, filters = Optional.present(emptyList()))).execute()
             mockServer.enqueue(
@@ -453,12 +496,15 @@ class ApolloIntegrationTest {
 
     // region Base64 encoding/decoding
 
-    @Test
-    fun `M correctly decode non-ASCII characters W DatadogInterceptor { base64 encoded GraphQL variables }`(
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M correctly decode non-ASCII characters W network instrumentation { base64 encoded GraphQL variables }`(
+        path: InstrumentationPath,
         forge: Forge
     ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
             val nonAsciiName = forgeNonAsciiString(forge)
             val nonAsciiEmail = forgeNonAsciiString(forge)
@@ -479,12 +525,15 @@ class ApolloIntegrationTest {
         }
     }
 
-    @Test
-    fun `M correctly decode non-ASCII characters W DatadogInterceptor { base64 encoded GraphQL payload }`(
+    @ParameterizedTest
+    @EnumSource(InstrumentationPath::class)
+    fun `M correctly decode non-ASCII characters W network instrumentation { base64 encoded GraphQL payload }`(
+        path: InstrumentationPath,
         forge: Forge
     ) {
         runBlocking {
             // Given
+            val apolloClient = buildApolloClient(path)
             rumMonitor.startView(fakeViewKey, fakeViewName)
             val nonAsciiFilter = forgeNonAsciiString(forge)
 

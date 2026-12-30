@@ -8,6 +8,8 @@ package com.datadog.android.okhttp.internal
 
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.instrumentation.network.HttpRequestInfo
+import com.datadog.android.api.instrumentation.network.tag
 import com.datadog.android.rum.internal.net.RumNetworkInstrumentation
 import com.datadog.android.rum.internal.net.verifyReportInstrumentationError
 import com.datadog.android.trace.internal.ApmNetworkInstrumentation
@@ -34,6 +36,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
@@ -91,6 +94,8 @@ internal class RumInstrumentationOkHttpAdapterTest {
         whenever(mockCall.request()) doReturn fakeRequest
         whenever(mockRumNetworkInstrumentation.sdkCore) doReturn mockSdkCore
         whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
+
+        whenever(mockRumNetworkInstrumentation.saveApolloData(any())) doAnswer { it.getArgument(0) }
 
         whenever(mockRegistry.restoreUUIDTag(eq(mockCall), any())).thenAnswer { invocation ->
             val request = invocation.getArgument<Request>(1)
@@ -570,6 +575,76 @@ internal class RumInstrumentationOkHttpAdapterTest {
             assertThat(firstValue.url.toString()).isEqualTo(fakeRequest.url.toString())
             assertThat(firstValue.tag(UUID::class.java)).isEqualTo(fakeUuid)
         }
+    }
+
+    // region saveApolloData
+
+    @Test
+    fun `M use the prepared request for RUM and the network call W intercept() { successful response }`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeTag: String
+    ) {
+        // Given
+        testedInterceptor = RumInstrumentationOkHttpAdapter(
+            mockRegistry,
+            mockRumNetworkInstrumentation,
+            mockDistributedTracingInstrumentation
+        )
+        stubPreparedRequest(fakeTag)
+        whenever(mockDistributedTracingInstrumentation.onRequest(any())) doAnswer {
+            RequestTracingState(
+                requestInfoBuilder = it.getArgument<OkHttpRequestInfo>(0).newBuilder(),
+                isDefaultTracer = false
+            )
+        }
+        whenever(mockChain.proceed(any())) doReturn forgeResponse(statusCode)
+
+        // When
+        testedInterceptor.intercept(mockChain)
+
+        // Then
+        argumentCaptor<HttpRequestInfo> {
+            verify(mockRumNetworkInstrumentation).saveApolloData(capture())
+            assertThat(firstValue.tag(UUID::class.java)).isEqualTo(fakeUuid)
+        }
+        argumentCaptor<HttpRequestInfo> {
+            verify(mockRumNetworkInstrumentation).startResource(capture())
+            verify(mockRumNetworkInstrumentation).stopResource(capture(), any(), any())
+            assertThat(allValues).hasSize(2).allSatisfy {
+                assertThat(it.tag(String::class.java)).isEqualTo(fakeTag)
+            }
+        }
+        argumentCaptor<Request> {
+            verify(mockChain).proceed(capture())
+            assertThat(firstValue.tag(String::class.java)).isEqualTo(fakeTag)
+        }
+    }
+
+    @Test
+    fun `M proceed with the prepared request W intercept() { request is not tracked }`(
+        @IntForgery(min = 200, max = 300) statusCode: Int,
+        @StringForgery fakeTag: String
+    ) {
+        // Given
+        stubPreparedRequest(fakeTag)
+        whenever(mockRegistry.restoreUUIDTag(eq(mockCall), any())) doReturn null
+        whenever(mockChain.proceed(any())) doReturn forgeResponse(statusCode)
+
+        // When
+        testedInterceptor.intercept(mockChain)
+
+        // Then
+        argumentCaptor<Request> {
+            verify(mockChain).proceed(capture())
+            assertThat(firstValue.tag(String::class.java)).isEqualTo(fakeTag)
+        }
+    }
+
+    // endregion
+
+    private fun stubPreparedRequest(tag: String) {
+        whenever(mockRumNetworkInstrumentation.saveApolloData(any())) doReturn
+            OkHttpRequestInfo(fakeRequest.newBuilder().tag(String::class.java, tag).build(), mockInternalLogger)
     }
 
     private fun forgeResponse(statusCode: Int): Response {

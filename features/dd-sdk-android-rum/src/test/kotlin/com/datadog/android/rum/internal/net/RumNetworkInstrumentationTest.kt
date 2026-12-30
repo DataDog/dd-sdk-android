@@ -12,6 +12,7 @@ import com.datadog.android.api.SdkCore
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.instrumentation.network.ExtendedRequestInfo
+import com.datadog.android.api.instrumentation.network.HttpBodySnapshot
 import com.datadog.android.api.instrumentation.network.HttpCacheDelivery
 import com.datadog.android.api.instrumentation.network.HttpCacheInfo
 import com.datadog.android.api.instrumentation.network.HttpRequestBody
@@ -19,10 +20,14 @@ import com.datadog.android.api.instrumentation.network.HttpRequestInfo
 import com.datadog.android.api.instrumentation.network.HttpRequestInfoBuilder
 import com.datadog.android.api.instrumentation.network.HttpResponseInfo
 import com.datadog.android.api.instrumentation.network.MutableHttpRequestInfo
+import com.datadog.android.api.instrumentation.network.PeekableBodyInfo
+import com.datadog.android.api.instrumentation.network.tag
 import com.datadog.android.core.InternalSdkCore
+import com.datadog.android.internal.network.GraphQLHeaders
 import com.datadog.android.internal.network.HttpSpec
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent
 import com.datadog.android.internal.telemetry.InternalTelemetryEvent.ApiUsage.NetworkInstrumentation.LibraryType
+import com.datadog.android.internal.utils.toBase64
 import com.datadog.android.rum.GlobalRumMonitor
 import com.datadog.android.rum.RumAttributes
 import com.datadog.android.rum.RumErrorSource
@@ -97,6 +102,9 @@ internal class RumNetworkInstrumentationTest {
 
     @Mock(extraInterfaces = [HttpCacheInfo::class])
     lateinit var mockCachedResponseInfo: HttpResponseInfo
+
+    @Mock(extraInterfaces = [PeekableBodyInfo::class])
+    lateinit var mockPeekableResponseInfo: HttpResponseInfo
 
     @StringForgery
     lateinit var fakeNetworkInstrumentationName: String
@@ -904,6 +912,128 @@ internal class RumNetworkInstrumentationTest {
                 "Default SDK instance"
             )
         )
+    }
+
+    // region GraphQL
+
+    @Test
+    fun `M remove GraphQL headers W saveApolloData() {RUM enabled or not, SDK initialized or not}`(
+        forge: Forge,
+        @StringForgery fakeOperationName: String
+    ) {
+        // Given
+        if (forge.aBool()) {
+            whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME)) doReturn null
+        }
+        if (forge.aBool()) {
+            datadogRegistryClearMethod.invoke(datadogRegistryField.get(null))
+        }
+
+        // When
+        val result = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+
+        // Then
+        assertThat(result.headers).isEmpty()
+        assertThat(result.tag(GraphQLOperationTracker.GraphQLAttributes::class.java)?.attributes)
+            .isEqualTo(mapOf(RumAttributes.GRAPHQL_OPERATION_NAME to fakeOperationName))
+    }
+
+    @Test
+    fun `M return the same request W saveApolloData() {no GraphQL headers}`() {
+        // When
+        val result = testedInstrumentation.saveApolloData(fakeRequestInfo)
+
+        // Then
+        assertThat(result).isSameAs(fakeRequestInfo)
+    }
+
+    @Test
+    fun `M add GraphQL attributes and errors W stopResource() {GraphQL request}`(
+        @StringForgery fakeOperationName: String,
+        @StringForgery(regex = "[a-z]{4,16}") fakeErrorMessage: String,
+        @StringForgery fakeTraceId: String
+    ) {
+        // Given
+        stubProviderAttributes(emptyMap())
+        val requestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+        stubPeekableResponseInfo("""{"errors":[{"message":"$fakeErrorMessage"}]}""")
+
+        // When
+        testedInstrumentation.stopResource(
+            requestInfo,
+            mockPeekableResponseInfo,
+            mapOf(RumAttributes.TRACE_ID to fakeTraceId)
+        )
+
+        // Then
+        assertThat(captureStopResourceAttributes()).isEqualTo(
+            mapOf(
+                RumAttributes.TRACE_ID to fakeTraceId,
+                RumAttributes.GRAPHQL_OPERATION_NAME to fakeOperationName,
+                RumAttributes.GRAPHQL_ERRORS to """[{"message":"$fakeErrorMessage"}]"""
+            )
+        )
+    }
+
+    @Test
+    fun `M let provider attributes take precedence W stopResource() {GraphQL request}`(
+        @StringForgery fakeOperationName: String,
+        @StringForgery fakeProvidedName: String,
+        @StringForgery fakeProvidedErrors: String
+    ) {
+        // Given
+        val providedAttributes = mapOf(
+            RumAttributes.GRAPHQL_OPERATION_NAME to fakeProvidedName,
+            RumAttributes.GRAPHQL_ERRORS to fakeProvidedErrors
+        )
+        stubProviderAttributes(providedAttributes)
+        val requestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+        stubPeekableResponseInfo("""{"errors":[{"message":"err"}]}""")
+
+        // When
+        testedInstrumentation.stopResource(requestInfo, mockPeekableResponseInfo)
+
+        // Then
+        assertThat(captureStopResourceAttributes()).isEqualTo(providedAttributes)
+    }
+
+    @Test
+    fun `M not add GraphQL attributes W stopResourceWithError() {GraphQL request}`(
+        @StringForgery fakeOperationName: String,
+        @Forgery fakeThrowable: Throwable
+    ) {
+        // Given
+        stubProviderAttributes(emptyMap())
+        val requestInfo = testedInstrumentation.saveApolloData(aGraphQLRequestInfo(fakeOperationName))
+
+        // When
+        testedInstrumentation.stopResourceWithError(requestInfo, fakeThrowable)
+
+        // Then
+        argumentCaptor<Map<String, Any?>> {
+            verify(mockRumMonitor).stopResourceWithError(
+                any<ResourceId>(),
+                anyOrNull(),
+                any<String>(),
+                any<RumErrorSource>(),
+                eq(fakeThrowable),
+                capture()
+            )
+            assertThat(firstValue).isEmpty()
+        }
+    }
+
+    // endregion
+
+    private fun aGraphQLRequestInfo(operationName: String) = fakeRequestInfo.copy(
+        headers = mapOf(GraphQLHeaders.DD_GRAPHQL_NAME_HEADER.headerValue to listOf(operationName.toBase64()))
+    )
+
+    private fun stubPeekableResponseInfo(body: String) {
+        whenever(mockPeekableResponseInfo.contentType) doReturn HttpSpec.ContentType.APPLICATION_JSON
+        whenever(mockPeekableResponseInfo.headers) doReturn emptyMap()
+        whenever((mockPeekableResponseInfo as PeekableBodyInfo).peekBody(any())) doReturn
+            HttpBodySnapshot(body.toByteArray())
     }
 
     private fun stubProviderAttributes(attributes: Map<String, Any?>) {

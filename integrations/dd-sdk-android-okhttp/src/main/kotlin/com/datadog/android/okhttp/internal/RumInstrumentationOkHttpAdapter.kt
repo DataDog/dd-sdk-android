@@ -32,19 +32,21 @@ internal class RumInstrumentationOkHttpAdapter(
         val okHttpRequest = registry.restoreUUIDTag(call, request)
         if (okHttpRequest == null) {
             rumNetworkInstrumentation.reportInstrumentationError { "OkHttp request wasn't instrumented" }
+            val requestInfo = rumNetworkInstrumentation.saveApolloData(request.toHttpRequestInfo(internalLogger))
             @Suppress("UnsafeThirdPartyFunctionCall") // intercept() allows throwing IOException
-            return chain.proceed(request)
+            return chain.proceed(requestInfo.toOkHttpRequest() ?: request)
         }
 
         val distributedTracingInstrumentation = distributedTracingInstrumentation
         val distributedTracingState =
             distributedTracingInstrumentation?.onRequest(okHttpRequest.toHttpRequestInfo(internalLogger))
         val finalOkHttpRequest = distributedTracingState?.createRequestInfo()?.toOkHttpRequest() ?: okHttpRequest
-        val requestInfo = finalOkHttpRequest.toHttpRequestInfo(internalLogger)
+        val requestInfo =
+            rumNetworkInstrumentation.saveApolloData(finalOkHttpRequest.toHttpRequestInfo(internalLogger))
 
         return try {
             rumNetworkInstrumentation.startResource(requestInfo)
-            chain.proceed(finalOkHttpRequest).also { okHttpResponse ->
+            chain.proceed(requestInfo.toOkHttpRequest() ?: finalOkHttpRequest).also { okHttpResponse ->
                 val responseInfo = okHttpResponse.toHttpResponseInfo(internalLogger)
 
                 if (distributedTracingState != null) {

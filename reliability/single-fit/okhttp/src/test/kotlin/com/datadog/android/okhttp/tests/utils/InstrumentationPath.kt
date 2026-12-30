@@ -7,9 +7,15 @@
 package com.datadog.android.okhttp.tests.utils
 
 import com.datadog.android.okhttp.DatadogInterceptor
+import com.datadog.android.okhttp.configureDatadogInstrumentation
+import com.datadog.android.rum.ExperimentalRumApi
+import com.datadog.android.rum.configuration.RumNetworkInstrumentationConfiguration
+import com.datadog.android.trace.ApmNetworkInstrumentationConfiguration
+import com.datadog.android.trace.ExperimentalTraceApi
 import okhttp3.OkHttpClient
 
-/** The ways to track the requests of an [OkHttpClient] with RUM and distributed tracing. */
+/** The two ways to track the requests of an [OkHttpClient] with RUM and distributed tracing. */
+@OptIn(ExperimentalTraceApi::class, ExperimentalRumApi::class)
 internal enum class InstrumentationPath {
     DATADOG_INTERCEPTOR {
         override fun buildClient(
@@ -23,6 +29,24 @@ internal enum class InstrumentationPath {
                     .setSdkInstanceName(sdkInstanceName)
                     .setTraceSampleRate(traceSampleRate)
                     .build()
+            )
+            .build()
+    },
+
+    RUM_NETWORK_INSTRUMENTATION {
+        override fun buildClient(
+            builder: OkHttpClient.Builder,
+            sdkInstanceName: String,
+            tracedHosts: List<String>,
+            traceSampleRate: Float
+        ): OkHttpClient = builder
+            .configureDatadogInstrumentation(
+                rumInstrumentationConfiguration = RumNetworkInstrumentationConfiguration()
+                    .setSdkInstanceName(sdkInstanceName),
+                apmInstrumentationConfiguration = ApmNetworkInstrumentationConfiguration(tracedHosts)
+                    .setSdkInstanceName(sdkInstanceName)
+                    .setTraceSampleRate(traceSampleRate)
+                    .setHeaderPropagationOnly()
             )
             .build()
     };
