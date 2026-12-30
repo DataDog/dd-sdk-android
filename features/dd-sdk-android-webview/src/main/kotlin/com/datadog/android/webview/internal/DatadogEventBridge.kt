@@ -84,10 +84,13 @@ internal class DatadogEventBridge(
      */
     @JavascriptInterface
     fun getCapabilities(): String {
-        // Checked on each call: the bridge outlives page loads and Session Replay may be enabled later.
+        // Checked on each call: the bridge outlives page loads and features may be enabled later.
         val capabilities = JsonArray()
         if (sdkCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME) != null) {
             capabilities.add(RECORDS_CAPABILITY)
+        }
+        if (sdkCore.getFeature(Feature.RUM_FEATURE_NAME) != null) {
+            capabilities.add(PROFILES_CAPABILITY)
         }
         return capabilities.toString()
     }
@@ -134,5 +137,6 @@ internal class DatadogEventBridge(
         private const val NULL_STRING = "null"
 
         internal const val RECORDS_CAPABILITY = "records"
+        internal const val PROFILES_CAPABILITY = "profiles"
     }
 }
