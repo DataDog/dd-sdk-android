@@ -15,7 +15,6 @@ internal class FullBitmapSignatureGenerator(
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT
 ) : BitmapSignatureGenerator {
 
-    @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap is valid and the buffer holds whole rows.
     override fun generateSignature(bitmap: Bitmap): Long? {
         val width = bitmap.width
         val height = bitmap.height
@@ -27,6 +26,7 @@ internal class FullBitmapSignatureGenerator(
         var firstRow = 0
         while (firstRow < height) {
             val rows = if (firstRow + rowsPerRead < height) rowsPerRead else height - firstRow
+            @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap is valid and the buffer holds whole rows.
             bitmap.getPixels(pixels, 0, width, 0, firstRow, width, rows)
             for (index in 0 until rows * width) hash = mix(hash, pixels[index])
             firstRow += rows
