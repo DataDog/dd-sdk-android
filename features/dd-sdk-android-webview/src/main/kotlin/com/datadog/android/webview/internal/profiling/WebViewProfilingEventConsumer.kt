@@ -6,41 +6,61 @@
 
 package com.datadog.android.webview.internal.profiling
 
+import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
+import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.internal.rum.RumContext
 import com.datadog.android.internal.rum.RumSessionState
+import com.datadog.android.internal.rum.rumContext
 import com.datadog.android.privacy.TrackingConsent
 import com.datadog.android.webview.internal.WebViewEventConsumer
-import com.datadog.android.webview.internal.rum.WebViewRumEventContextProvider
 import com.google.gson.JsonObject
 
 internal class WebViewProfilingEventConsumer(
     private val sdkCore: FeatureSdkCore,
     internal val dataWriter: DataWriter<WebViewProfileEvent>,
-    private val contextProvider: WebViewRumEventContextProvider,
     internal val webViewProfilingEventMapper: WebViewProfilingEventMapper
 ) : WebViewEventConsumer<JsonObject> {
 
+    @WorkerThread
     override fun consume(event: JsonObject) {
-        sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
-            ?.withWriteContext(
-                withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
-            ) { datadogContext, writeScope ->
-                if (datadogContext.trackingConsent != TrackingConsent.NOT_GRANTED) {
-                    val rumContext = contextProvider.getRumContext(datadogContext)
-                    if (rumContext != null && rumContext.sessionState == RumSessionState.TRACKED) {
-                        writeScope {
-                            map(event, rumContext)?.let { mappedEvent ->
-                                dataWriter.write(it, mappedEvent, EventType.DEFAULT)
-                            }
+        val webProfilingFeature = sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME) ?: return
+        // make sure we send a noop event to the RumSessionScope to refresh the session if needed
+        sdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.sendEvent(
+            mapOf(
+                WEB_VIEW_INGESTED_NOTIFICATION_TYPE_KEY to WEB_VIEW_INGESTED_NOTIFICATION_TYPE
+            )
+        )
+        webProfilingFeature.withWriteContext(
+            withFeatureContexts = setOf(Feature.RUM_FEATURE_NAME)
+        ) { datadogContext, writeScope ->
+            if (datadogContext.trackingConsent != TrackingConsent.NOT_GRANTED) {
+                val rumContext = resolveRumContext(datadogContext)
+                if (rumContext != null && rumContext.sessionState == RumSessionState.TRACKED) {
+                    writeScope {
+                        map(event, rumContext)?.let { mappedEvent ->
+                            dataWriter.write(it, mappedEvent, EventType.DEFAULT)
                         }
                     }
                 }
             }
+        }
+    }
+
+    private fun resolveRumContext(datadogContext: DatadogContext): RumContext? {
+        val rumContext = datadogContext.featuresContext[Feature.RUM_FEATURE_NAME]?.rumContext()
+        return if (rumContext == null ||
+            rumContext.applicationId == RumContext.NULL_UUID ||
+            rumContext.sessionId == RumContext.NULL_UUID
+        ) {
+            null
+        } else {
+            rumContext
+        }
     }
 
     private fun map(
@@ -71,6 +91,8 @@ internal class WebViewProfilingEventConsumer(
 
     companion object {
         private const val PROFILE_KEY = "profile"
+        private const val WEB_VIEW_INGESTED_NOTIFICATION_TYPE_KEY = "type"
+        private const val WEB_VIEW_INGESTED_NOTIFICATION_TYPE = "web_view_ingested_notification"
         val PROFILING_EVENT_TYPES = setOf(PROFILE_KEY)
         const val JSON_PARSING_ERROR_MESSAGE =
             "The bundled web Profiling event could not be deserialized"

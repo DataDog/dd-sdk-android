@@ -202,7 +202,6 @@ object WebViewTracking {
                 WebViewProfilingEventConsumer(
                     sdkCore = sdkCore,
                     dataWriter = webViewProfilingFeature?.dataWriter ?: NoOpDataWriter(),
-                    contextProvider = contextProvider,
                     webViewProfilingEventMapper = WebViewProfilingEventMapper(sdkCore.internalLogger)
                 ),
                 sdkCore.internalLogger
