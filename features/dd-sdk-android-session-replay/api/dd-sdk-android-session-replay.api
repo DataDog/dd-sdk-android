@@ -2199,7 +2199,7 @@ public final class com/datadog/android/sessionreplay/recorder/privacy/TextDetect
 }
 
 public final class com/datadog/android/sessionreplay/recorder/privacy/TextDetectionOutcome$Unverifiable : com/datadog/android/sessionreplay/recorder/privacy/TextDetectionOutcome {
-	public fun <init> ()V
+	public static final field INSTANCE Lcom/datadog/android/sessionreplay/recorder/privacy/TextDetectionOutcome$Unverifiable;
 }
 
 public abstract interface class com/datadog/android/sessionreplay/recorder/privacy/TextDetector {

@@ -1049,7 +1049,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         var detections = 0
         val detector = textDetector { _, onComplete ->
             detections++
-            onComplete(TextDetectionOutcome.Unverifiable())
+            onComplete(TextDetectionOutcome.Unverifiable)
         }
         val testedProcessor = createProcessor(detector)
         process(fixture, detector, testedProcessor = testedProcessor)
@@ -1073,7 +1073,7 @@ internal class PixelFallbackSnapshotProcessorTest {
         whenever(mockSignatureGenerator.generateSignature(fixture.bitmap)) doReturn fakeSignature
         val detector = SwitchableDetector()
         val testedProcessor = createProcessor(detector)
-        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Unverifiable())
+        processLate(fixture, detector, testedProcessor, TextDetectionOutcome.Unverifiable)
         var detections = 0
         detector.delegate = textDetector { _, _ -> detections++ }
 
@@ -1400,7 +1400,7 @@ internal class PixelFallbackSnapshotProcessorTest {
                     if (bitmap === bitmaps.last()) {
                         TextDetectionOutcome.Detected(emptyList())
                     } else {
-                        TextDetectionOutcome.Unverifiable()
+                        TextDetectionOutcome.Unverifiable
                     }
                 )
             }
@@ -1484,7 +1484,7 @@ internal class PixelFallbackSnapshotProcessorTest {
                 if (bitmap === fixture.bitmap) {
                     TextDetectionOutcome.Detected(emptyList())
                 } else {
-                    TextDetectionOutcome.Unverifiable()
+                    TextDetectionOutcome.Unverifiable
                 }
             )
         }
@@ -2525,7 +2525,7 @@ internal class PixelFallbackSnapshotProcessorTest {
 
     // What a detector reports when it searched but found no result to use.
     private fun noResult(unverifiable: Boolean): TextDetectionOutcome =
-        if (unverifiable) TextDetectionOutcome.Unverifiable() else TextDetectionOutcome.Unavailable
+        if (unverifiable) TextDetectionOutcome.Unverifiable else TextDetectionOutcome.Unavailable
 
     // Runs a capture whose detector only reports after the detection timeout has fired.
     private fun processLate(

@@ -116,5 +116,5 @@ sealed interface TextDetectionOutcome {
      * without detecting it. The caller must treat the capture itself exactly like [Unavailable].
      */
     @InternalApi
-    class Unverifiable : TextDetectionOutcome
+    object Unverifiable : TextDetectionOutcome
 }

@@ -149,7 +149,7 @@ sealed interface com.datadog.android.sessionreplay.recorder.privacy.TextDetectio
   class Detected : TextDetectionOutcome
     constructor(regions: List<android.graphics.Rect>)
   object Unavailable : TextDetectionOutcome
-  class Unverifiable : TextDetectionOutcome
+  object Unverifiable : TextDetectionOutcome
 class com.datadog.android.sessionreplay.recorder.resources.DefaultDrawableCopier : DrawableCopier
   override fun copy(originalDrawable: android.graphics.drawable.Drawable, resources: android.content.res.Resources): android.graphics.drawable.Drawable?
 interface com.datadog.android.sessionreplay.recorder.resources.DrawableCopier

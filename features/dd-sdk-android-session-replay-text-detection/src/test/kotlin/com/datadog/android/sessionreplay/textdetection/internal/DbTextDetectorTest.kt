@@ -113,7 +113,7 @@ internal class DbTextDetectorTest {
         createDetector().detectTextRegions(mockBitmap, outcomes::add)
 
         // Then
-        assertThat(outcomes.single()).isInstanceOf(TextDetectionOutcome.Unverifiable::class.java)
+        assertThat(outcomes).containsExactly(TextDetectionOutcome.Unverifiable)
     }
 
     @Test
@@ -253,7 +253,7 @@ internal class DbTextDetectorTest {
 
         // Then
         assertThat(outcomes).hasSize(2)
-        assertThat(outcomes.first()).isInstanceOf(TextDetectionOutcome.Unverifiable::class.java)
+        assertThat(outcomes.first()).isSameAs(TextDetectionOutcome.Unverifiable)
         assertThat((outcomes.last() as TextDetectionOutcome.Detected).regions).isEqualTo(fakeRegions)
     }
 

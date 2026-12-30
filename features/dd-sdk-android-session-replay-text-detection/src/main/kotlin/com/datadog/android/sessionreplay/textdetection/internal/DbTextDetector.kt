@@ -159,7 +159,7 @@ internal class DbTextDetector(
         val faintPixelsMasked = finder.areFaintPixelsMasked(bitmap, found, shouldStop)
         return when {
             shouldStop() -> TextDetectionOutcome.Unavailable
-            !faintPixelsMasked || (found.isEmpty() && bitmap.isTooSmallToTrust()) -> TextDetectionOutcome.Unverifiable()
+            !faintPixelsMasked || (found.isEmpty() && bitmap.isTooSmallToTrust()) -> TextDetectionOutcome.Unverifiable
             else -> TextDetectionOutcome.Detected(found)
         }
     }
