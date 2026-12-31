@@ -262,11 +262,14 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @EnumSource(ImagePrivacy::class)
     fun `M emit no wireframe W decompose() { tagged paint-free Spacer }`(fakePrivacy: ImagePrivacy) {
         // Given
+        val fakeWidthDp = forge.anInt(min = 10, max = 200)
+        val fakeHeightDp = forge.anInt(min = 10, max = 200)
+        val fakePlaceholderLabel = forge.anAlphabeticalString()
         val fakeSpacer = node(
-            bounds = GlobalBounds(0, 0, 120, 24),
-            boundsInRoot = ComposeRect(0f, 0f, 240f, 48f)
+            bounds = GlobalBounds(0, 0, fakeWidthDp.toLong(), fakeHeightDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeWidthDp * 2f, fakeHeightDp * 2f)
         )
-        installModifier(fakeSpacer, Modifier.size(120.dp).testTag("spacer"))
+        installModifier(fakeSpacer, Modifier.size(fakeWidthDp.dp).testTag(forge.anAlphabeticalString()))
         scene(fakeSpacer)
 
         // When
@@ -275,7 +278,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = fakePrivacy,
                 pixelCapturePlaceholderLabelFor = { _, privacy ->
-                    "Image".takeIf { privacy != ImagePrivacy.MASK_NONE }
+                    fakePlaceholderLabel.takeIf { privacy != ImagePrivacy.MASK_NONE }
                 }
             )
         )
@@ -288,12 +291,16 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @Test
     fun `M still queue pixel capture W decompose() { tagged childless leaf with unknown modifier }`() {
         // Given
+        val fakeSizeDp = forge.anInt(min = 10, max = 80)
         val fakeUnknownModifier = object : Modifier.Element {}
         val fakeLeaf = node(
-            bounds = GlobalBounds(0, 0, 40, 40),
-            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+            bounds = GlobalBounds(0, 0, fakeSizeDp.toLong(), fakeSizeDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeSizeDp * 2f, fakeSizeDp * 2f)
         )
-        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("custom").then(fakeUnknownModifier))
+        installModifier(
+            fakeLeaf,
+            Modifier.size(fakeSizeDp.dp).testTag(forge.anAlphabeticalString()).then(fakeUnknownModifier)
+        )
         scene(fakeLeaf)
 
         // When
@@ -307,11 +314,12 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @Test
     fun `M still queue pixel capture W decompose() { tagged childless leaf with custom drawing }`() {
         // Given
+        val fakeSizeDp = forge.anInt(min = 10, max = 80)
         val fakeLeaf = node(
-            bounds = GlobalBounds(0, 0, 40, 40),
-            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+            bounds = GlobalBounds(0, 0, fakeSizeDp.toLong(), fakeSizeDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeSizeDp * 2f, fakeSizeDp * 2f)
         )
-        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("badge").drawBehind {})
+        installModifier(fakeLeaf, Modifier.size(fakeSizeDp.dp).testTag(forge.anAlphabeticalString()).drawBehind {})
         scene(fakeLeaf)
 
         // When
@@ -327,11 +335,12 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         @Mock mockLayoutChild: LayoutInfo
     ) {
         // Given
+        val fakeSizeDp = forge.anInt(min = 10, max = 80)
         val fakeLeaf = node(
-            bounds = GlobalBounds(0, 0, 40, 40),
-            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+            bounds = GlobalBounds(0, 0, fakeSizeDp.toLong(), fakeSizeDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeSizeDp * 2f, fakeSizeDp * 2f)
         )
-        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("box"))
+        installModifier(fakeLeaf, Modifier.size(fakeSizeDp.dp).testTag(forge.anAlphabeticalString()))
         stubLayoutChildren(fakeLeaf) { listOf(mockLayoutChild) }
         scene(fakeLeaf)
 
@@ -889,11 +898,15 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @Test
     fun `M emit Content Image placeholder W decompose() { MASK_LARGE_ONLY large source image displayed small }`() {
         // Given
+        val fakeDisplayDp = forge.anInt(min = 10, max = 90)
+        val fakeLabel = forge.anAlphabeticalString()
         val fakeThumbnail = node(
-            bounds = GlobalBounds(0, 0, 60, 60),
-            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f)
+            bounds = GlobalBounds(0, 0, fakeDisplayDp.toLong(), fakeDisplayDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeDisplayDp * 2f, fakeDisplayDp * 2f)
         )
-        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(200f to 160f)
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(
+            200f to forge.anInt(min = 10, max = 180).toFloat()
+        )
         scene(fakeThumbnail)
 
         // When
@@ -902,7 +915,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
                 pixelCapturePlaceholderLabelFor = { bounds, _ ->
-                    "Content Image".takeIf {
+                    fakeLabel.takeIf {
                         bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
                             bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
                     }
@@ -912,18 +925,22 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
         // Then
         val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
-        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(placeholder.label).isEqualTo(fakeLabel)
         assertThat(fakeRasterizer.callCount).isZero()
     }
 
     @Test
     fun `M capture pixels W decompose() { MASK_LARGE_ONLY small source image displayed small }`() {
         // Given
+        val fakeDisplayDp = forge.anInt(min = 10, max = 90)
+        val fakeLabel = forge.anAlphabeticalString()
         val fakeIcon = node(
-            bounds = GlobalBounds(0, 0, 60, 60),
-            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f)
+            bounds = GlobalBounds(0, 0, fakeDisplayDp.toLong(), fakeDisplayDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeDisplayDp * 2f, fakeDisplayDp * 2f)
         )
-        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(198f to 120f)
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(
+            198f to forge.anInt(min = 10, max = 198).toFloat()
+        )
         scene(fakeIcon)
 
         // When
@@ -932,7 +949,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
                 pixelCapturePlaceholderLabelFor = { bounds, _ ->
-                    "Content Image".takeIf {
+                    fakeLabel.takeIf {
                         bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
                             bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
                     }
@@ -948,12 +965,16 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @Test
     fun `M use Compose node density W decompose() { MASK_LARGE_ONLY lower node density masks source }`() {
         // Given - window screenDensity is 2f (150px / 2f = 75dp < 100dp), but Compose node density is 1f (150dp).
+        val fakeDisplayDp = forge.anInt(min = 10, max = 90)
+        val fakeLabel = forge.anAlphabeticalString()
         val fakeThumbnail = node(
-            bounds = GlobalBounds(0, 0, 60, 60),
-            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            bounds = GlobalBounds(0, 0, fakeDisplayDp.toLong(), fakeDisplayDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeDisplayDp * 2f, fakeDisplayDp * 2f),
             density = Density(1f)
         )
-        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(150f to 60f)
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(
+            150f to forge.anInt(min = 10, max = 90).toFloat()
+        )
         scene(fakeThumbnail)
 
         // When
@@ -962,7 +983,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
                 pixelCapturePlaceholderLabelFor = { bounds, _ ->
-                    "Content Image".takeIf {
+                    fakeLabel.takeIf {
                         bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
                             bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
                     }
@@ -972,19 +993,23 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
         // Then
         val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
-        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(placeholder.label).isEqualTo(fakeLabel)
         assertThat(fakeRasterizer.callCount).isZero()
     }
 
     @Test
     fun `M use Compose node density W decompose() { MASK_LARGE_ONLY higher node density captures source }`() {
         // Given - window screenDensity is 2f (240px / 2f = 120dp >= 100dp), but Compose node density is 4f (60dp).
+        val fakeDisplayDp = forge.anInt(min = 10, max = 90)
+        val fakeLabel = forge.anAlphabeticalString()
         val fakeIcon = node(
-            bounds = GlobalBounds(0, 0, 60, 60),
-            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            bounds = GlobalBounds(0, 0, fakeDisplayDp.toLong(), fakeDisplayDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeDisplayDp * 2f, fakeDisplayDp * 2f),
             density = Density(4f)
         )
-        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(240f to 80f)
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(
+            240f to forge.anInt(min = 10, max = 180).toFloat()
+        )
         scene(fakeIcon)
 
         // When
@@ -993,7 +1018,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
                 pixelCapturePlaceholderLabelFor = { bounds, _ ->
-                    "Content Image".takeIf {
+                    fakeLabel.takeIf {
                         bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
                             bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
                     }
@@ -1009,12 +1034,16 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     @Test
     fun `M fall back to window density W decompose() { MASK_LARGE_ONLY non-positive node density }`() {
         // Given - non-positive node density falls back to window screenDensity (2f), so 200px / 2f = 100dp masks.
+        val fakeDisplayDp = forge.anInt(min = 10, max = 90)
+        val fakeLabel = forge.anAlphabeticalString()
         val fakeThumbnail = node(
-            bounds = GlobalBounds(0, 0, 60, 60),
-            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            bounds = GlobalBounds(0, 0, fakeDisplayDp.toLong(), fakeDisplayDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeDisplayDp * 2f, fakeDisplayDp * 2f),
             density = Density(0f)
         )
-        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(200f to 80f)
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(
+            200f to forge.anInt(min = 10, max = 180).toFloat()
+        )
         scene(fakeThumbnail)
 
         // When
@@ -1023,7 +1052,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
             request(
                 imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
                 pixelCapturePlaceholderLabelFor = { bounds, _ ->
-                    "Content Image".takeIf {
+                    fakeLabel.takeIf {
                         bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
                             bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
                     }
@@ -1033,7 +1062,7 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
 
         // Then
         val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
-        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(placeholder.label).isEqualTo(fakeLabel)
         assertThat(fakeRasterizer.callCount).isZero()
     }
 
