@@ -11,6 +11,7 @@ import android.app.Application
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +26,11 @@ import androidx.appcompat.widget.AppCompatSpinner
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
+import com.datadog.android.internal.sessionreplay.composition.CapturedIdentityKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
+import com.datadog.android.internal.sessionreplay.composition.CapturedWireframeKind
+import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
 import com.datadog.android.internal.time.TimeProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
@@ -35,19 +40,29 @@ import com.datadog.android.sessionreplay.forge.ForgeConfigurator
 import com.datadog.android.sessionreplay.internal.TouchPrivacyManager
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedEditTextMapper
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewData
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedViewMapperResult
 import com.datadog.android.sessionreplay.internal.embedded.EmbeddedContentSlotRegistry
+import com.datadog.android.sessionreplay.internal.processor.EnrichedRecord
 import com.datadog.android.sessionreplay.internal.recorder.Recorder
 import com.datadog.android.sessionreplay.internal.recorder.TimeBank
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
+import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.internal.resources.ResourceDataStoreManager
 import com.datadog.android.sessionreplay.internal.storage.RecordWriter
 import com.datadog.android.sessionreplay.internal.storage.ResourcesWriter
 import com.datadog.android.sessionreplay.internal.utils.RumContextProvider
+import com.datadog.android.sessionreplay.internal.utils.SessionReplayRumContext
+import com.datadog.android.sessionreplay.model.MobileSegment
 import com.datadog.android.sessionreplay.recorder.OptionSelectorDetector
+import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.utils.verifyLog
 import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.Forgery
+import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -66,6 +81,8 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -74,8 +91,11 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.util.concurrent.Delayed
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 @Extensions(
     ExtendWith(MockitoExtension::class),
@@ -392,6 +412,61 @@ internal class CompositionPipelineFactoryTest {
     }
 
     @Test
+    fun `M answer as the detector W textDetectorSizeCheck()`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int,
+        @BoolForgery fakeAnswer: Boolean
+    ) {
+        // Given
+        whenever(mockTextDetector.canDetect(fakeWidth, fakeHeight)) doReturn fakeAnswer
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(
+            mockTextDetector,
+            mockSdkCore.internalLogger
+        )
+
+        // When / Then
+        assertThat(testedCheck(fakeWidth, fakeHeight)).isEqualTo(fakeAnswer)
+    }
+
+    @Test
+    fun `M accept every size W textDetectorSizeCheck() {no detector}`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(null, mockSdkCore.internalLogger)
+
+        // When / Then
+        assertThat(testedCheck(fakeWidth, fakeHeight)).isTrue()
+    }
+
+    @Test
+    fun `M refuse the size and log W textDetectorSizeCheck() {the detector throws}`(
+        @IntForgery(min = 1) fakeWidth: Int,
+        @IntForgery(min = 1) fakeHeight: Int
+    ) {
+        // Given
+        whenever(mockTextDetector.canDetect(fakeWidth, fakeHeight)) doThrow IllegalStateException()
+        val testedCheck = DefaultCompositionPipelineFactory.textDetectorSizeCheck(
+            mockTextDetector,
+            mockSdkCore.internalLogger
+        )
+
+        // When
+        val result = testedCheck(fakeWidth, fakeHeight)
+
+        // Then
+        assertThat(result).isFalse()
+        mockSdkCore.internalLogger.verifyLog(
+            InternalLogger.Level.WARN,
+            InternalLogger.Target.MAINTAINER,
+            DefaultCompositionPipelineFactory.TEXT_DETECTOR_SIZE_CHECK_FAILED_MESSAGE,
+            throwableClass = IllegalStateException::class.java,
+            onlyOnce = true
+        )
+    }
+
+    @Test
     fun `M detect what a custom detector detects W optionSelectorDetector()`() {
         // Given
         val stubViewGroup: ViewGroup = mock()
@@ -631,7 +706,255 @@ internal class CompositionPipelineFactoryTest {
         assertThat(result).isNull()
     }
 
-    private inner class ConstructionIsolationFixture(private val fakeSnapshot: CapturedNativeSnapshot) {
+    @Test
+    fun `M wait for quiet-screen admission and recover W resumeRecorders() { settled and deferred captures }`(
+        @StringForgery fakeApplicationId: String,
+        @StringForgery fakeSessionId: String,
+        @StringForgery fakeViewId: String,
+        @StringForgery fakeResourceId: String,
+        @Mock mockFirstBitmap: Bitmap,
+        @Mock mockSecondBitmap: Bitmap,
+        @Mock mockIdentityFactory: CapturedIdentityFactory,
+        @Mock mockExpiryExecutor: ScheduledExecutorService,
+        @Mock mockRecordWriter: RecordWriter,
+        @Mock mockRumContextProvider: RumContextProvider
+    ) {
+        // Given
+        var fakeNowNs = 0L
+        val scheduledTasks = mutableListOf<ClockTask>()
+        val writtenRecords = mutableListOf<EnrichedRecord>()
+        whenever(mockSdkCore.timeProvider.getDeviceElapsedTimeNanos()).thenAnswer { fakeNowNs }
+        whenever(mockSdkCore.createScheduledExecutorService("sr-composition-expiry")).thenReturn(mockExpiryExecutor)
+        doAnswer { invocation ->
+            val task = ClockTask(
+                dueAtNs = fakeNowNs + invocation.getArgument<TimeUnit>(2).toNanos(invocation.getArgument<Long>(1)),
+                runnable = invocation.getArgument(0)
+            )
+            scheduledTasks += task
+            task.future
+        }.whenever(mockExpiryExecutor).schedule(any<Runnable>(), any(), any())
+        whenever(mockRumContextProvider.getRumContext()).thenReturn(
+            SessionReplayRumContext(fakeApplicationId, fakeSessionId, fakeViewId)
+        )
+        doAnswer { invocation ->
+            writtenRecords += invocation.getArgument<EnrichedRecord>(0)
+            null
+        }.whenever(mockRecordWriter).write(any(), any())
+        whenever(mockFirstBitmap.width).thenReturn(100)
+        whenever(mockFirstBitmap.height).thenReturn(100)
+        whenever(mockFirstBitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
+        whenever(mockSecondBitmap.width).thenReturn(100)
+        whenever(mockSecondBitmap.height).thenReturn(100)
+        whenever(mockSecondBitmap.config).thenReturn(Bitmap.Config.ARGB_8888)
+        doAnswer { invocation ->
+            invocation.getArgument<IntArray>(0).fill(0x11223344)
+            null
+        }.whenever(mockSecondBitmap).getPixels(any(), any(), any(), any(), any(), any(), any())
+        whenever(mockBoundTextDetector.canDetect(100, 100)).thenReturn(true)
+        doAnswer { invocation ->
+            invocation.getArgument<(TextDetectionOutcome) -> Unit>(1).invoke(TextDetectionOutcome.Detected(emptyList()))
+            null
+        }.whenever(mockBoundTextDetector).detectTextRegions(any(), any())
+        val fakeSnapshot = pixelFallbackSnapshot(fakeViewId, mockIdentityFactory, mockFirstBitmap, mockSecondBitmap)
+        val fakeFixture = ConstructionIsolationFixture(
+            fakeSnapshot = fakeSnapshot,
+            textDetector = mockTextDetector,
+            recordWriter = mockRecordWriter,
+            rumContextProvider = mockRumContextProvider,
+            onCaptureScheduled = { runnable, delayMs ->
+                scheduledTasks += ClockTask(fakeNowNs + TimeUnit.MILLISECONDS.toNanos(delayMs), runnable)
+            },
+            onCaptureRemoved = { runnable ->
+                scheduledTasks.filter { it.runnable === runnable }.forEach { it.cancelled = true }
+            }
+        )
+        fun drainWork() {
+            while (fakeFixture.fakeConstructionTasks.isNotEmpty() || fakeFixture.fakeCompletionTasks.isNotEmpty()) {
+                while (fakeFixture.fakeConstructionTasks.isNotEmpty()) {
+                    fakeFixture.fakeConstructionTasks.removeFirst().run()
+                }
+                while (fakeFixture.fakeCompletionTasks.isNotEmpty()) {
+                    fakeFixture.fakeCompletionTasks.removeFirst().run()
+                }
+            }
+        }
+        fun advanceToMs(targetMs: Long) {
+            val targetNs = TimeUnit.MILLISECONDS.toNanos(targetMs)
+            while (true) {
+                drainWork()
+                val nextTask = scheduledTasks
+                    .filter { !it.cancelled && !it.ran && it.dueAtNs <= targetNs }
+                    .minByOrNull { it.dueAtNs }
+                    ?: break
+                fakeNowNs = maxOf(fakeNowNs, nextTask.dueAtNs)
+                nextTask.ran = true
+                nextTask.runnable.run()
+            }
+            fakeNowNs = maxOf(fakeNowNs, targetNs)
+            drainWork()
+        }
+
+        // When / Then
+        mockConstruction(ResourceResolver::class.java) { mockResolver, _ ->
+            mockResolver.stub {
+                on { resolveResourceIdFromBitmap(any(), any()) } doAnswer { invocation ->
+                    invocation.getArgument<ResourceResolverCallback>(1).onSuccess(fakeResourceId)
+                }
+            }
+        }.use {
+            fakeFixture.withPipeline { testedPipeline ->
+                testedPipeline.resumeRecorders()
+                advanceToMs(64L)
+                assertThat(writtenRecords).hasSize(1)
+                val firstWireframes = writtenRecords.first().fullSnapshotWireframes()
+                assertThat(firstWireframes.filterIsInstance<MobileSegment.Wireframe.ImageWireframe>()).hasSize(1)
+                assertThat(firstWireframes.filterIsInstance<MobileSegment.Wireframe.PlaceholderWireframe>()).hasSize(1)
+
+                advanceToMs(64L + 299L)
+                assertThat(writtenRecords).hasSize(1)
+                verify(mockBoundTextDetector, never()).detectTextRegions(any(), any())
+
+                advanceToMs(64L + 300L)
+                assertThat(writtenRecords).hasSize(1)
+
+                advanceToMs(64L + 300L + 64L)
+                assertThat(writtenRecords).hasSize(2)
+                val secondWireframes = writtenRecords[1].fullSnapshotWireframes()
+                assertThat(secondWireframes.filterIsInstance<MobileSegment.Wireframe.ImageWireframe>()).hasSize(2)
+                assertThat(secondWireframes.filterIsInstance<MobileSegment.Wireframe.PlaceholderWireframe>()).isEmpty()
+                verify(mockBoundTextDetector).detectTextRegions(eq(mockSecondBitmap), any())
+
+                advanceToMs(64L + 300L + 64L + 10_000L)
+                assertThat(writtenRecords).hasSize(2)
+            }
+        }
+    }
+
+    private fun EnrichedRecord.fullSnapshotWireframes(): List<MobileSegment.Wireframe> =
+        records.filterIsInstance<MobileSegment.MobileRecord.MobileFullSnapshotRecord>().single().data.wireframes
+
+    private fun pixelFallbackSnapshot(
+        scope: String,
+        identityFactory: CapturedIdentityFactory,
+        firstBitmap: Bitmap,
+        secondBitmap: Bitmap
+    ): CapturedNativeSnapshot {
+        val viewScope = RumViewIdentityScope(scope)
+        val windowBounds = CapturedBounds(0, 0, 100, 100)
+        val firstBounds = CapturedBounds(0, 0, 50, 100)
+        val secondBounds = CapturedBounds(50, 0, 50, 100)
+        val windowId = CapturedIdentity(viewScope, CapturedIdentityKind.WINDOW, null, emptyList(), "window", 0L)
+        val firstOwner = CapturedIdentity(viewScope, CapturedIdentityKind.VIEW, null, listOf("window"), "owner-0", 1L)
+        val secondOwner = CapturedIdentity(viewScope, CapturedIdentityKind.VIEW, null, listOf("window"), "owner-1", 2L)
+        val firstImage = firstOwner.copy(
+            kind = CapturedIdentityKind.WIREFRAME,
+            wireframeKind = CapturedWireframeKind.IMAGE,
+            wireId = 1_000L
+        )
+        val secondImage = secondOwner.copy(
+            kind = CapturedIdentityKind.WIREFRAME,
+            wireframeKind = CapturedWireframeKind.IMAGE,
+            wireId = 1_001L
+        )
+        whenever(identityFactory.screenRoot()).thenReturn(
+            CapturedIdentity(viewScope, CapturedIdentityKind.SCREEN_ROOT, null, emptyList(), "screen", 3_000L)
+        )
+        whenever(identityFactory.placeholderWireframe(firstOwner)).thenReturn(
+            firstImage.copy(wireframeKind = CapturedWireframeKind.PLACEHOLDER, wireId = 2_000L)
+        )
+        whenever(identityFactory.placeholderWireframe(secondOwner)).thenReturn(
+            secondImage.copy(wireframeKind = CapturedWireframeKind.PLACEHOLDER, wireId = 2_001L)
+        )
+        val window = CapturedNativeWindow(
+            screenDensity = 1f,
+            views = listOf(
+                CapturedNativeView(
+                    identity = windowId,
+                    parentIndex = -1,
+                    bounds = windowBounds,
+                    alpha = 1.0,
+                    viewData = CapturedViewData.Mapped(CapturedViewMapperResult.None),
+                    clipToBounds = false,
+                    explicitClip = null,
+                    childPaddingClip = null
+                ),
+                CapturedNativeView(
+                    identity = firstOwner,
+                    parentIndex = 0,
+                    bounds = firstBounds,
+                    alpha = 1.0,
+                    viewData = CapturedViewData.Mapped(
+                        CapturedViewMapperResult.Wireframes(
+                            CapturedWireframe.Pixel(firstImage, firstBounds, resource = PixelResource.Unresolved)
+                        )
+                    ),
+                    clipToBounds = false,
+                    explicitClip = null,
+                    childPaddingClip = null
+                ),
+                CapturedNativeView(
+                    identity = secondOwner,
+                    parentIndex = 0,
+                    bounds = secondBounds,
+                    alpha = 1.0,
+                    viewData = CapturedViewData.Mapped(
+                        CapturedViewMapperResult.Wireframes(
+                            CapturedWireframe.Pixel(secondImage, secondBounds, resource = PixelResource.Unresolved)
+                        )
+                    ),
+                    clipToBounds = false,
+                    explicitClip = null,
+                    childPaddingClip = null
+                )
+            )
+        )
+        return CapturedNativeSnapshot(
+            timestamp = 1L,
+            scope = viewScope,
+            windows = listOf(window),
+            viewportSize = CapturedViewportSize(100L, 100L),
+            pendingPixelCaptures = listOf(
+                PendingPixelCapture(firstImage, firstOwner, firstBitmap, skipsTextDetection = true),
+                PendingPixelCapture(secondImage, secondOwner, secondBitmap)
+            ),
+            identityFactory = identityFactory
+        )
+    }
+
+    private class ClockTask(
+        val dueAtNs: Long,
+        val runnable: Runnable
+    ) {
+        var cancelled: Boolean = false
+        var ran: Boolean = false
+        val future: ScheduledFuture<*> = object : ScheduledFuture<Unit> {
+            override fun cancel(mayInterruptIfRunning: Boolean): Boolean {
+                cancelled = true
+                return true
+            }
+
+            override fun isCancelled(): Boolean = cancelled
+
+            override fun isDone(): Boolean = ran || cancelled
+
+            override fun get() = Unit
+
+            override fun get(timeout: Long, unit: TimeUnit) = Unit
+
+            override fun getDelay(unit: TimeUnit): Long = 0L
+
+            override fun compareTo(other: Delayed): Int = 0
+        }
+    }
+
+    private inner class ConstructionIsolationFixture(
+        private val fakeSnapshot: CapturedNativeSnapshot,
+        private val textDetector: TextDetector? = null,
+        private val recordWriter: RecordWriter = mock(),
+        private val rumContextProvider: RumContextProvider = mock(),
+        private val onCaptureScheduled: ((Runnable, Long) -> Unit)? = null,
+        private val onCaptureRemoved: ((Runnable) -> Unit)? = null
+    ) {
         val fakeConstructionTasks = ArrayDeque<Runnable>()
         val fakeCompletionTasks = ArrayDeque<Runnable>()
         private val fakeCaptureTasks = ArrayDeque<Runnable>()
@@ -667,6 +990,7 @@ internal class CompositionPipelineFactoryTest {
         fun withPipeline(block: (Recorder) -> Unit) {
             val testedFactory = createFactory(
                 dynamicOptimizationEnabled = false,
+                textDetector = textDetector,
                 snapshotProducerFactory = { _, _ -> CapturedSnapshotProducer { fakeSnapshot } }
             )
             mockStatic(Looper::class.java).use { fakeLooper ->
@@ -679,18 +1003,24 @@ internal class CompositionPipelineFactoryTest {
                             true
                         }
                         on { postDelayed(any<Runnable>(), any()) } doAnswer { invocation ->
-                            if (invocation.getArgument<Long>(1) < 1_000L) {
-                                fakeCaptureTasks.addLast(invocation.getArgument(0))
+                            val delayMs = invocation.getArgument<Long>(1)
+                            if (delayMs < 1_000L) {
+                                val runnable = invocation.getArgument<Runnable>(0)
+                                onCaptureScheduled?.invoke(runnable, delayMs) ?: fakeCaptureTasks.addLast(runnable)
                             }
                             true
+                        }
+                        on { removeCallbacks(any<Runnable>()) } doAnswer { invocation ->
+                            onCaptureRemoved?.invoke(invocation.getArgument(0))
+                            Unit
                         }
                     }
                 }.use { fakeHandlers ->
                     val testedPipeline = testedFactory.create(
                         mock<ResourceDataStoreManager>(),
                         mock<ResourcesWriter>(),
-                        mock<RecordWriter>(),
-                        mock<RumContextProvider>(),
+                        recordWriter,
+                        rumContextProvider,
                         mockApplication,
                         mock<EmbeddedContentSlotRegistry>()
                     )

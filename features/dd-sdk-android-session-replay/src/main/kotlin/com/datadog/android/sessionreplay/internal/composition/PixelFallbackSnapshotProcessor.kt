@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.collection.LruCache
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedChild
@@ -20,49 +21,68 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.CancellationAwareCallback
+import com.datadog.android.sessionreplay.internal.recorder.resources.BitmapSignatureGenerator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Resolves each [PendingPixelCapture] whose wireframe survived construction: text-region
- * masking (fails closed to a placeholder when text presence can't be verified), then hash/encode/
- * dedup/register via the existing [ResourceResolver] pipeline. Only ever replaces the exact
- * wireframes/child-references its own pending captures produced - everything else in the snapshot
- * passes through untouched.
- *
- * The [TextDetector] is optional third-party code, so neither its failures nor the data it reports can
- * leave a capture unresolved or upload unmasked pixels: a detector that throws before reporting a
- * result, or does not complete within [DETECTION_BUDGET_PERCENT] of the time left when processing
- * starts, resolves that capture to a placeholder, and the rest of the snapshot still completes. Only
- * the first result a detector reports counts, even if it throws afterwards. A detection that has no
- * chance of being used is not acted on: once the generation has expired or been accepted,
- * [CaptureGenerationContext] invalidates every [CaptureWorkToken] this processor created, and a result
- * arriving then is neither masked nor encoded. A cooperative detector can skip stale work or stop
- * between inference steps. A call that blocks still holds the thread processing the snapshot: the
- * timeout ends its capture and the captures waiting behind it, but the captures that skip
- * detection start when it returns, and the snapshot is dropped at the generation deadline if that is later.
+ * Masks and resolves pixel captures, falling back when text presence cannot be verified.
+ * Late results may warm the cache without changing an already-completed capture.
  */
 internal class PixelFallbackSnapshotProcessor(
     private val resourceResolver: ResourceResolver,
     private val textDetector: TextDetector?,
     private val internalLogger: InternalLogger,
     private val detectionTimeoutScheduler: CaptureTaskScheduler,
+    private val recaptureTrigger: RecaptureTrigger,
+    private val inFlightDetections: InFlightDetections,
+    private val detectionAdmission: DetectionAdmission,
+    private val signatureGenerator: BitmapSignatureGenerator = FullBitmapSignatureGenerator(),
     private val canvasWrapper: CanvasWrapper = CanvasWrapper(internalLogger)
 ) : CapturedSnapshotProcessor {
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
+    private val resolvedContent = LruCache<Long, String>(MAX_REMEMBERED_CONTENT_SIZE)
+
+    @Suppress("UnsafeThirdPartyFunctionCall") // The size is positive.
+    private val unverifiableContent = LruCache<Long, Boolean>(MAX_REMEMBERED_CONTENT_SIZE)
+
+    // Preserve retry requests that arrive while another retry is pending.
+    private val retryRecaptureLock = Any()
+    private var retryRecaptureRequested = false
+    private var retryRecaptureMissed = false
+    private var lastRetryContent: Long? = null
+    private val lastSettledCount = AtomicInteger(0)
+    private val unsettledCapturesRemain = AtomicBoolean(false)
+
+    // Late results share a recapture until the next snapshot starts.
+    private val rememberedRecapturePending = AtomicBoolean(false)
 
     override fun process(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
+        rememberedRecapturePending.set(false)
         val pending = request.capturesInSnapshot()
+        detectionAdmission.snapshotStarted(pending.size)
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
+            if (pending.isEmpty()) {
+                synchronized(retryRecaptureLock) {
+                    retryRecaptureRequested = false
+                    retryRecaptureMissed = false
+                    lastRetryContent = null
+                }
+                lastSettledCount.set(0)
+                unsettledCapturesRemain.set(false)
+            }
             callback.onProcessed(
                 SnapshotProcessingResult.Completed(request.generation.id, request.snapshot as CapturedFullSnapshot)
             )
@@ -70,9 +90,10 @@ internal class PixelFallbackSnapshotProcessor(
         }
 
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
+        val content = SnapshotContent(pending.size)
         val remaining = AtomicInteger(pending.size)
         val onCaptureDone: () -> Unit = {
-            if (remaining.decrementAndGet() == 0) finish(request, outcomes, callback)
+            if (remaining.decrementAndGet() == 0) finish(request, outcomes, content, callback)
         }
 
         val resolutions = pending.mapNotNull { capture ->
@@ -81,7 +102,7 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token) { outcome ->
+            CaptureResolution(capture, identityFactory, token, content) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
@@ -110,11 +131,60 @@ internal class PixelFallbackSnapshotProcessor(
         }
     }
 
+    private fun requestRetryRecapture() {
+        val request = synchronized(retryRecaptureLock) {
+            if (retryRecaptureRequested) {
+                retryRecaptureMissed = true
+                false
+            } else {
+                retryRecaptureRequested = true
+                true
+            }
+        }
+        if (request) recaptureTrigger.requestRecapture()
+    }
+
+    private fun allowRetryRecapture(retryForProgress: Boolean) {
+        val request = synchronized(retryRecaptureLock) {
+            val retry = retryRecaptureMissed || retryForProgress
+            retryRecaptureRequested = retry
+            retryRecaptureMissed = false
+            retry
+        }
+        if (request) recaptureTrigger.requestRecapture()
+    }
+
     private fun finish(
         request: SnapshotProcessingRequest,
         outcomes: Map<Long, PixelOutcome>,
+        content: SnapshotContent,
         callback: SnapshotProcessingCallback
     ) {
+        if (request.generation.isActive()) {
+            var settled = 0
+            var retryable = 0
+            outcomes.values.forEach { outcome ->
+                when (outcome.state) {
+                    OutcomeState.SETTLED -> settled++
+                    OutcomeState.RETRYABLE -> retryable++
+                    OutcomeState.NON_RETRYABLE -> Unit
+                }
+            }
+            unsettledCapturesRemain.set(retryable > 0)
+            val progressed = settled > lastSettledCount.getAndSet(settled)
+            val changed = synchronized(retryRecaptureLock) {
+                val signature = content.signature()
+                val changed = signature != null && signature != lastRetryContent
+                if (signature != null) lastRetryContent = signature
+                changed
+            }
+            val detectedChangedContent = changed && content.hasNewResult.get()
+            if (detectedChangedContent || progressed || retryable == 0) {
+                allowRetryRecapture(retryForProgress = settled > 0 && retryable > 0)
+            } else if (settled > 0) {
+                requestRetryRecapture()
+            }
+        }
         val resolvedSnapshot = applyOutcomes(request.snapshot as CapturedFullSnapshot, outcomes)
         callback.onProcessed(SnapshotProcessingResult.Completed(request.generation.id, resolvedSnapshot))
     }
@@ -183,70 +253,157 @@ internal class PixelFallbackSnapshotProcessor(
         )
     }
 
-    /**
-     * Resolves one [PendingPixelCapture] to exactly one [PixelOutcome], whichever of the detector's
-     * callback, a failure or the detection timeout comes first. Those race from different threads, so
-     * [stage] is the only state and each of its changes is a single compare-and-set: whoever makes the
-     * change owns the outcome.
-     */
+    @Suppress("TooManyFunctions") // The steps of one capture's resolution, which share its state.
     private inner class CaptureResolution(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
-        private val onOutcome: (PixelOutcome) -> Unit
-    ) {
+        private val content: SnapshotContent,
+        onOutcome: (PixelOutcome) -> Unit
+    ) : InFlightDetections.Follower {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
         private val stage = AtomicReference(if (capture.skipsTextDetection) Stage.RESOLVING else Stage.PENDING)
+        private val detectionReported = AtomicBoolean(false)
 
         private lateinit var bitmap: Bitmap
 
+        // Only the thread entering DONE accesses this receiver, which otherwise retains the whole snapshot.
+        private var onOutcome: ((PixelOutcome) -> Unit)? = onOutcome
+
+        @Volatile
+        private var started: InFlightDetections.Detection? = null
+
+        @Volatile
+        private var waitingFor: InFlightDetections.Detection? = null
+
+        @Volatile
+        private var followedSignature: Long? = null
+
         fun start() {
-            if (!token.isValid()) {
-                failClosed()
-                return
-            }
-            val rendered = capture.bitmap ?: capture.renderBitmap?.invoke(token)
-            if (rendered == null || !token.isValid()) {
-                failClosed()
-                return
-            }
+            val rendered = resolveInputBitmap() ?: return
             bitmap = rendered
             val detector = textDetector
             when {
-                !token.isValid() -> failClosed()
-                capture.skipsTextDetection -> resolveBitmap()
-                detector == null -> failClosed()
+                capture.skipsTextDetection -> if (token.isValid()) {
+                    content.record(capture.wireframeIdentity.wireId, signature = null)
+                    encode(signature = null, forThisCapture = true)
+                } else {
+                    failClosed()
+                }
+
+                detector == null -> {
+                    content.record(capture.wireframeIdentity.wireId, signature = null)
+                    failClosed(OutcomeState.NON_RETRYABLE)
+                }
                 else -> detect(detector)
             }
         }
 
-        // Also ends a capture that has not started, so that it never calls the detector after the deadline.
-        fun failClosedIfUndetected() {
-            if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
-                onOutcome(failedOutcome())
+        private fun resolveInputBitmap(): Bitmap? {
+            capture.bitmap?.let { return it }
+            val deferred = if (token.isValid()) capture.renderBitmap?.invoke(token) else null
+            return when {
+                !token.isValid() -> {
+                    failClosed()
+                    null
+                }
+
+                deferred == null -> {
+                    content.record(capture.wireframeIdentity.wireId, signature = null)
+                    failClosed(OutcomeState.NON_RETRYABLE)
+                    null
+                }
+
+                else -> deferred
             }
         }
 
+        fun failClosedIfUndetected() {
+            if (advance(Stage.PENDING, Stage.DONE) || advance(Stage.DETECTING, Stage.DONE)) {
+                waitingFor?.unfollow(this)
+                deliver(failedOutcome())
+            }
+        }
+
+        override fun onEnded(resourceId: String?) {
+            if (!advance(Stage.DETECTING, Stage.RESOLVING)) return
+            if (resourceId != null && token.isValid()) {
+                content.hasNewResult.set(true)
+                resolve(PixelOutcome.Resolved(resourceId))
+            } else if (token.isValid() && isUnverifiable(followedSignature)) {
+                content.hasNewResult.set(true)
+                failClosed(OutcomeState.SETTLED)
+            } else {
+                failClosed()
+            }
+        }
+
+        // Expired captures can still warm the cache; sign the pixels before masking mutates them.
         private fun detect(detector: TextDetector) {
-            if (!advance(Stage.PENDING, Stage.DETECTING)) return
+            advance(Stage.PENDING, Stage.DETECTING)
+            if (guarded(DETECTION_FAILED_MESSAGE) { detector.canDetect(bitmap.width, bitmap.height) } != true) {
+                content.record(capture.wireframeIdentity.wireId, signature = null)
+                failClosed(OutcomeState.NON_RETRYABLE)
+                return
+            }
+            val signature = signatureGenerator.generateSignature(bitmap)
+            content.record(capture.wireframeIdentity.wireId, signature)
+
+            @Suppress("UnsafeThirdPartyFunctionCall") // The caches are bounded and their keys are never null.
+            val remembered = signature?.let { resolvedContent.get(it) }
+
+            when {
+                remembered != null ->
+                    if (advance(Stage.DETECTING, Stage.RESOLVING)) resolve(PixelOutcome.Resolved(remembered))
+
+                isUnverifiable(signature) -> failClosed(OutcomeState.SETTLED)
+
+                signature != null && !detectionAdmission.admits(signature) -> failClosed(OutcomeState.NON_RETRYABLE)
+
+                signature == null || startsDetection(signature) -> callDetector(detector, signature)
+            }
+        }
+
+        private fun callDetector(detector: TextDetector, signature: Long?) {
+            val detectorReturned = AtomicBoolean(false)
             val called = guarded(DETECTION_FAILED_MESSAGE) {
                 val onComplete = object : CancellationAwareCallback<TextDetectionOutcome> {
-                    override fun shouldStop(): Boolean = !needsDetection()
+                    override fun shouldStop(): Boolean = signature == null && !needsDetection()
 
                     override fun invoke(result: TextDetectionOutcome) {
-                        onDetection(result)
+                        onDetection(result, signature, ranToTheEnd = detectorReturned.get())
                     }
                 }
                 detector.detectTextRegions(bitmap, onComplete)
             }
-            if (called == null) failClosedIfUndetected()
+            detectorReturned.set(true)
+            if (called == null) {
+                if (!detectionReported.get()) started?.end(resourceId = null)
+                failClosedIfUndetected()
+            }
+        }
+
+        private fun startsDetection(signature: Long): Boolean {
+            followedSignature = signature
+            return when (val joined = inFlightDetections.join(signature, this)) {
+                is InFlightDetections.Joined.Leads -> {
+                    started = joined.detection
+                    true
+                }
+
+                is InFlightDetections.Joined.Follows -> {
+                    waitingFor = joined.detection
+                    if (stage.get() == Stage.DONE) joined.detection.unfollow(this)
+                    false
+                }
+            }
         }
 
         private fun needsDetection(): Boolean = stage.get() == Stage.DETECTING && token.isValid()
 
-        private fun onDetection(detection: TextDetectionOutcome) {
-            if (!advance(Stage.DETECTING, Stage.RESOLVING)) {
+        private fun onDetection(detection: TextDetectionOutcome, signature: Long?, ranToTheEnd: Boolean) {
+            if (!detectionReported.compareAndSet(false, true)) {
                 internalLogger.log(
                     level = InternalLogger.Level.WARN,
                     target = InternalLogger.Target.MAINTAINER,
@@ -255,57 +412,116 @@ internal class PixelFallbackSnapshotProcessor(
                 )
                 return
             }
-            resolveDetection(detection)
+            if (detection is TextDetectionOutcome.Unverifiable && signature != null) {
+                @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                unverifiableContent.put(signature, true)
+                content.hasNewResult.set(true)
+            }
+            if (advance(Stage.DETECTING, Stage.RESOLVING) && token.isValid()) {
+                resolveDetection(detection, signature)
+            } else {
+                failClosed()
+                remember(detection, signature)
+            }
+            // Async failures may free a slot; successful results request recapture after encoding.
+            if (ranToTheEnd && detection !is TextDetectionOutcome.Detected && unsettledCapturesRemain.get()) {
+                requestRetryRecapture()
+            }
         }
 
-        private fun resolveDetection(detection: TextDetectionOutcome) {
-            if (!token.isValid()) {
-                failClosed()
-                return
-            }
+        private fun resolveDetection(detection: TextDetectionOutcome, signature: Long?) {
             when (detection) {
-                is TextDetectionOutcome.Unavailable -> failClosed()
+                is TextDetectionOutcome.Unavailable -> failDetection()
+                is TextDetectionOutcome.Unverifiable -> failDetection(
+                    if (signature != null) OutcomeState.SETTLED else OutcomeState.NON_RETRYABLE
+                )
+
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(bitmap, detection.regions)) resolveBitmap() else failClosed()
+                    if (maskRegions(bitmap, detection.regions)) {
+                        encode(signature, forThisCapture = true)
+                    } else {
+                        failDetection()
+                    }
             }
         }
 
-        private fun resolveBitmap() {
-            if (!token.isValid()) {
-                failClosed()
+        private fun remember(detection: TextDetectionOutcome, signature: Long?) {
+            if (signature != null && detection is TextDetectionOutcome.Detected &&
+                maskRegions(bitmap, detection.regions)
+            ) {
+                encode(signature, forThisCapture = false)
+            } else {
+                started?.end(resourceId = null)
+            }
+        }
+
+        private fun encode(signature: Long?, forThisCapture: Boolean) {
+            if (signature == null && !token.isValid()) {
+                started?.end(resourceId = null)
+                if (forThisCapture) failClosed()
                 return
             }
             resourceResolver.resolveResourceIdFromBitmap(
                 bitmap,
                 object : ResourceResolverCallback {
                     override fun onSuccess(resourceId: String) {
-                        resolve(PixelOutcome.Resolved(resourceId))
+                        if (signature != null) {
+                            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded; neither argument is null.
+                            resolvedContent.put(signature, resourceId)
+                        }
+                        if (forThisCapture && signature != null) content.hasNewResult.set(true)
+                        started?.end(resourceId)
+                        if (forThisCapture) {
+                            resolve(PixelOutcome.Resolved(resourceId))
+                        } else if (rememberedRecapturePending.compareAndSet(false, true)) {
+                            recaptureTrigger.requestRecapture()
+                        }
                     }
 
                     override fun onFailure() {
-                        failClosed()
+                        started?.end(resourceId = null)
+                        if (forThisCapture) failClosed()
                     }
                 }
             )
         }
 
-        private fun failClosed() {
-            resolve(failedOutcome())
+        private fun isUnverifiable(signature: Long?): Boolean {
+            if (signature == null) return false
+            @Suppress("UnsafeThirdPartyFunctionCall") // The cache is bounded and the key is non-null.
+            return unverifiableContent.get(signature) != null
         }
 
-        private fun failedOutcome(): PixelOutcome = when (capture.failure) {
-            PixelFailure.PLACEHOLDER -> PixelOutcome.Placeholder(
-                identityFactory.placeholderWireframe(capture.ownerIdentity),
-                capture.placeholderBounds
-            )
-
-            PixelFailure.OMIT -> PixelOutcome.Omitted()
+        private fun failDetection(state: OutcomeState = OutcomeState.RETRYABLE) {
+            failClosed(state)
+            started?.end(resourceId = null)
         }
+
+        private fun failClosed(state: OutcomeState = OutcomeState.RETRYABLE) {
+            resolve(failedOutcome(state))
+        }
+
+        private fun failedOutcome(state: OutcomeState = OutcomeState.RETRYABLE): PixelOutcome =
+            when (capture.failure) {
+                PixelFailure.PLACEHOLDER -> PixelOutcome.Placeholder(
+                    identityFactory.placeholderWireframe(capture.ownerIdentity),
+                    capture.placeholderBounds,
+                    state
+                )
+
+                PixelFailure.OMIT -> PixelOutcome.Omitted(state)
+            }
 
         private fun resolve(outcome: PixelOutcome) {
             @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts this non-null stage.
             val previous = stage.getAndSet(Stage.DONE)
-            if (previous != Stage.DONE) onOutcome(outcome)
+            if (previous != Stage.DONE) deliver(outcome)
+        }
+
+        private fun deliver(outcome: PixelOutcome) {
+            val receiver = onOutcome ?: return
+            onOutcome = null
+            receiver(outcome)
         }
 
         @Suppress("UnsafeThirdPartyFunctionCall") // AtomicReference accepts these non-null stages.
@@ -362,11 +578,40 @@ internal class PixelFallbackSnapshotProcessor(
     // RESOLVING has its result, or never needed one, and is left to encode; DONE has its outcome.
     private enum class Stage { PENDING, DETECTING, RESOLVING, DONE }
 
-    private sealed interface PixelOutcome {
-        data class Resolved(val resourceId: String) : PixelOutcome
-        data class Placeholder(val identity: CapturedIdentity, val bounds: CapturedBounds?) : PixelOutcome
+    // A timeout can finish before signing; incomplete content must not reopen the retry gate.
+    private class SnapshotContent(private val captureCount: Int) {
+        val hasNewResult = AtomicBoolean(false)
+        private var combined = captureCount.toLong()
+        private val recorded = AtomicInteger(0)
 
-        class Omitted : PixelOutcome
+        fun record(wireId: Long, signature: Long?) {
+            // Captures start serially; observing every record publishes the combined value to completion threads.
+            combined = (combined * HASH_MULTIPLIER + wireId) * HASH_MULTIPLIER + (signature ?: Long.MIN_VALUE)
+            recorded.incrementAndGet()
+        }
+
+        fun signature(): Long? = if (recorded.get() == captureCount) combined else null
+
+        private companion object {
+            const val HASH_MULTIPLIER = 31L
+        }
+    }
+
+    private enum class OutcomeState { SETTLED, RETRYABLE, NON_RETRYABLE }
+
+    private sealed interface PixelOutcome {
+        val state: OutcomeState
+
+        data class Resolved(val resourceId: String) : PixelOutcome {
+            override val state: OutcomeState get() = OutcomeState.SETTLED
+        }
+        data class Placeholder(
+            val identity: CapturedIdentity,
+            val bounds: CapturedBounds?,
+            override val state: OutcomeState = OutcomeState.RETRYABLE
+        ) : PixelOutcome
+
+        class Omitted(override val state: OutcomeState = OutcomeState.RETRYABLE) : PixelOutcome
     }
 
     internal companion object {
@@ -381,7 +626,9 @@ internal class PixelFallbackSnapshotProcessor(
         internal const val MASKING_FAILED_MESSAGE =
             "Painting the detected text regions failed; the pixel capture is replaced by a placeholder"
         internal const val IGNORED_DETECTION_MESSAGE =
-            "Text detection completed more than once or too late; the extra result is ignored"
+            "Text detection completed more than once; the extra result is ignored"
+
+        private const val MAX_REMEMBERED_CONTENT_SIZE = 200
     }
 }
 

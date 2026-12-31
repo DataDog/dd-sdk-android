@@ -15,19 +15,17 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import java.util.concurrent.ScheduledExecutorService
 
 /**
- * The [TextDetector] that
- * [com.datadog.android.sessionreplay.textdetection.TextDetectionExtensionSupport] hands to a Session
- * Replay configuration. A configuration is built before any SDK core exists and can be used by
- * several, so this holds no thread, no network and no counter: each pipeline calls [withExecutor] with
- * its core's executor, logger and clock, and the host application's assets, and gets a [DbTextDetector]
- * with state of its own. Used
- * without that, it finds no text, which resolves to [TextDetectionOutcome.Unavailable].
+ * Stateless configuration placeholder; [withExecutor] creates a detector per SDK core.
+ * [canDetect] mirrors the bound detector so refused captures can skip rasterization.
  */
 internal class UnboundDbTextDetector : TextDetector {
 
     override fun detectTextRegions(bitmap: Bitmap, onComplete: (TextDetectionOutcome) -> Unit) {
         onComplete(TextDetectionOutcome.Unavailable)
     }
+
+    override fun canDetect(widthPx: Int, heightPx: Int): Boolean =
+        DbTextDetector.fitsPixelLimit(widthPx, heightPx, DbTextDetector.DEFAULT_MAX_PIXELS)
 
     override fun withExecutor(
         executor: ScheduledExecutorService,
