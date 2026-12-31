@@ -52,7 +52,8 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
-    internal val flagsConfiguration: FlagsConfiguration
+    internal val flagsConfiguration: FlagsConfiguration,
+    private val providedProcessLifecycleMonitor: ProcessLifecycleMonitor? = null
 ) : StorageBackedFeature, TrackingConsentProviderCallback {
 
     @Volatile
@@ -83,7 +84,7 @@ internal class FlagsFeature(
 
     // Timers pause in deep sleep, so the clients recheck their served flags when the app returns to the foreground.
     @Volatile
-    private var processLifecycle: Pair<Application, ProcessLifecycleMonitor>? = null
+    private var processLifecycle: Pair<ProcessLifecycleMonitor, ProcessLifecycleMonitor.Callback>? = null
 
     internal val signingContext = if (flagsConfiguration.responseSigning.mode == ResponseSigningMode.OFF) {
         null
@@ -187,9 +188,10 @@ internal class FlagsFeature(
         // Signing off keeps its earlier lifecycle and registers no foreground monitor.
         val signingApplication = if (signingContext != null) appContext as? Application else null
         signingApplication?.let { application ->
-            val monitor = ProcessLifecycleMonitor(ForegroundCallback { checkServedFlags() })
-            application.registerActivityLifecycleCallbacks(monitor)
-            processLifecycle = application to monitor
+            val monitor = providedProcessLifecycleMonitor ?: ProcessLifecycleMonitor.getOrRegister(application)
+            val callback = ForegroundCallback { checkServedFlags() }
+            monitor.addCallback(callback)
+            processLifecycle = monitor to callback
         }
         signingContext?.let {
             it.start()
@@ -230,7 +232,7 @@ internal class FlagsFeature(
 
     override fun onStop() {
         signingContext?.stop()
-        processLifecycle?.let { (application, monitor) -> application.unregisterActivityLifecycleCallbacks(monitor) }
+        processLifecycle?.let { (monitor, callback) -> monitor.removeCallback(callback) }
         processLifecycle = null
         dataWriter = NoOpRecordWriter()
         isInitialized = false // Allow re-initialization if feature is restarted

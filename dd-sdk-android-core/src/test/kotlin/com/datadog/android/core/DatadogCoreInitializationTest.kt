@@ -98,6 +98,9 @@ internal class DatadogCoreInitializationTest {
     @Mock
     lateinit var mockUploadExecutor: ScheduledThreadPoolExecutor
 
+    @Mock
+    lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
+
     private lateinit var mockExecutorServiceFactory: FlushableExecutorService.Factory
     private lateinit var mockRemoteConfigServiceFactory: RemoteConfigService.Factory
 
@@ -143,6 +146,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(fakeConfiguration.copy(crashReportsEnabled = crashReportsEnabled))
@@ -180,6 +184,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -211,7 +216,8 @@ internal class DatadogCoreInitializationTest {
             testedCore = DatadogCore(
                 appContext.mockInstance,
                 fakeInstanceId,
-                fakeInstanceName
+                fakeInstanceName,
+                processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
             ).apply {
                 initialize(fakeConfiguration.copy(env = invalidEnvName))
             }
@@ -235,7 +241,8 @@ internal class DatadogCoreInitializationTest {
             testedCore = DatadogCore(
                 appContext.mockInstance,
                 fakeInstanceId,
-                fakeInstanceName
+                fakeInstanceName,
+                processLifecycleMonitorProvider = { mockProcessLifecycleMonitor }
             )
                 .apply {
                     initialize(fakeConfiguration.copy(env = invalidEnvName))
@@ -254,6 +261,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(fakeConfiguration)
@@ -277,6 +285,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -305,6 +314,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -334,6 +344,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -362,6 +373,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -421,6 +433,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(configuration)
@@ -469,6 +482,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(fakeConfiguration.copy(additionalConfig = mapOf(Datadog.DD_SOURCE_TAG to source)))
@@ -487,6 +501,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -507,6 +522,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -527,6 +543,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(fakeConfiguration.copy(additionalConfig = customAttributes.nonNullData))
@@ -545,6 +562,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -567,6 +585,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -589,6 +608,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -611,6 +631,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(fakeConfiguration.copy(additionalConfig = customAttributes.nonNullData))
@@ -629,6 +650,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -651,6 +673,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -676,6 +699,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -701,6 +725,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory
         ).apply {
             initialize(
@@ -723,6 +748,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -757,6 +783,7 @@ internal class DatadogCoreInitializationTest {
                 appContext.mockInstance,
                 fakeInstanceId,
                 fakeInstanceName,
+                processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
                 executorServiceFactory = mockExecutorServiceFactory,
                 remoteConfigServiceFactory = { _, _, _, _, _, _, _, mode ->
                     capturedMode = mode
@@ -786,6 +813,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -812,6 +840,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -832,15 +861,15 @@ internal class DatadogCoreInitializationTest {
     }
 
     @Test
-    fun `M unregister RC lifecycle monitor W stop() { remoteConfigurationId set }`(
+    fun `M remove the RC lifecycle callback W stop() { remoteConfigurationId set }`(
         @StringForgery fakeRemoteConfigurationId: String
     ) {
-        // Given — crashReportsEnabled=false ensures a stable unregister count:
-        // processLifecycleMonitor (1) + rcLifecycleMonitor (1) = 2 total.
+        // Given
         testedCore = DatadogCore(
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -857,14 +886,11 @@ internal class DatadogCoreInitializationTest {
         // When
         testedCore.stop()
 
-        // Then — exactly 2 unregister calls: processLifecycleMonitor + rcLifecycleMonitor.
-        // Exactly one wraps a RemoteConfigLifecycleCallback.
-        argumentCaptor<Application.ActivityLifecycleCallbacks> {
-            verify(appContext.mockInstance, times(2))
-                .unregisterActivityLifecycleCallbacks(capture())
-            val rcMonitors = allValues.filterIsInstance<ProcessLifecycleMonitor>()
-                .filter { it.callback is RemoteConfigLifecycleCallback }
-            assertThat(rcMonitors).hasSize(1)
+        // Then
+        argumentCaptor<ProcessLifecycleMonitor.Callback> {
+            verify(mockProcessLifecycleMonitor, times(2)).addCallback(capture())
+            val rcCallback = allValues.filterIsInstance<RemoteConfigLifecycleCallback>().single()
+            verify(mockProcessLifecycleMonitor).removeCallback(rcCallback)
         }
     }
 
@@ -879,6 +905,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = { _, _, fetcher, _, _, _, _, _ ->
                 capturedFetcher = fetcher
@@ -902,7 +929,7 @@ internal class DatadogCoreInitializationTest {
     }
 
     @Test
-    fun `M not register RC lifecycle monitor W setupRemoteConfiguration() { secondary process }`(
+    fun `M not add an RC lifecycle callback W setupRemoteConfiguration() { secondary process }`(
         @StringForgery fakeRemoteConfigurationId: String
     ) {
         // Given
@@ -910,6 +937,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -924,9 +952,9 @@ internal class DatadogCoreInitializationTest {
             )
         }
 
-        // Then — secondary processes should not register a RC lifecycle monitor.
+        // Then — secondary processes should not add an RC lifecycle callback.
         // Checked directly on the field to avoid captor ambiguity with calls from initialize().
-        assertThat(testedCore.rcLifecycleMonitor).isNull()
+        assertThat(testedCore.rcLifecycleCallback).isNull()
     }
 
     @Test
@@ -940,6 +968,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -963,6 +992,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeInstanceId,
             fakeInstanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {
@@ -1075,6 +1105,7 @@ internal class DatadogCoreInitializationTest {
             appContext.mockInstance,
             fakeStorageInstanceId,
             instanceName,
+            processLifecycleMonitorProvider = { mockProcessLifecycleMonitor },
             executorServiceFactory = mockExecutorServiceFactory,
             remoteConfigServiceFactory = mockRemoteConfigServiceFactory
         ).apply {

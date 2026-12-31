@@ -164,7 +164,8 @@ internal class RumFeature(
         DatadogLateCrashReporter(it)
     },
     private val buildSdkVersionProvider: BuildSdkVersionProvider = BuildSdkVersionProvider.DEFAULT,
-    private val handler: Handler = Handler(Looper.getMainLooper())
+    private val handler: Handler = Handler(Looper.getMainLooper()),
+    private val providedProcessLifecycleMonitor: ProcessLifecycleMonitor? = null
 ) : StorageBackedFeature, FeatureEventReceiver, HeatmapIdentifierRegistryProvider {
 
     internal var dataWriter: DataWriter<Any> = NoOpDataWriter()
@@ -196,6 +197,24 @@ internal class RumFeature(
     internal var debugActivityLifecycleListener: UiRumDebugListener? = null
     internal var frameStatesAggregator: Application.ActivityLifecycleCallbacks? = null
     internal var processLifecycleMonitor: ProcessLifecycleMonitor? = null
+
+    internal val processLifecycleCallback = object : ProcessLifecycleMonitor.Callback {
+        @MainThread
+        override fun onStarted() {
+            // also called when the callback is added, which can be before Rum.enable() registers the monitor
+            if (GlobalRumMonitor.isRegistered(sdkCore)) {
+                (GlobalRumMonitor.get(sdkCore) as? AdvancedRumMonitor)?.checkSessionExpiry()
+            }
+            timeseriesCollector.onUiVisible()
+        }
+
+        @MainThread
+        override fun onStopped() = timeseriesCollector.onUiHidden()
+
+        override fun onResumed() = Unit
+        override fun onPaused() = Unit
+    }
+
     internal var sessionListener: RumSessionListener = NoOpRumSessionListener()
 
     internal var schedulerExecutorService: ScheduledExecutorService = NoOpScheduledExecutorService()
@@ -327,7 +346,7 @@ internal class RumFeature(
             }
         }
 
-        (appContext as? Application)?.registerProcessLifecycleMonitor()
+        (appContext as? Application)?.addProcessLifecycleCallback()
 
         initRumAppStartupDetector()
 
@@ -358,22 +377,10 @@ internal class RumFeature(
         )
     }
 
-    private fun Application.registerProcessLifecycleMonitor() {
-        processLifecycleMonitor = ProcessLifecycleMonitor(
-            object : ProcessLifecycleMonitor.Callback {
-                @MainThread
-                override fun onStarted() {
-                    (GlobalRumMonitor.get(sdkCore) as? AdvancedRumMonitor)?.checkSessionExpiry()
-                    timeseriesCollector.onUiVisible()
-                }
-
-                @MainThread
-                override fun onStopped() = timeseriesCollector.onUiHidden()
-
-                override fun onResumed() = Unit
-                override fun onPaused() = Unit
-            }
-        ).also { registerActivityLifecycleCallbacks(it) }
+    private fun Application.addProcessLifecycleCallback() {
+        val monitor = providedProcessLifecycleMonitor ?: ProcessLifecycleMonitor.getOrRegister(this)
+        monitor.addCallback(processLifecycleCallback)
+        processLifecycleMonitor = monitor
     }
 
     private fun Application.initializeFrameStatesAggregator(listeners: List<FrameStateListener>) {
@@ -434,9 +441,7 @@ internal class RumFeature(
         unregisterTrackingStrategies(appContext)
 
         timeseriesCollector = NoOpTimeseriesCollector()
-        processLifecycleMonitor?.let {
-            (appContext as? Application)?.unregisterActivityLifecycleCallbacks(it)
-        }
+        processLifecycleMonitor?.removeCallback(processLifecycleCallback)
         processLifecycleMonitor = null
         disableDebugging()
         (GlobalRumMonitor.get(sdkCore) as? AdvancedRumMonitor)?.stop()

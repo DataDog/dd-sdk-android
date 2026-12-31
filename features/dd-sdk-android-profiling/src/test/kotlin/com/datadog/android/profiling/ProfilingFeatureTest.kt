@@ -6,6 +6,7 @@
 
 package com.datadog.android.profiling
 
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageInfo
@@ -20,6 +21,7 @@ import com.datadog.android.core.metrics.MethodCallSamplingRate
 import com.datadog.android.core.sampling.DeterministicSampler
 import com.datadog.android.internal.FeatureContextKeys
 import com.datadog.android.internal.data.SharedPreferencesStorage
+import com.datadog.android.internal.lifecycle.ProcessLifecycleMonitor
 import com.datadog.android.internal.profiling.ProfilerEvent
 import com.datadog.android.internal.profiling.ProfilingAnrDetectedEvent
 import com.datadog.android.internal.profiling.ProfilingContext
@@ -36,6 +38,7 @@ import com.datadog.android.profiling.forge.Configurator
 import com.datadog.android.profiling.internal.Profiler
 import com.datadog.android.profiling.internal.ProfilerCallback
 import com.datadog.android.profiling.internal.ProfilingFeature
+import com.datadog.android.profiling.internal.ProfilingLifecycleCallback
 import com.datadog.android.profiling.internal.ProfilingRequestFactory
 import com.datadog.android.profiling.internal.ProfilingStartReason
 import com.datadog.android.profiling.internal.ProfilingStorage
@@ -90,12 +93,14 @@ import org.mockito.kotlin.doNothing
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.isA
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import java.io.File
@@ -130,6 +135,9 @@ internal class ProfilingFeatureTest {
 
     @Mock
     private lateinit var mockContext: Context
+
+    @Mock
+    private lateinit var mockProcessLifecycleMonitor: ProcessLifecycleMonitor
 
     @Mock
     private lateinit var mockService: ProfilingManager
@@ -894,6 +902,42 @@ internal class ProfilingFeatureTest {
         // Then
         verify(mockPendingTriggerProfiles).stop()
         assertThat(testedFeature.pendingTriggerProfiles).isInstanceOf(NoOpPendingTriggerProfiles::class.java)
+    }
+
+    @Test
+    fun `M add a profiling lifecycle callback W onInitialize() { application context }`() {
+        // Given
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
+
+        // When
+        testedFeature.onInitialize(mockApplicationContext())
+
+        // Then
+        verify(mockProcessLifecycleMonitor).addCallback(isA<ProfilingLifecycleCallback>())
+    }
+
+    @Test
+    fun `M reuse the lifecycle monitor W onStop() + onInitialize()`() {
+        // Given
+        testedFeature = createFeatureWithProcessLifecycleMonitor()
+        val mockApplication = mockApplicationContext()
+        testedFeature.onInitialize(mockApplication)
+
+        // When
+        testedFeature.onStop()
+        testedFeature.onInitialize(mockApplication)
+        testedFeature.onStop()
+
+        // Then
+        val callbacks = argumentCaptor<ProcessLifecycleMonitor.Callback>()
+        inOrder(mockProcessLifecycleMonitor) {
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.firstValue)
+            verify(mockProcessLifecycleMonitor).addCallback(callbacks.capture())
+            verify(mockProcessLifecycleMonitor).removeCallback(callbacks.secondValue)
+        }
+        assertThat(callbacks.secondValue).isNotSameAs(callbacks.firstValue)
+        verifyNoMoreInteractions(mockProcessLifecycleMonitor)
     }
 
     @Test
@@ -2571,6 +2615,19 @@ internal class ProfilingFeatureTest {
         testedFeature.onInitialize(mockContext)
         testedFeature.dataWriter = mockDataWriter
         testedFeature.quotaChecker = mockQuotaChecker
+    }
+
+    private fun createFeatureWithProcessLifecycleMonitor() = ProfilingFeature(
+        mockSdkCore,
+        fakeConfiguration,
+        mockProfiler,
+        providedProcessLifecycleMonitor = mockProcessLifecycleMonitor
+    )
+
+    private fun mockApplicationContext(): Application = mock {
+        on { packageManager } doReturn mockPackageManager
+        on { getSystemService(ProfilingManager::class.java) } doReturn mockService
+        on { getSharedPreferences(any(), any()) } doReturn mockSharedPreferences
     }
 
     // Collects withContext callbacks instead of running them, as the production context executor
