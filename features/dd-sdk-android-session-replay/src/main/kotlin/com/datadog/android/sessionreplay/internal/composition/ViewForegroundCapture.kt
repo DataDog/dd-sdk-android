@@ -58,7 +58,11 @@ internal class ViewForegroundCapture(
             null
         }
         val provider = if (view.clipToOutline) view.outlineProvider else null
-        val outline = provider?.let { readOutline(view, it) ?: return null }
+        val outline = when (val result = provider?.let { readOutline(view, it) } ?: ViewOutlineClip.Result.None) {
+            is ViewOutlineClip.Result.Clip -> result.clip
+            ViewOutlineClip.Result.None -> null
+            ViewOutlineClip.Result.Unsupported -> return null
+        }
         return if (solidColor != null) {
             captureSolid(view, context, identity, bounds, solidColor, outline)
         } else {
@@ -126,7 +130,7 @@ internal class ViewForegroundCapture(
 
     @UiThread
     @Suppress("TooGenericExceptionCaught") // The outline provider is app code.
-    private fun readOutline(view: View, provider: ViewOutlineProvider): ViewOutlineClip? = try {
+    private fun readOutline(view: View, provider: ViewOutlineProvider): ViewOutlineClip.Result = try {
         ViewOutlineClip.read(view, provider, buildSdkVersionProvider)
     } catch (e: Exception) {
         internalLogger.log(
@@ -136,7 +140,7 @@ internal class ViewForegroundCapture(
             e,
             onlyOnce = true
         )
-        null
+        ViewOutlineClip.Result.Unsupported
     }
 
     private fun ViewOutlineClip.toShapeBounds(view: View, viewBounds: CapturedBounds): CapturedBounds? {

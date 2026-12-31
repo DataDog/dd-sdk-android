@@ -41,6 +41,7 @@ import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.FloatForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
+import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -139,6 +140,7 @@ internal class ViewForegroundCaptureTest {
         )
         val fakeScaledContext = fakeContext.copy(viewScale = 2f, bounds = CapturedBounds(10, 20, 100, 80))
         mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.canClip()).thenReturn(true)
             whenever(outline.getRect(any())).thenAnswer {
                 val rect = it.getArgument<Rect>(0)
                 rect.left = 10
@@ -1277,7 +1279,9 @@ internal class ViewForegroundOutlineCaptureTest {
     fun `M omit an uncapturable foreground W capture { outline has no readable rectangle }`() {
         // Given
         whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
-        mockConstruction(Outline::class.java).use { outlines ->
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.canClip()).thenReturn(true)
+        }.use { outlines ->
             // When
             val result = testedCapture.capture(stubView, fakeContext.copy(imagePrivacy = ImagePrivacy.MASK_NONE))
 
@@ -1285,6 +1289,54 @@ internal class ViewForegroundOutlineCaptureTest {
             assertThat(result).isNull()
             verify(mockProvider).getOutline(stubView, outlines.constructed().single())
             verifyNoInteractions(mockPixelCapture, mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M capture unclipped W capture { outline is empty }`() {
+        // Given
+        val mockWireframe: CapturedWireframe = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockPixelCapture.captureDecoration(any(), any(), any(), any(), any())).thenAnswer {
+            it.getArgument<() -> Bitmap?>(4).invoke()
+            mockWireframe
+        }
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.isEmpty).thenReturn(true)
+            whenever(outline.canClip()).thenReturn(true)
+        }.use { outlines ->
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            assertThat(checkNotNull(result).wireframe).isSameAs(mockWireframe)
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verify(mockRasterizer).rasterize(stubView)
+            verify(mockRasterizer, never()).rasterize(any(), any())
+        }
+    }
+
+    @Test
+    fun `M capture unclipped W capture { outline cannot clip }`() {
+        // Given
+        val mockWireframe: CapturedWireframe = mock()
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockPixelCapture.captureDecoration(any(), any(), any(), any(), any())).thenAnswer {
+            it.getArgument<() -> Bitmap?>(4).invoke()
+            mockWireframe
+        }
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.isEmpty).thenReturn(false)
+            whenever(outline.canClip()).thenReturn(false)
+        }.use { outlines ->
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            assertThat(checkNotNull(result).wireframe).isSameAs(mockWireframe)
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verify(mockRasterizer).rasterize(stubView)
+            verify(mockRasterizer, never()).rasterize(any(), any())
         }
     }
 
@@ -1322,6 +1374,31 @@ internal class ViewForegroundOutlineCaptureTest {
             verify(mockColorResolver).resolve(stubColorDrawable)
             verify(mockProvider).getOutline(stubView, outlines.constructed().single())
             verify(mockIdentityFactory, never()).placeholderWireframe(any())
+            verifyNoInteractions(mockPixelCapture, mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M omit foreground and log once W capture { outline provider throws }`(
+        @StringForgery fakeErrorMessage: String
+    ) {
+        // Given
+        val fakeError = IllegalStateException(fakeErrorMessage)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockProvider.getOutline(any(), any())).thenThrow(fakeError)
+        mockConstruction(Outline::class.java).use {
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            assertThat(result).isNull()
+            mockInternalLogger.verifyLog(
+                InternalLogger.Level.WARN,
+                InternalLogger.Target.MAINTAINER,
+                "Failed to read foreground outline",
+                throwable = fakeError,
+                onlyOnce = true
+            )
             verifyNoInteractions(mockPixelCapture, mockRasterizer)
         }
     }

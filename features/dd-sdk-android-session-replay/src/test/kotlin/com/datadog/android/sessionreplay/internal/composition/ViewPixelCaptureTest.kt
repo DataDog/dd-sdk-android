@@ -851,6 +851,7 @@ internal class ViewPixelCaptureTest {
         mockStatic(Bitmap::class.java).use { fakeBitmaps ->
             fakeBitmaps.`when`<Bitmap> { Bitmap.createBitmap(100, 50, Bitmap.Config.ARGB_8888) }.thenReturn(mock())
             mockConstruction(Outline::class.java) { mockOutline, _ ->
+                whenever(mockOutline.canClip()).thenReturn(true)
                 whenever(mockOutline.getRect(any())).thenAnswer {
                     it.getArgument<Rect>(0).set(10, 5, 90, 45)
                     true

@@ -200,8 +200,14 @@ internal class DefaultViewRasterizer(
         var bitmap: Bitmap? = null
         return try {
             val outlineProvider = if (view.clipToOutline) view.outlineProvider else null
-            val outlineClip = outlineProvider?.let {
-                ViewOutlineClip.read(view, it, buildSdkVersionProvider)?.toPath() ?: return null
+            val outlineClip = when (
+                val result = outlineProvider?.let {
+                    ViewOutlineClip.read(view, it, buildSdkVersionProvider)
+                } ?: ViewOutlineClip.Result.None
+            ) {
+                is ViewOutlineClip.Result.Clip -> result.clip.toPath()
+                ViewOutlineClip.Result.None -> null
+                ViewOutlineClip.Result.Unsupported -> return null
             }
             val sourceWidth = transform?.pixelBounds?.width?.toInt() ?: view.width
             val sourceHeight = transform?.pixelBounds?.height?.toInt() ?: view.height

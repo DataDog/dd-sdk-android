@@ -22,18 +22,34 @@ internal class ViewOutlineClip private constructor(val bounds: Rect, val radius:
         addRoundRect(RectF(bounds), radius, radius, Path.Direction.CW)
     }
 
+    sealed interface Result {
+        class Clip(val clip: ViewOutlineClip) : Result
+
+        object None : Result
+
+        object Unsupported : Result
+    }
+
     companion object {
         // Outline only exposes rectangles and rounded rectangles through the public geometry getters.
         @UiThread
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned outline and rect; the caller guards the app provider.
-        fun read(view: View, provider: ViewOutlineProvider, sdkVersion: BuildSdkVersionProvider): ViewOutlineClip? {
-            if (!sdkVersion.isAtLeastN) return null
+        fun read(view: View, provider: ViewOutlineProvider, sdkVersion: BuildSdkVersionProvider): Result {
+            if (!sdkVersion.isAtLeastN) return Result.Unsupported
             val outline = Outline()
             provider.getOutline(view, outline)
-            val bounds = Rect()
-            val isRect = outline.getRect(bounds)
-            val radius = outline.radius
-            return if (isRect && radius.isFinite() && radius >= 0f) ViewOutlineClip(bounds, radius) else null
+            return if (outline.isEmpty || !outline.canClip()) {
+                Result.None
+            } else {
+                val bounds = Rect()
+                val isRect = outline.getRect(bounds)
+                val radius = outline.radius
+                if (isRect && radius.isFinite() && radius >= 0f) {
+                    Result.Clip(ViewOutlineClip(bounds, radius))
+                } else {
+                    Result.Unsupported
+                }
+            }
         }
     }
 }

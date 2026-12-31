@@ -87,7 +87,13 @@ internal class ForegroundCaptureTest {
             }
             stubView.outlineProvider = provider
             stubView.clipToOutline = true
-            val clip = checkNotNull(ViewOutlineClip.read(stubView, provider, BuildSdkVersionProvider.DEFAULT))
+            val clip = (
+                ViewOutlineClip.read(
+                    stubView,
+                    provider,
+                    BuildSdkVersionProvider.DEFAULT
+                ) as ViewOutlineClip.Result.Clip
+                ).clip
             val testedRasterizer = DefaultViewForegroundRasterizer(InternalLogger.UNBOUND)
 
             // When
