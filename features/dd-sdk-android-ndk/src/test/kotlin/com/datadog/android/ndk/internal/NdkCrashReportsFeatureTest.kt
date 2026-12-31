@@ -10,9 +10,11 @@ import android.content.Context
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.core.InternalSdkCore
 import com.datadog.android.privacy.TrackingConsent
+import com.datadog.tools.unit.getFieldValue
 import com.datadog.tools.unit.setFieldValue
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -45,12 +47,16 @@ class NdkCrashReportsFeatureTest {
     @Mock
     lateinit var mockSdkCore: InternalSdkCore
 
+    @Mock
+    lateinit var mockInternalLogger: InternalLogger
+
     @TempDir
     lateinit var tempDir: File
 
     @BeforeEach
     fun `set up`() {
         whenever(mockSdkCore.timeProvider) doReturn mock()
+        whenever(mockSdkCore.internalLogger) doReturn mockInternalLogger
         testedFeature = NdkCrashReportsFeature(mockSdkCore)
     }
 
@@ -88,15 +94,47 @@ class NdkCrashReportsFeatureTest {
         testedFeature.setFieldValue("nativeLibraryLoaded", true)
 
         // WHEN
-        try {
-            testedFeature.onInitialize(mockContext)
-        } catch (e: UnsatisfiedLinkError) {
-            // Do nothing. Just to avoid the NDK linkage error.
-        }
+        assertDoesNotThrow { testedFeature.onInitialize(mockContext) }
 
         // THEN
         val ndkCrashDirectory = File(tempDir, NdkCrashReportsFeature.NDK_CRASH_REPORTS_FOLDER)
         assertThat(ndkCrashDirectory.exists()).isTrue()
+        assertThat(
+            testedFeature.getFieldValue<Boolean, NdkCrashReportsFeature>("nativeLibraryLoaded")
+        ).isFalse()
+    }
+
+    @Test
+    fun `M disable native integration W onStop { native call fails }`() {
+        // Given
+        testedFeature.setFieldValue("nativeLibraryLoaded", true)
+
+        // When
+        assertDoesNotThrow { testedFeature.onStop() }
+
+        // Then
+        assertThat(
+            testedFeature.getFieldValue<Boolean, NdkCrashReportsFeature>("nativeLibraryLoaded")
+        ).isFalse()
+    }
+
+    @Test
+    fun `M disable native integration W onConsentUpdated { native call fails }`() {
+        // Given
+        testedFeature.setFieldValue("nativeLibraryLoaded", true)
+
+        // When
+        assertDoesNotThrow {
+            testedFeature.onConsentUpdated(
+                TrackingConsent.PENDING,
+                TrackingConsent.GRANTED
+            )
+        }
+
+        // Then
+        assertThat(
+            testedFeature.getFieldValue<Boolean, NdkCrashReportsFeature>("nativeLibraryLoaded")
+        ).isFalse()
     }
 
     @ParameterizedTest
@@ -111,11 +149,7 @@ class NdkCrashReportsFeatureTest {
         whenever(mockSdkCore.internalLogger) doReturn mock()
 
         // WHEN
-        try {
-            testedFeature.onInitialize(mockContext)
-        } catch (e: UnsatisfiedLinkError) {
-            // Do nothing. Just to avoid the NDK linkage error.
-        }
+        assertDoesNotThrow { testedFeature.onInitialize(mockContext) }
 
         // THEN
         val ndkCrashDirectory = File(tempDir, NdkCrashReportsFeature.NDK_CRASH_REPORTS_FOLDER)
@@ -136,11 +170,7 @@ class NdkCrashReportsFeatureTest {
         testedFeature.setFieldValue("nativeLibraryLoaded", true)
 
         // WHEN
-        try {
-            testedFeature.onInitialize(mockContext)
-        } catch (e: UnsatisfiedLinkError) {
-            // Do nothing. Just to avoid the NDK linkage error.
-        }
+        assertDoesNotThrow { testedFeature.onInitialize(mockContext) }
 
         // THEN
         val ndkCrashDirectory = File(tempDir, NdkCrashReportsFeature.NDK_CRASH_REPORTS_FOLDER)

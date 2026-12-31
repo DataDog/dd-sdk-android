@@ -37,6 +37,7 @@ plugins {
 android {
 
     defaultConfig {
+        consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
