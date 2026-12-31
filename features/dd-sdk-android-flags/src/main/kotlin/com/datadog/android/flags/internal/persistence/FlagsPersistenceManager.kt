@@ -12,6 +12,10 @@ import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.api.storage.datastore.DataStoreWriteCallback
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.ExperimentationOptOutMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
 import com.datadog.android.flags.internal.model.FlagKeyObfuscation
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -26,6 +30,7 @@ internal class FlagsPersistenceManager(
     experimentationOptOutMode: ExperimentationOptOutMode = ExperimentationOptOutMode.DISABLED,
     private val responseSigningCacheScope: String? = null,
     observeSigning: Boolean = false,
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger(),
     onStateLoaded: (FlagsStateEntry?) -> Unit
 ) {
     private val serializer = FlagsStateSerializer(internalLogger)
@@ -79,6 +84,11 @@ internal class FlagsPersistenceManager(
             callback = object : DataStoreReadCallback<FlagsStateEntry> {
                 override fun onSuccess(dataStoreContent: DataStoreContent<FlagsStateEntry>?) {
                     val loadedState = dataStoreContent?.data
+                    if (loadedState == null) {
+                        debugLogger.event(FlagsDebugEvent.CACHE_READ_COMPLETED) {
+                            mapOf(FlagsDebugField.CACHE to DEBUG_CACHE_NAME, "outcome" to "miss")
+                        }
+                    }
                     onStateLoaded(loadedState)
                 }
 
@@ -88,6 +98,9 @@ internal class FlagsPersistenceManager(
                         InternalLogger.Target.MAINTAINER,
                         { "No persisted flags state found or failed to load" }
                     )
+                    debugLogger.event(FlagsDebugEvent.CACHE_READ_FAILED) {
+                        mapOf(FlagsDebugField.CACHE to DEBUG_CACHE_NAME)
+                    }
                     onStateLoaded(null)
                 }
             }
@@ -95,6 +108,8 @@ internal class FlagsPersistenceManager(
     }
 
     companion object {
+        internal const val DEBUG_CACHE_NAME = "assignments"
+
         // The OBSERVE namespace comes before "state-", so no client name can produce an OBSERVE key.
         internal fun stateKey(
             instanceName: String,

@@ -22,7 +22,13 @@ import com.datadog.android.flags.FlagsResponseSigningException
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
 import com.datadog.android.flags.internal.FlagsStateManager
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
 import com.datadog.android.flags.internal.diagnostics.UUIDv7Generator
+import com.datadog.android.flags.internal.diagnostics.debugFields
+import com.datadog.android.flags.internal.diagnostics.debugName
 import com.datadog.android.flags.internal.model.PrecomputedAssignments
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Fetch
@@ -168,6 +174,8 @@ private class InitializationCompletion(private var callback: EvaluationContextCa
  * @param expireAfterMs the maximum age of served flags from their request; null is no limit
  * @param ageCheckScheduler schedules the proof expiry and the expireAfter and staleAfter checks of the served flags
  * @param staleAfterMs the age of served flags from their request after which they are stale; null is no limit
+ * @param instanceId the provider instance ID sent with each request
+ * @param debugLogger writes the context, fetch and installation steps as debug records
  */
 // Each step of the fetch, install and completion lifecycle is a separate function.
 @Suppress("TooManyFunctions", "LargeClass")
@@ -189,13 +197,15 @@ internal class EvaluationsManager(
     private val unsupportedSigningError: Throwable? = null,
     private val expireAfterMs: Long? = null,
     private val ageCheckScheduler: InitializationTimeoutScheduler = initializationTimeoutScheduler,
-    private val staleAfterMs: Long? = null
+    private val staleAfterMs: Long? = null,
+    private val instanceId: String =
+        UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString(),
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
 ) {
-    private val instanceId = UUIDv7Generator.generate(sdkCore.timeProvider.getDeviceTimestampMillis()).toString()
     private val fetchSequence = AtomicLong(0)
     private val didStartInitialization = AtomicBoolean(false)
     private val initializationTerminalLock = experimentationOptOut.stateLock
-    private val effects = EvaluationEffects(initializationTerminalLock, internalLogger)
+    private val effects = EvaluationEffects(initializationTerminalLock, internalLogger, debugLogger)
     private var currentState: FlagsClientState = FlagsClientState.NotReady
 
     // Changes with every state transition, so a clock step can tell whether it still owns the state.
@@ -298,6 +308,14 @@ internal class EvaluationsManager(
             null
         }
         if (rejection != null) {
+            if (rejection is FlagsInvalidContextException) {
+                debugLogger.event(FlagsDebugEvent.CONTEXT_INVALID) {
+                    mapOf(
+                        FlagsDebugField.CONTEXT to request.context.debugFields(),
+                        FlagsDebugField.REASON to ExperimentationOptOut.INVALID_CONTEXT_MESSAGE
+                    )
+                }
+            }
             synchronized(initializationTerminalLock) {
                 ifCurrent(request) { enqueueState(FlagsClientState.Error(rejection)) }
                 enqueueCompletion(InitializationResult(callback), rejection)
@@ -412,6 +430,11 @@ internal class EvaluationsManager(
                 } else {
                     null
                 }
+                if (datadogContext == null) {
+                    debugLogger.event(FlagsDebugEvent.FETCH_FAILED) {
+                        mapOf(FlagsDebugField.REASON to "sdk_context_unavailable")
+                    }
+                }
                 // The React Native bridge requires original flag names, which encoded data omits.
                 val supportsObfuscation = datadogContext?.source == "android"
                 internalLogger.log(
@@ -505,7 +528,13 @@ internal class EvaluationsManager(
         } else {
             precomputeMapper.map(body, experimentationOptOut, redactErrors = true)
         }
-        return assignments?.takeIf { it.obfuscation == null || supportsObfuscation }
+        if (assignments?.obfuscation != null && !supportsObfuscation) {
+            debugLogger.event(FlagsDebugEvent.CONFIGURATION_REJECTED) {
+                mapOf(FlagsDebugField.REASON to "obfuscated_keys_unsupported")
+            }
+            return null
+        }
+        return assignments
     }
 
     // Keep proof, cancellation and context gates atomic with installation.
@@ -613,6 +642,7 @@ internal class EvaluationsManager(
                                 // By default, a proof that expired before installation is Stale at once, never Ready.
                                 completeInstallation(
                                     request,
+                                    assignments,
                                     installation,
                                     outcome,
                                     if (expired) FlagsClientState.Stale else FlagsClientState.Ready
@@ -1003,6 +1033,10 @@ internal class EvaluationsManager(
                 InternalLogger.Target.MAINTAINER,
                 { "Successfully processed context ${context.targetingKey} with ${assignments.flags.size} flags" }
             )
+        } else {
+            debugLogger.event(FlagsDebugEvent.CONFIGURATION_DISCARDED) {
+                mapOf(FlagsDebugField.REASON to "superseded", FlagsDebugField.CONTEXT to context.debugFields())
+            }
         }
     }
 
@@ -1022,7 +1056,7 @@ internal class EvaluationsManager(
             assignments.observeFullEvaluationData,
             requestTime
         )
-        completeInstallation(request, installation, takeCompletion(initializationCompletion, callback))
+        completeInstallation(request, assignments, installation, takeCompletion(initializationCompletion, callback))
     }
 
     // Callers hold initializationTerminalLock. With signing, the initialization deadline still applies to the newer
@@ -1076,6 +1110,7 @@ internal class EvaluationsManager(
     // Callers hold initializationTerminalLock and checked that the request is current.
     private fun completeInstallation(
         request: ExperimentationOptOut.Request,
+        assignments: PrecomputedAssignments?,
         installation: FlagsInstallation,
         result: InitializationResult?,
         state: FlagsClientState = FlagsClientState.Ready
@@ -1086,6 +1121,11 @@ internal class EvaluationsManager(
         // A response whose request is already past expireAfter is neither cached nor served.
         if (flagsRepository.isExpired()) {
             val error = FlagsExpiredException()
+            effects.enqueue {
+                debugLogger.event(FlagsDebugEvent.CONFIGURATION_DISCARDED) {
+                    mapOf(FlagsDebugField.REASON to "expired", FlagsDebugField.CONTEXT to request.context.debugFields())
+                }
+            }
             effects.enqueue { installation.complete {} }
             if (!isExpiredError(currentState)) enqueueState(FlagsClientState.Error(error))
             enqueueCompletion(result, error)
@@ -1096,14 +1136,19 @@ internal class EvaluationsManager(
         val installedState = if (ageStale) FlagsClientState.Stale else state
         // A Stale fallback from the initialization timeout already reported Stale: do not report it twice.
         val repeatedStale = installedState == FlagsClientState.Stale && currentState == FlagsClientState.Stale
+        val previousState = currentState
         setStateLocked(installedState)
         servedFlags = true
         // New flags start a new expiry and stale episode. The installation logs staleAfter itself.
         expiryPublished = false
         staleLogged = ageStale
+        effects.enqueue { debugLogger.logInstalled(request.context, assignments, installedState) }
         effects.enqueue {
             installation.complete {
-                if (!repeatedStale) effects.notifySafely { flagStateManager.updateState(installedState) }
+                if (!repeatedStale) {
+                    debugLogger.logStateChange(previousState, installedState)
+                    effects.notifySafely { flagStateManager.updateState(installedState) }
+                }
                 complete(result, installedState)
             }
         }
@@ -1132,6 +1177,9 @@ internal class EvaluationsManager(
                 val error = FlagsInitializationTimeoutException(timeoutMs)
                 synchronized(initializationTerminalLock) {
                     val claim = completion.claimDeadline() ?: return@synchronized null
+                    effects.enqueue {
+                        debugLogger.event(FlagsDebugEvent.FETCH_TIMEOUT) { mapOf("timeoutMs" to timeoutMs) }
+                    }
                     // With signing, the cache scope follows the latest context, so an older request's cache is not a
                     // fallback for the newer one.
                     val latestContextScoped = signing != null || experimentationOptOut.enabled ||
@@ -1208,8 +1256,10 @@ internal class EvaluationsManager(
         // A cache that the load already retired has no timer: check it when a request starts, unless its expiry is
         // already published.
         val checkRetiredCache = state == FlagsClientState.Reconciling && !servedFlags && !isExpiredError(currentState)
+        val previousState = currentState
         setStateLocked(state)
         if (state == FlagsClientState.Ready || state == FlagsClientState.Stale) servedFlags = true
+        effects.enqueue { debugLogger.logStateChange(previousState, state) }
         effects.enqueue { flagStateManager.updateState(state) }
         // Every path that publishes the expiry comes here, so each episode logs it once.
         if (isExpiredError(state) && !expiryPublished) {
@@ -1371,5 +1421,32 @@ internal class EvaluationsManager(
         private const val INVALID_RESPONSE_MESSAGE = "Unable to read the feature flags response."
         private const val NETWORK_REQUEST_FAILED_MESSAGE =
             "Unable to fetch feature flags. Please check your network connection."
+    }
+}
+
+// The previous state comes from the manager: reading it from the state holder takes the holder lock.
+private fun FlagsDebugLogger.logStateChange(previousState: FlagsClientState, state: FlagsClientState) {
+    event(FlagsDebugEvent.PROVIDER_STATE_CHANGED) {
+        mapOf(
+            "previousState" to previousState.debugName(),
+            FlagsDebugField.STATE to state.debugName(),
+            FlagsDebugField.ERROR to (state as? FlagsClientState.Error)?.error
+        )
+    }
+}
+
+private fun FlagsDebugLogger.logInstalled(
+    context: EvaluationContext,
+    assignments: PrecomputedAssignments?,
+    state: FlagsClientState
+) {
+    event(FlagsDebugEvent.CONFIGURATION_INSTALLED) {
+        mapOf(
+            "source" to "network",
+            FlagsDebugField.CONTEXT to context.debugFields(),
+            FlagsDebugField.FLAG_COUNT to assignments?.flags?.size,
+            "obfuscated" to (assignments?.obfuscation != null),
+            FlagsDebugField.STATE to state.debugName()
+        )
     }
 }

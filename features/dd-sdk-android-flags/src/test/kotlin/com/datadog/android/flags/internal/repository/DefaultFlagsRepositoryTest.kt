@@ -13,6 +13,8 @@ import com.datadog.android.api.storage.datastore.DataStoreReadCallback
 import com.datadog.android.core.persistence.datastore.DataStoreContent
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.internal.aggregation.EvaluationPrivacy
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
 import com.datadog.android.flags.internal.model.FlagEvaluationSnapshot
 import com.datadog.android.flags.internal.model.FlagsStateEntry
 import com.datadog.android.flags.internal.model.PrecomputedFlag
@@ -22,6 +24,7 @@ import com.datadog.android.flags.internal.selection.FlagSelectionCanonicalizer
 import com.datadog.android.flags.internal.selection.FlagSelectionResult
 import com.datadog.android.flags.model.EvaluationContext
 import com.datadog.android.flags.model.ResolutionReason
+import com.datadog.android.flags.utils.capturedDetails
 import com.datadog.android.flags.utils.forge.ForgeConfigurator
 import com.datadog.android.internal.time.TimeProvider
 import fr.xgouchet.elmyr.Forge
@@ -69,6 +72,9 @@ internal class DefaultFlagsRepositoryTest {
 
     @Mock
     lateinit var mockInternalLogger: InternalLogger
+
+    @Mock
+    lateinit var mockDebugLogger: FlagsDebugLogger
 
     @Mock
     lateinit var mockDataStore: DataStoreHandler
@@ -801,9 +807,64 @@ internal class DefaultFlagsRepositoryTest {
             mockDataStore,
             flagSelection,
             expireAfter = expireAfter,
-            staleAfter = staleAfter
+            staleAfter = staleAfter,
+            debugLogger = mockDebugLogger
         )
         return callback
+    }
+
+    @Test
+    fun `M write the skipped reason W persistence load {state from another flag selection}`(forge: Forge) {
+        // Given
+        val callback = preparePersistenceLoad(forge, CanonicalFlagSelection(listOf("mobile"), listOf("checkout-*")))
+        val fakeEntry = FlagsStateEntry(testContext, singleFlagMap, forge.aLong(min = 1L))
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), fakeEntry))
+
+        // Then
+        assertThat(testedRepository.hasConfiguration()).isFalse()
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("flag_selection_changed")
+        assertThat(details["flagCount"]).isEqualTo(singleFlagMap.size)
+    }
+
+    @Test
+    fun `M write the skipped reason W persistence load {state from another signing cache scope}`(forge: Forge) {
+        // Given
+        val callback = preparePersistenceLoad(forge)
+        val fakeEntry = FlagsStateEntry(
+            testContext,
+            singleFlagMap,
+            forge.aLong(min = 1L),
+            responseSigningCacheScope = forge.anAlphabeticalString()
+        )
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), fakeEntry))
+
+        // Then
+        assertThat(testedRepository.hasConfiguration()).isFalse()
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("skipped")
+        assertThat(details["reason"]).isEqualTo("signing_scope_changed")
+    }
+
+    @Test
+    fun `M write the loaded outcome W persistence load {eligible state}`(forge: Forge) {
+        // Given
+        val callback = preparePersistenceLoad(forge)
+        val fakeEntry = FlagsStateEntry(testContext, singleFlagMap, forge.aLong(min = 1L))
+
+        // When
+        callback.onSuccess(DataStoreContent(forge.anInt(), fakeEntry))
+
+        // Then
+        assertThat(testedRepository.hasConfiguration()).isTrue()
+        val details = mockDebugLogger.capturedDetails(FlagsDebugEvent.CACHE_READ_COMPLETED)
+        assertThat(details["outcome"]).isEqualTo("loaded")
+        assertThat(details["reason"]).isNull()
     }
 
     // region hasConfiguration

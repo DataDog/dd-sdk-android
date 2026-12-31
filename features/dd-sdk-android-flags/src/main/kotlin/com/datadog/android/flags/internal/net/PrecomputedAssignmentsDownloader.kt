@@ -11,6 +11,10 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.flags.ResponseSigningFailureReason
 import com.datadog.android.flags.ResponseSigningMode
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugEvent
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugField
+import com.datadog.android.flags.internal.diagnostics.FlagsDebugLogger
+import com.datadog.android.flags.internal.diagnostics.NoOpFlagsDebugLogger
 import com.datadog.android.flags.internal.evaluation.AssignmentAuthorization
 import com.datadog.android.flags.internal.model.AssignmentAuthorizationErrorResponse
 import com.datadog.android.flags.internal.model.PrecomputedAssignmentsRequest.Diagnostics
@@ -25,6 +29,8 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.Buffer
+import org.json.JSONObject
 import java.io.IOException
 
 /**
@@ -34,12 +40,16 @@ import java.io.IOException
  * @param internalLogger Logger for error and debug messages
  * @param requestFactory Factory for creating precomputed assignments requests
  * @param signing optional signing verification state; null for clients that did not opt in
+ * @param customEndpointConfigured true when the customer set the endpoint. Its path can hold credentials.
+ * @param debugLogger writes the requests and their outcomes as debug records, without credential values
  */
 internal class PrecomputedAssignmentsDownloader(
     private val callFactory: Call.Factory,
     private val internalLogger: InternalLogger,
     private val requestFactory: PrecomputedAssignmentsRequestFactory,
-    private val signing: ResponseSigningState? = null
+    private val signing: ResponseSigningState? = null,
+    private val customEndpointConfigured: Boolean = false,
+    private val debugLogger: FlagsDebugLogger = NoOpFlagsDebugLogger()
 ) : PrecomputedAssignmentsReader {
 
     @WorkerThread
@@ -64,7 +74,12 @@ internal class PrecomputedAssignmentsDownloader(
         diagnostics: Diagnostics,
         assignmentToken: String?
     ): PrecomputedAssignmentsResult? {
-        val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken) ?: return null
+        val request = requestFactory.create(context, datadogContext, diagnostics, assignmentToken)
+        if (request == null) {
+            debugLogger.event(FlagsDebugEvent.FETCH_FAILED) { mapOf(FlagsDebugField.REASON to "request_not_built") }
+            return null
+        }
+        debugLogger.event(FlagsDebugEvent.FETCH_STARTED) { fetchStartedFields(request, assignmentToken != null) }
         return executeDownloadRequest(request, assignmentToken != null)
     }
 
@@ -211,6 +226,14 @@ internal class PrecomputedAssignmentsDownloader(
         val response = callFactory.newCall(request).execute()
         handleResponse(response, credentialUsed)
     } catch (e: Throwable) {
+        debugLogger.event(FlagsDebugEvent.FETCH_FAILED) {
+            // Like the logs below, a credentialed failure omits the exception message.
+            mapOf(
+                FlagsDebugField.REASON to "transport_failure",
+                "errorType" to e.javaClass.name,
+                "message" to if (credentialUsed) null else e.message
+            )
+        }
         if (credentialUsed) {
             // Transports may include request headers in exception messages, causes, or custom fields.
             internalLogger.log(
@@ -235,9 +258,13 @@ internal class PrecomputedAssignmentsDownloader(
         credentialUsed: Boolean
     ): PrecomputedAssignmentsResult? = if (response.isSuccessful) {
         @Suppress("UnsafeThirdPartyFunctionCall") // Safe: wrapped in outer try-catch
-        response.body?.use { it.string() }?.let { body ->
+        val body = response.body?.use { it.string() }
+        debugLogger.event(FlagsDebugEvent.FETCH_COMPLETED) {
+            fetchCompletedFields(response) + ("bodyPresent" to (body != null))
+        }
+        body?.let { responseBody ->
             PrecomputedAssignmentsResponse(
-                body = body,
+                body = responseBody,
                 flagSelectionIgnoredReason = if (requestFactory.sendsFlagSelection) {
                     response.header(HEADER_FLAG_SELECTION_IGNORED)
                         ?.takeIf(String::isNotEmpty)
@@ -256,6 +283,10 @@ internal class PrecomputedAssignmentsDownloader(
                 false
             }
         } ?: false
+        // Error bodies can echo request data, so only the status is logged.
+        debugLogger.event(FlagsDebugEvent.FETCH_COMPLETED) {
+            fetchCompletedFields(response) + ("authorizationRejected" to authorizationRejected)
+        }
         internalLogger.log(
             InternalLogger.Level.ERROR,
             InternalLogger.Target.MAINTAINER,
@@ -276,6 +307,33 @@ internal class PrecomputedAssignmentsDownloader(
         )
 
         if (authorizationRejected) PrecomputedAssignmentsResult.AuthorizationRejected else null
+    }
+
+    // Header values, the URL query and a custom endpoint path can hold credentials, so the record omits them.
+    private fun fetchStartedFields(request: Request, credentialUsed: Boolean): Map<String, Any?> = mapOf(
+        "endpoint" to request.url.let { url ->
+            "${url.scheme}://${url.host}:${url.port}${if (customEndpointConfigured) "" else url.encodedPath}"
+        },
+        "customEndpointConfigured" to customEndpointConfigured,
+        "endpointQueryPresent" to (request.url.encodedQuery != null),
+        "method" to request.method,
+        "headerNames" to request.headers.names().filter { !it.equals(AssignmentAuthorization.HEADER, true) },
+        "assignmentCredentialPresent" to credentialUsed,
+        "body" to requestBody(request)
+    )
+
+    private fun fetchCompletedFields(response: Response): Map<String, Any?> = mapOf(
+        "httpStatus" to response.code,
+        "ok" to response.isSuccessful,
+        "durationMs" to response.receivedResponseAtMillis - response.sentRequestAtMillis
+    )
+
+    // The debug logger reports a failure to read or parse the body.
+    @Suppress("UnsafeThirdPartyFunctionCall")
+    private fun requestBody(request: Request): Any? = request.body?.let { body ->
+        val buffer = Buffer()
+        body.writeTo(buffer)
+        JSONObject(buffer.readUtf8())
     }
 
     private fun isAuthorizationRejection(body: String): Boolean = try {
