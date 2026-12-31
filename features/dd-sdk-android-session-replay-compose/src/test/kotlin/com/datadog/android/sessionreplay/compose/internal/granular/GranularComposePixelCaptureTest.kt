@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +58,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.Mockito.mockConstruction
@@ -253,6 +255,72 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(pixelWireframe.identity).isEqualTo(fakeRegistered.single().wireframeIdentity)
         // Empty structural children do not leave unused fallback layers.
         assertThat(captured.nodes).hasSize(1)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ImagePrivacy::class)
+    fun `M emit no wireframe W decompose() { tagged paint-free Spacer }`(fakePrivacy: ImagePrivacy) {
+        // Given
+        val fakeSpacer = node(
+            bounds = GlobalBounds(0, 0, 120, 24),
+            boundsInRoot = ComposeRect(0f, 0f, 240f, 48f)
+        )
+        installModifier(fakeSpacer, Modifier.size(120.dp).testTag("spacer"))
+        scene(fakeSpacer)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = fakePrivacy,
+                pixelCapturePlaceholderLabelFor = { _, privacy ->
+                    "Image".takeIf { privacy != ImagePrivacy.MASK_NONE }
+                }
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes).isEmpty()
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M still queue pixel capture W decompose() { tagged childless leaf with custom drawing }`() {
+        // Given
+        val fakeLeaf = node(
+            bounds = GlobalBounds(0, 0, 40, 40),
+            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+        )
+        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("badge").drawBehind {})
+        scene(fakeLeaf)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M still queue pixel capture W decompose() { tagged leaf with nonsemantic layout child }`(
+        @Mock mockLayoutChild: LayoutInfo
+    ) {
+        // Given
+        val fakeLeaf = node(
+            bounds = GlobalBounds(0, 0, 40, 40),
+            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+        )
+        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("box"))
+        stubLayoutChildren(fakeLeaf) { listOf(mockLayoutChild) }
+        scene(fakeLeaf)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
     }
 
     @Test

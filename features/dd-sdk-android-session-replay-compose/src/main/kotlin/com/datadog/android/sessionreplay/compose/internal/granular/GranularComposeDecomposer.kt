@@ -12,9 +12,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.View
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.DrawModifier
@@ -29,6 +31,7 @@ import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
@@ -320,7 +323,8 @@ internal class GranularComposeDecomposer(
             if (allowCulling && hostClip != null && isFullyOutsideHostClip(bounds, hostClip)) {
                 if (node.children.isEmpty()) {
                     if (pixelPlaceholderLabel(node, imagePrivacy) != null &&
-                        !StructuralContent.isOnlyContent(node, reflectionUtils)
+                        !StructuralContent.isOnlyContent(node, reflectionUtils) &&
+                        !StructuralContent.isPaintFree(node)
                     ) {
                         hasProtectedContent = true
                     }
@@ -462,6 +466,7 @@ internal class GranularComposeDecomposer(
             hasDrawingEffect: Boolean = false
         ): PendingCapture? {
             if (!hasDrawingEffect && node.children.isNotEmpty()) return null
+            if (!hasDrawingEffect && shapeWireframe == null && StructuralContent.isPaintFree(node)) return null
             val placeholderLabel = pixelPlaceholderLabel(node, imageScope.imagePrivacy)
             if (placeholderLabel != null &&
                 (shapeWireframe == null || !StructuralContent.isOnlyContent(node, reflectionUtils))
@@ -748,8 +753,17 @@ private object StructuralContent {
         Modifier.size(0.dp).javaClass,
         Modifier.padding(0.dp).javaClass,
         Modifier.fillMaxSize().javaClass,
-        Modifier.semantics {}.javaClass
+        Modifier.defaultMinSize(0.dp).javaClass,
+        Modifier.wrapContentSize().javaClass,
+        Modifier.semantics {}.javaClass,
+        Modifier.clearAndSetSemantics {}.javaClass
     )
+
+    fun isPaintFree(node: SemanticsNode): Boolean {
+        if (readLayoutChildren(node.layoutInfo)?.isEmpty() != true) return false
+        val modifiers = node.layoutInfo.getModifierInfo()
+        return modifiers.isNotEmpty() && modifiers.all { it.modifier.javaClass in layoutModifierClasses }
+    }
 
     fun isOnlyContent(node: SemanticsNode, reflectionUtils: ReflectionUtils): Boolean {
         if (readLayoutChildren(node.layoutInfo)?.isEmpty() != true) return false
@@ -832,10 +846,9 @@ private object StructuralContent {
  * structural mapping for) is also a candidate - `Modifier.paint()` (what `Image`/`Icon` use
  * internally) doesn't attach a `DrawModifierNode` and has no other public, reflection-free signal
  * this decomposer can check for, so a childless node with real bounds and nothing else resolved for
- * it is the fallback signal instead. This can occasionally capture a genuinely empty leaf (e.g. a
- * bare `Spacer`) as a small blank image; the existing hash-based resource dedup means every such
- * capture across a whole snapshot collapses to one cheap, already-cached resource rather than N
- * uploads.
+ * it is the fallback signal instead. Leaves that are provably paint-free (non-empty layout/semantics
+ * modifiers only and no layout children, such as a tagged `Spacer`) are skipped before pixel capture
+ * or placeholder generation; unknown modifiers stay eligible so custom paint is not missed.
  */
 private fun hasDrawingEffect(node: SemanticsNode): Boolean =
     node.layoutInfo.getModifierInfo().any {
