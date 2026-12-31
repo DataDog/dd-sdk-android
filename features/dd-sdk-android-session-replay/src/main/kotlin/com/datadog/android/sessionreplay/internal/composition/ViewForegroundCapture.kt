@@ -220,7 +220,7 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
     private fun draw(view: View, outline: ViewOutlineClip?): Bitmap? {
         var bitmap: Bitmap? = null
         return try {
-            if (paintsNothing(view.foreground?.current, view)) return null
+            if (paintsNothing(view.foreground, view)) return null
             // A view over the raster budget is drawn smaller rather than allocated at full resolution.
             val (width, height) = PixelCaptureEligibility.rasterSize(view.width, view.height)
             val captured = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -252,17 +252,22 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         }
     }
 
-    // A fully transparent color, such as the idle state of a selector, paints nothing. Only a ColorDrawable is trusted
-    // to say so: it reports TRANSPARENT only without alpha, filter or tint, where a custom drawable may report it
-    // without being so. A ripple without content is judged by a thumbnail: it paints across the whole view or not at
-    // all, and one at rest is the common foreground. Any other drawable, and any content layer of a ripple, can paint
-    // something a thumbnail skips, such as a nine-patch frame or a bitmap line, so it is judged on its own raster.
-    // Custom view painting can contribute independently of its drawable and must be judged on its own raster too.
+    // A standalone, fully transparent ColorDrawable paints nothing: exact ColorDrawable reports TRANSPARENT only
+    // without alpha, filter or tint, whereas a ColorDrawable subclass can override draw() and a container such as a
+    // StateListDrawable can still be cross-fading a previous state. A ripple without content is judged by a thumbnail:
+    // it paints across the whole view or not at all, and one at rest is the common foreground. Any other drawable, and
+    // any content layer of a ripple, can paint something a thumbnail skips, such as a nine-patch frame or a bitmap
+    // line, so it is judged on its own raster. Custom view painting can contribute independently of its drawable and
+    // must be judged on its own raster too.
     @UiThread
-    private fun paintsNothing(current: Drawable?, view: View): Boolean = when (current) {
-        is ColorDrawable -> current.isFullyTransparent() && !view.drawsCustomForeground()
-        is RippleDrawable -> !current.hasContentLayer() && !view.drawsCustomForeground() && thumbnailPaintsNothing(view)
-        else -> false
+    private fun paintsNothing(foreground: Drawable?, view: View): Boolean {
+        if (view.drawsCustomForeground()) return false
+        return if (foreground?.javaClass == ColorDrawable::class.java) {
+            (foreground as ColorDrawable).isFullyTransparent()
+        } else {
+            val current = foreground?.current
+            current is RippleDrawable && !current.hasContentLayer() && thumbnailPaintsNothing(view)
+        }
     }
 
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
