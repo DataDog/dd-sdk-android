@@ -411,7 +411,7 @@ internal class GranularComposeDecomposer(
         ): PendingCapture? {
             if (node.isInput() || node.config.isClearingSemantics) hasProtectedContent = true
             val drawingEffect = fallbackOwner == null && hasDrawingEffect(node)
-            if (drawingEffect) {
+            val drawingQueued = if (drawingEffect) {
                 tryQueuePixelCapture(
                     node,
                     nodeIdentity,
@@ -420,19 +420,14 @@ internal class GranularComposeDecomposer(
                     textPrivacy,
                     imageScope,
                     hasDrawingEffect = true
-                )?.let { return it }
-            }
-            val shapeWireframe = resolveBackgroundWireframe(node, nodeIdentity, bounds)
-            shapeWireframe?.let { shape ->
-                wireframes += shape
-                children += CapturedChild.Wireframe(shape.identity)
-                structuralRegions += node.boundsInRoot to fallbackOwner
-            }
-            return if (captureText(node, nodeIdentity, bounds, textPrivacy, children) || drawingEffect ||
-                fallbackOwner != null
-            ) {
-                null
+                )
             } else {
+                null
+            }
+            if (drawingQueued != null) return drawingQueued
+            val shapeWireframe = resolveBackgroundWireframe(node, nodeIdentity, bounds)
+            val textLayoutInfo = semanticsUtils.resolveTextLayoutInfo(node, request.internalLogger)
+            val leafQueued = if (textLayoutInfo == null && !drawingEffect && fallbackOwner == null) {
                 tryQueuePixelCapture(
                     node,
                     nodeIdentity,
@@ -441,22 +436,23 @@ internal class GranularComposeDecomposer(
                     textPrivacy,
                     imageScope
                 )
+            } else {
+                null
             }
-        }
-
-        private fun captureText(
-            node: SemanticsNode,
-            nodeIdentity: CapturedIdentity,
-            bounds: CapturedBounds,
-            textPrivacy: TextAndInputPrivacy,
-            children: MutableList<CapturedChild>
-        ): Boolean {
-            val textLayoutInfo = semanticsUtils.resolveTextLayoutInfo(node, request.internalLogger) ?: return false
-            val textIdentity = request.identityFactory.textWireframe(nodeIdentity)
-            wireframes += textMapper.map(textIdentity, bounds, textLayoutInfo, textPrivacy, node.isInput())
-            children += CapturedChild.Wireframe(textIdentity)
-            structuralRegions += node.boundsInRoot to fallbackOwner
-            return true
+            if (leafQueued == null) {
+                shapeWireframe?.let { shape ->
+                    wireframes += shape
+                    children += CapturedChild.Wireframe(shape.identity)
+                    structuralRegions += node.boundsInRoot to fallbackOwner
+                }
+                textLayoutInfo?.let { info ->
+                    val textIdentity = request.identityFactory.textWireframe(nodeIdentity)
+                    wireframes += textMapper.map(textIdentity, bounds, info, textPrivacy, node.isInput())
+                    children += CapturedChild.Wireframe(textIdentity)
+                    structuralRegions += node.boundsInRoot to fallbackOwner
+                }
+            }
+            return leafQueued
         }
 
         private fun captureHiddenNode(identity: CapturedIdentity, bounds: CapturedBounds): CapturedChild {
@@ -478,13 +474,13 @@ internal class GranularComposeDecomposer(
         ): PendingCapture? {
             if (!hasDrawingEffect && node.children.isNotEmpty()) return null
             if (!hasDrawingEffect && shapeWireframe == null && StructuralContent.isPaintFree(node)) return null
+            val isOnlyStructuralBackground = shapeWireframe != null &&
+                StructuralContent.isOnlyContent(node, reflectionUtils)
             val placeholderLabel = pixelPlaceholderLabel(node, imageScope.imagePrivacy)
-            if (placeholderLabel != null &&
-                (shapeWireframe == null || !StructuralContent.isOnlyContent(node, reflectionUtils))
-            ) {
+            if (placeholderLabel != null && !isOnlyStructuralBackground) {
                 hasProtectedContent = true
             }
-            if (shapeWireframe != null || pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST) return null
+            if (isOnlyStructuralBackground || pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST) return null
             if (hasRestrictedContent(node, imageScope.imagePrivacy, textPrivacy)) return null
             val hostBoundsPx = hostRelativeBoundsPx(node) ?: return null
             val pending = PendingCapture(
@@ -495,7 +491,7 @@ internal class GranularComposeDecomposer(
                 imageScope,
                 placeholderLabel,
                 hasRetainedOpacity,
-                hasDrawingEffect
+                needsFallback = hasDrawingEffect || shapeWireframe != null
             )
             pendingCaptures += pending
             return pending

@@ -1271,6 +1271,59 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M queue pixel capture and keep background fallback W decompose() { Image with background }`(
+        @Mock mockImageBitmap: ImageBitmap
+    ) {
+        // Given
+        val fakeSizeDp = forge.anInt(min = 10, max = 80)
+        val fakeImage = node(
+            bounds = GlobalBounds(0, 0, fakeSizeDp.toLong(), fakeSizeDp.toLong()),
+            boundsInRoot = ComposeRect(0f, 0f, fakeSizeDp * 2f, fakeSizeDp * 2f)
+        )
+        val fakeBackground = Modifier.background(Color.Red)
+        installModifier(
+            fakeImage,
+            Modifier.size(fakeSizeDp.dp).then(fakeBackground).paint(BitmapPainter(mockImageBitmap))
+        )
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeImage)).thenReturn(Color.Red.value.toLong())
+        whenever(mockReflectionUtils.isBackgroundElement(fakeBackground)).thenReturn(true)
+        whenever(mockReflectionUtils.getColor(fakeBackground)).thenReturn(Color.Red.value.toLong())
+        whenever(mockReflectionUtils.getShape(fakeBackground)).thenReturn(RectangleShape)
+        scene(fakeImage)
+        val testedFallbackDecomposer =
+            pixelDecomposer(FakeComposeHostCaptureRasterizer { regions -> regions.map { null } })
+
+        // When
+        val captured = checkNotNull(testedPixelDecomposer.decompose(mockHost, request()))
+        val fallback = checkNotNull(testedFallbackDecomposer.decompose(mockHost, request()))
+
+        // Then
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(captured.nodes.single().children).hasSize(2)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+        assertThat(fallback.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(fallback.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(fallback.wireframes).noneMatch { it is CapturedWireframe.PrivacyPlaceholder }
+        assertThat(fallback.nodes.single().children).hasSize(1)
+    }
+
+    @Test
+    fun `M stay structural without pixel capture W decompose() { pure Box with background }`() {
+        // Given
+        scene(structuralBackgroundNode())
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
     fun `M keep disjoint crops W decompose() { large solid background is a layout leaf }`() {
         // Given
         val fakeBackground = structuralBackgroundNode()
