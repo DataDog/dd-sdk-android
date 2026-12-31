@@ -27,8 +27,6 @@ import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
 import com.datadog.android.webview.internal.log.WebViewLogsFeature
 import com.datadog.android.webview.internal.profiling.WebViewProfilingEventConsumer
 import com.datadog.android.webview.internal.profiling.WebViewProfilingEventMapper
-import com.datadog.android.webview.internal.profiling.WebViewProfilingFeature
-import com.datadog.android.webview.internal.profiling.WebViewProfilingRequestFactory
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayEventMapper
 import com.datadog.android.webview.internal.replay.WebViewReplayFeature
@@ -164,7 +162,6 @@ object WebViewTracking {
         val webViewRumFeature = resolveRumFeature(sdkCore)
         val webViewLogsFeature = resolveLogsFeature(sdkCore)
         val webViewReplayFeature = resolveReplayFeature(sdkCore)
-        val webViewProfilingFeature = resolveProfilingFeature(sdkCore)
         if (webViewLogsFeature == null && webViewRumFeature == null) {
             return NoOpWebViewEventConsumer()
         } else {
@@ -201,7 +198,6 @@ object WebViewTracking {
                 ),
                 WebViewProfilingEventConsumer(
                     sdkCore = sdkCore,
-                    dataWriter = webViewProfilingFeature?.dataWriter ?: NoOpDataWriter(),
                     webViewProfilingEventMapper = WebViewProfilingEventMapper(sdkCore.internalLogger)
                 ),
                 sdkCore.internalLogger
@@ -249,22 +245,6 @@ object WebViewTracking {
                 InternalLogger.Target.USER,
                 { SESSION_REPLAY_FEATURE_MISSING_INFO }
             )
-            null
-        }
-    }
-
-    private fun resolveProfilingFeature(sdkCore: FeatureSdkCore): WebViewProfilingFeature? {
-        (
-            sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
-                ?.unwrap<StorageBackedFeature>() as? WebViewProfilingFeature
-            )?.let {
-            return it
-        }
-        return if (sdkCore.getFeature(Feature.RUM_FEATURE_NAME) != null) {
-            WebViewProfilingFeature(
-                WebViewProfilingRequestFactory(sdkCore.internalLogger)
-            ).apply { sdkCore.registerFeature(this) }
-        } else {
             null
         }
     }

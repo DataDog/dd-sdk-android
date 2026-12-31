@@ -33,10 +33,8 @@ import com.datadog.android.webview.internal.MixedWebViewEventConsumer
 import com.datadog.android.webview.internal.NoOpWebViewEventConsumer
 import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
 import com.datadog.android.webview.internal.log.WebViewLogsFeature
-import com.datadog.android.webview.internal.profiling.WebViewProfilingDataWriter
 import com.datadog.android.webview.internal.profiling.WebViewProfilingEventConsumer
 import com.datadog.android.webview.internal.profiling.WebViewProfilingFeature
-import com.datadog.android.webview.internal.profiling.WebViewProfilingRequestFactory
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayFeature
 import com.datadog.android.webview.internal.rum.WebViewRumEventConsumer
@@ -464,16 +462,13 @@ internal class WebViewTrackingTest {
                 .isInstanceOf(WebViewReplayEventConsumer::class.java)
             assertThat(mixedConsumer.profilingEventConsumer)
                 .isInstanceOf(WebViewProfilingEventConsumer::class.java)
-            assertThat((mixedConsumer.profilingEventConsumer as WebViewProfilingEventConsumer).dataWriter)
-                .isInstanceOf(WebViewProfilingDataWriter::class.java)
 
             argumentCaptor<Feature> {
-                verify(mockCore, times(4)).registerFeature(capture())
+                verify(mockCore, times(3)).registerFeature(capture())
 
                 val webViewRumFeature = firstValue
                 val webViewLogsFeature = secondValue
                 val webViewReplayFeature = thirdValue
-                val webViewProfilingFeature = allValues[3]
 
                 assertThat((webViewRumFeature as WebViewRumFeature).requestFactory)
                     .isSameAs(mockRumRequestFactory)
@@ -481,8 +476,7 @@ internal class WebViewTrackingTest {
                     .isSameAs(mockLogsRequestFactory)
                 assertThat((webViewReplayFeature as WebViewReplayFeature).requestFactory)
                     .isSameAs(mockReplayRequestFactory)
-                assertThat((webViewProfilingFeature as WebViewProfilingFeature).requestFactory)
-                    .isInstanceOf(WebViewProfilingRequestFactory::class.java)
+                assertThat(allValues).noneMatch { it is WebViewProfilingFeature }
             }
         }
     }
@@ -557,8 +551,6 @@ internal class WebViewTrackingTest {
                 .isInstanceOf(NoOpDataWriter::class.java)
             assertThat(mixedConsumer.profilingEventConsumer)
                 .isInstanceOf(WebViewProfilingEventConsumer::class.java)
-            assertThat((mixedConsumer.profilingEventConsumer as WebViewProfilingEventConsumer).dataWriter)
-                .isInstanceOf(NoOpDataWriter::class.java)
 
             argumentCaptor<Feature> {
                 verify(mockCore, times(2)).registerFeature(capture())
@@ -614,18 +606,16 @@ internal class WebViewTrackingTest {
                 .isNotInstanceOf(NoOpDataWriter::class.java)
 
             argumentCaptor<Feature> {
-                verify(mockCore, times(3)).registerFeature(capture())
+                verify(mockCore, times(2)).registerFeature(capture())
 
                 val webViewRumFeature = firstValue
                 val webViewReplayFeature = secondValue
-                val webViewProfilingFeature = thirdValue
 
                 assertThat((webViewRumFeature as WebViewRumFeature).requestFactory)
                     .isSameAs(mockRumRequestFactory)
                 assertThat((webViewReplayFeature as WebViewReplayFeature).requestFactory)
                     .isSameAs(mockReplayRequestFactory)
-                assertThat((webViewProfilingFeature as WebViewProfilingFeature).requestFactory)
-                    .isInstanceOf(WebViewProfilingRequestFactory::class.java)
+                assertThat(allValues).noneMatch { it is WebViewProfilingFeature }
             }
 
             mockInternalLogger.verifyLog(
@@ -668,17 +658,15 @@ internal class WebViewTrackingTest {
                 .isInstanceOf(NoOpDataWriter::class.java)
 
             argumentCaptor<Feature> {
-                verify(mockCore, times(3)).registerFeature(capture())
+                verify(mockCore, times(2)).registerFeature(capture())
 
                 val webViewRumFeature = firstValue
                 val webViewLogsFeature = secondValue
-                val webViewProfilingFeature = thirdValue
                 assertThat((webViewRumFeature as WebViewRumFeature).requestFactory)
                     .isSameAs(mockRumRequestFactory)
                 assertThat((webViewLogsFeature as WebViewLogsFeature).requestFactory)
                     .isSameAs(mockLogsRequestFactory)
-                assertThat((webViewProfilingFeature as WebViewProfilingFeature).requestFactory)
-                    .isInstanceOf(WebViewProfilingRequestFactory::class.java)
+                assertThat(allValues).noneMatch { it is WebViewProfilingFeature }
             }
 
             mockInternalLogger.verifyLog(
@@ -800,46 +788,6 @@ internal class WebViewTrackingTest {
             verify(mockEventBatchWriter).write(capture(), isNull(), eq(EventType.DEFAULT))
             val capturedJson = String(firstValue.data, Charsets.UTF_8)
             assertThat(capturedJson).isEqualTo(expectedEvent.toString())
-        }
-    }
-
-    @Test
-    fun `M reuse existing WebViewProfilingFeature W enable() { already registered }`(
-        @Forgery fakeUrls: List<URL>
-    ) {
-        // Given
-        val fakeHosts = fakeUrls.map { it.host }
-        val existingProfilingFeature = WebViewProfilingFeature(
-            WebViewProfilingRequestFactory(mockInternalLogger)
-        ).apply { onInitialize(mock()) }
-        val mockWebProfilingFeatureScope = mock<FeatureScope>()
-        whenever(
-            mockCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
-        ) doReturn mockWebProfilingFeatureScope
-        whenever(
-            mockWebProfilingFeatureScope.unwrap<StorageBackedFeature>()
-        ) doReturn existingProfilingFeature
-        whenever(mockCore.registerFeature(any())) doAnswer {
-            val feature = it.getArgument<Feature>(0)
-            feature.onInitialize(mock())
-        }
-
-        // When
-        WebViewTracking.enable(mockWebView, fakeHosts, sdkCore = mockCore)
-
-        // Then
-        argumentCaptor<DatadogEventBridge> {
-            verify(mockWebView).addJavascriptInterface(
-                capture(),
-                eq(WebViewTracking.DATADOG_EVENT_BRIDGE_NAME)
-            )
-            val mixedConsumer = lastValue.webViewEventConsumer as MixedWebViewEventConsumer
-            val profilingConsumer = mixedConsumer.profilingEventConsumer as WebViewProfilingEventConsumer
-            assertThat(profilingConsumer.dataWriter).isSameAs(existingProfilingFeature.dataWriter)
-        }
-        argumentCaptor<Feature> {
-            verify(mockCore, times(3)).registerFeature(capture())
-            assertThat(allValues).noneMatch { it is WebViewProfilingFeature }
         }
     }
 

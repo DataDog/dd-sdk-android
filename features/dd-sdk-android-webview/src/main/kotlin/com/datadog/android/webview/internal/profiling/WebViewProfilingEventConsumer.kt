@@ -10,7 +10,9 @@ import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.context.DatadogContext
 import com.datadog.android.api.feature.Feature
+import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.FeatureSdkCore
+import com.datadog.android.api.feature.StorageBackedFeature
 import com.datadog.android.api.storage.DataWriter
 import com.datadog.android.api.storage.EventType
 import com.datadog.android.internal.rum.RumContext
@@ -22,13 +24,13 @@ import com.google.gson.JsonObject
 
 internal class WebViewProfilingEventConsumer(
     private val sdkCore: FeatureSdkCore,
-    internal val dataWriter: DataWriter<WebViewProfileEvent>,
     internal val webViewProfilingEventMapper: WebViewProfilingEventMapper
 ) : WebViewEventConsumer<JsonObject> {
 
     @WorkerThread
     override fun consume(event: JsonObject) {
-        val webProfilingFeature = sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME) ?: return
+        val webProfilingFeature = resolveProfilingFeature() ?: return
+        val dataWriter = resolveDataWriter(webProfilingFeature) ?: return
         // make sure we send a noop event to the RumSessionScope to refresh the session if needed
         sdkCore.getFeature(Feature.RUM_FEATURE_NAME)?.sendEvent(
             mapOf(
@@ -49,6 +51,31 @@ internal class WebViewProfilingEventConsumer(
                 }
             }
         }
+    }
+
+    private fun resolveProfilingFeature(): FeatureScope? {
+        return synchronized(sdkCore) {
+            sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME) ?: run {
+                if (sdkCore.getFeature(Feature.RUM_FEATURE_NAME) == null) {
+                    null
+                } else {
+                    sdkCore.registerFeature(
+                        WebViewProfilingFeature(
+                            WebViewProfilingRequestFactory(sdkCore.internalLogger)
+                        )
+                    )
+                    sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
+                }
+            }
+        }
+    }
+
+    private fun resolveDataWriter(
+        webProfilingFeatureScope: FeatureScope
+    ): DataWriter<WebViewProfileEvent>? {
+        return (
+            webProfilingFeatureScope.unwrap<StorageBackedFeature>() as? WebViewProfilingFeature
+            )?.dataWriter
     }
 
     private fun resolveRumContext(datadogContext: DatadogContext): RumContext? {
