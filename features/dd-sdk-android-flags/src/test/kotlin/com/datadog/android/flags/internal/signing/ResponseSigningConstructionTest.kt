@@ -4,6 +4,8 @@
  * Copyright 2016-Present Datadog, Inc.
  */
 
+@file:OptIn(ExperimentalFlagsApi::class)
+
 package com.datadog.android.flags.internal.signing
 
 import android.content.Context
@@ -15,6 +17,7 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.core.InternalSdkCore
+import com.datadog.android.flags.ExperimentalFlagsApi
 import com.datadog.android.flags.FlagsClient
 import com.datadog.android.flags.FlagsConfiguration
 import com.datadog.android.flags.ResponseSigningMode
@@ -60,9 +63,9 @@ internal class ResponseSigningConstructionTest {
     ) {
         // Given
         val (mockCore, feature) = startFeature(mode, site)
-        // Only staging has a signing endpoint in this build. build() cannot read the site, so it prepares signing for
+        // The government sites have no signing endpoint. build() cannot read the site, so it prepares signing for
         // every site of the default endpoint; the first fetch reads the site.
-        val signingSite = site == DatadogSite.STAGING
+        val signingSite = site != DatadogSite.US1_FED && site != DatadogSite.US2_FED
         val signingPrepared = mode != ResponseSigningMode.OFF
         val observeUnsupported = mode == ResponseSigningMode.OBSERVE && !signingSite
         val requiredUnsupported = mode == ResponseSigningMode.REQUIRED && !signingSite

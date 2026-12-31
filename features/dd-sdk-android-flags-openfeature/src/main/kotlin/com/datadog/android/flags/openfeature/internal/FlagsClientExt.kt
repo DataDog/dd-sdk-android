@@ -32,10 +32,12 @@ import kotlin.coroutines.resumeWithException
  * @param telemetryOptedOut The typed subject decision, or null to preserve native telemetry configuration.
  * @param isCurrentOperation Whether this provider update is still the latest update.
  * @param admitUpdate Atomically checks whether the update is current and, if so, registers the native request.
+ * @param isPublished Whether the provider already sent this failure as a provider error, which set the Error status.
  * @return [ContextUpdateOutcome.STALE] when matching cached assignments remain usable, otherwise
  * [ContextUpdateOutcome.READY].
  * @throws [CancellationException] if a newer provider update replaces this update, or if native request ordering
- * supersedes it while experimentation opt-out or subject authorization is active.
+ * supersedes it while experimentation opt-out or subject authorization is active. Also for a failure that
+ * [isPublished] accepts, so OpenFeature does not set the same Error status twice.
  * @throws [OpenFeatureError.GeneralError] if setting the context fails without usable cached assignments. The first
  * context operation also fails when the configured Flags initialization timeout elapses without a usable cache.
  */
@@ -46,7 +48,8 @@ internal suspend fun FlagsClient.setEvaluationContextSuspend(
     admitUpdate: ((() -> Unit) -> Boolean) = { registration ->
         registration()
         true
-    }
+    },
+    isPublished: (Throwable) -> Boolean = { false }
 ): ContextUpdateOutcome {
     @Suppress("UnsafeThirdPartyFunctionCall")
     return suspendCancellableCoroutine { continuation ->
@@ -69,7 +72,7 @@ internal suspend fun FlagsClient.setEvaluationContextSuspend(
                         if (!isCurrentOperation()) {
                             continuation.cancel(CancellationException(OBSOLETE_UPDATE_MESSAGE))
                         } else {
-                            continuation.complete(completionState, error)
+                            continuation.complete(completionState, error, isPublished)
                         }
                     }
                 }
@@ -84,7 +87,8 @@ internal suspend fun FlagsClient.setEvaluationContextSuspend(
 @Suppress("UnsafeThirdPartyFunctionCall")
 private fun CancellableContinuation<ContextUpdateOutcome>.complete(
     state: FlagsClientState,
-    error: Throwable?
+    error: Throwable?,
+    isPublished: (Throwable) -> Boolean
 ) {
     if (!isActive) return
     val outcome = state.toContextUpdateOutcome()
@@ -92,6 +96,7 @@ private fun CancellableContinuation<ContextUpdateOutcome>.complete(
         state == FlagsClientState.Stale ||
             (error is FlagsInitializationTimeoutException && state == FlagsClientState.Ready) ||
             error == null -> resume(outcome)
+        isPublished(error) -> cancel(CancellationException(PUBLISHED_ERROR_MESSAGE))
         else -> {
             val failure = error
             resumeWithException(
@@ -116,3 +121,4 @@ private fun FlagsClientState.toContextUpdateOutcome(): ContextUpdateOutcome =
     if (this == FlagsClientState.Stale) ContextUpdateOutcome.STALE else ContextUpdateOutcome.READY
 
 private const val OBSOLETE_UPDATE_MESSAGE = "A newer OpenFeature context replaced this update."
+private const val PUBLISHED_ERROR_MESSAGE = "The provider already reported this failure as a provider error."

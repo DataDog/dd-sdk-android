@@ -41,6 +41,14 @@
       "update": false
     },
     {
+      "name": "single-fit-response-signing-chain",
+      "format": "tree",
+      "path": "response-signing/chain/",
+      "destination": "reliability/single-fit/flags/src/test/resources/response-signing-chain",
+      "commit": "54ccf0b81cb428ea34b1bd58ce737e8dd31d0ea9",
+      "update": false
+    },
+    {
       "name": "response-signing-v1",
       "format": "tree",
       "path": "response-signing/v1/",

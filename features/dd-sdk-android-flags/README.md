@@ -60,6 +60,75 @@ Flags.enable(flagsConfig)
 
 The `FlagsConfiguration.Builder` supports the following options:
 
+#### Response signing (experimental)
+
+Response signing is experimental. `ResponseSigningMode`, `FlagsConfiguration.Builder.experimentalResponseSigning()`
+and `expireVerifiedFlags()` require `@OptIn(ExperimentalFlagsApi::class)`. The API can change or be removed in a
+minor release, based on customer feedback.
+
+With response signing, the SDK verifies that each precomputed assignment response was signed by Datadog for this
+request: an RFC 9421 signature over the response and the request, with a certificate chain to a root that the SDK
+pins. TLS protects the connection, but a proxy, a CDN or a TLS-intercepting network can still change the flags. A
+signed response lets the SDK detect that. The protocol is the FFE profile of RFC 9421 in DataDog/ffe-system-test-data
+`response-signing/v1/PROFILE.md`.
+
+```kotlin
+@OptIn(ExperimentalFlagsApi::class)
+val flagsConfig = FlagsConfiguration.Builder()
+    .experimentalResponseSigning(ResponseSigningMode.REQUIRED)
+    .build()
+```
+
+- `OFF` (default): the SDK sends the same requests as without signing and does no signing work.
+- `OBSERVE`: the SDK verifies each response, and uses its flags even when verification fails. It logs one warning
+  for each reason code. The SDK serves cached flags only for the evaluation context and credential that fetched
+  them. After a change to a context with no cached flags, for example while offline, evaluations return defaults
+  until a fetch for that context succeeds. This also applies on a site without a signing endpoint.
+- `REQUIRED`: the SDK uses only verified flags. They stay in memory only: the SDK does not read or write the disk
+  cache, so after a restart evaluations return defaults until the first verified response. Set an
+  `initializationTimeout` that is long enough for that first request. When verification fails, the fetch fails with
+  `FlagsResponseSigningException`. The client state is `Stale` if verified flags for the same context remain, and
+  `Error` if not.
+
+The SDK pins one root, the Datadog Remote Config root R1, for the default flags endpoint of each supported site:
+US1, US3, US5, EU1, AP1, AP2, UK1 and staging. The mode is the only setting: you cannot add a root, and a response
+never supplies one. Routine leaf and intermediate rotation needs no SDK update. With a custom or proxy flags endpoint
+(`useCustomFlagEndpoint`), `OBSERVE` sends ordinary requests with one warning, and `REQUIRED` fails closed: the client
+sends no assignment request and fails every fetch with the reason `unsupported-site`. The government sites have no
+default flags endpoint, so signing is not available there.
+
+When the proof of the last verified response expires in `REQUIRED` mode:
+
+- By default (`expireVerifiedFlags(false)`), the client keeps serving the last verified flags, and its state changes
+  to `FlagsClientState.Stale`. A network attacker can block refreshes and keep the flags at their last verified
+  values, but cannot forge values. To limit the stale time, use `expireAfter` (see
+  [Limit the age of served flags](#limit-the-age-of-served-flags)). It counts from the request, not from the proof
+  expiry.
+- With `expireVerifiedFlags(true)`, the client stops serving the flags, its state changes to `FlagsClientState.Error`,
+  and evaluations return defaults until a new verified response arrives.
+
+Error messages have the format `Flag response signing failed (<code>): <what failed>. <fix hint>.` iOS, Android and
+the browser use the same codes, of type `ResponseSigningFailureReason`:
+
+| Code | Meaning |
+| --- | --- |
+| `unsupported-request` | The SDK cannot sign this request shape. |
+| `unsupported-site` | Signing is not available on this site or flags endpoint. |
+| `unavailable-crypto` | The platform crypto provider is not available. |
+| `missing-anchor` | No trusted root is available to verify the response. Contact Datadog support. |
+| `missing-proof` | The response has no signature headers. |
+| `invalid-proof` | The signature headers are present but not valid. |
+| `response-too-large` | The body is larger than the signed size limit. |
+| `invalid-certificate` | The certificate chain does not chain to the pinned root, or a chain rule fails. |
+| `invalid-signature` | The signature does not match the request and response. |
+| `expired-proof` | The proof or a certificate is expired or not yet valid. Check the device clock. |
+| `revoked-certificate` | Draft revocation: the leaf is older than the stored minimum leaf not-before. |
+
+With RUM enabled, the SDK sends one bounded telemetry event for each verification result: in `OBSERVE` for every
+result, and in `REQUIRED` for failures only. The event has the mode, the result, the reason code, the SDK version, the
+site and the pinned anchors. It never carries flag keys or values, headers, tokens, certificates, URLs or the
+targeting context.
+
 #### Disable RUM integration
 
 By default, flag evaluations are automatically sent to RUM (Real User Monitoring) and attached to the current view if RUM is enabled. You can disable this integration:
@@ -128,6 +197,7 @@ val flagsConfig = FlagsConfiguration.Builder()
 - The flag selection is fixed when the Flags feature is enabled and applies to every `FlagsClient`. Flags cached under a different selection are not loaded at startup; until the next successful fetch, a client starts without cached flags.
 - If the server ignores a selection, the SDK loads the full flag configuration and logs an error with the reason. A reason that the SDK does not know is reported as `unknown`.
 - With a custom flag endpoint, the proxy must forward the `DD-Flag-Selection-Ignored` response header. Otherwise, the SDK cannot report a selection that the server ignored.
+- With response signing, a verified response reports only the signed `DD-Flag-Selection-Ignored` value.
 
 #### Limit the age of served flags
 
@@ -233,7 +303,8 @@ The SDK also establishes a subject boundary when the server returns an HTTP 401 
 `FlagsAssignmentAuthorizationException` for this rejection. An eligible same-subject fallback remains available and
 keeps the client `Stale`, but the callback still reports the failed refresh. Removing a token or retrying does not
 restore another subject's assignments. A successful download or an eligible same-subject fallback clears the boundary.
-The SDK does not automatically refresh tokens, retry the update, or verify signed assignment responses.
+The SDK does not automatically refresh tokens or retry the update. To verify signed assignment responses, see
+[Response signing (experimental)](#response-signing-experimental).
 
 Without a token or an `ASSIGNMENT_AUTHORIZATION_FAILED` rejection, the SDK does not establish a subject boundary, and
 evaluation works the same as in environments that do not require subject authorization. Missing, empty, and unusable
@@ -278,6 +349,9 @@ before its result is processed fails with `FlagsContextSupersededException`, unl
 Treat this exception as cancellation. OpenFeature maps it to coroutine cancellation instead of a provider error.
 This applies whether the superseded fetch succeeds or fails. A result processed before replacement keeps its original outcome.
 In `DISABLED`, previous assignments remain available and superseded requests retain their ordinary completion behavior.
+With response signing enabled, a request that fails admission because a newer request started fails with
+`FlagsContextSupersededException` in every opt-out mode, unless its callback has already completed.
+The initialization timeout still applies to the newer request. `OBSERVE` keeps the previous assignments readable while a refresh is in flight.
 
 | Mode | Behavior when the subject timestamp is present |
 | --- | --- |
@@ -625,7 +699,7 @@ Upstream CI requires a generated obfuscated companion for each applicable plain 
 
 Cases cover values, defaults, errors, reasons, variants, emission gates, duplicate evaluations, and numeric boundaries.
 Obfuscation cases cover fixed digests, salts, Unicode, whitespace, malformed metadata, and plaintext event identity.
-The suite uses the feature integration harness. It feeds the fixture response, with its numeric tokens and `observeFullEvaluationData` value, through the real download, parse, and persistence path. Each valid fixture also runs after cache restoration without networking. It checks public getters, response rejection, and real exposure and evaluation records.
+The suite uses the feature integration harness. Each fixture also runs through required signature verification. The suite feeds the fixture response, with its numeric tokens and `observeFullEvaluationData` value, through the real download, parse, and persistence path. Valid unsigned fixtures run after cache restoration without networking. The suite checks public getters, response rejection, and real exposure and evaluation records.
 Matchers compare JSON types strictly: `true` does not match `1`. A `_count` that is not a positive integer fails the test.
 The suite prints a report with the fixture revision, the executed evaluations, and the exclusions.
 
@@ -636,8 +710,8 @@ Run from the repository root:
 python3 ci/test-sync-feature-flags-precomputed-fixtures.py
 ```
 
-The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
-Each module fetches only its own sources with `--only`: `pullFeatureFlagsFixtures` in `reliability/single-fit/flags` fetches `precomputed-assignments`, and `pullFeatureFlagsFixtures` in `features/dd-sdk-android-flags` fetches `ufc-protobuf-decoding`, `browser-rules`, `response-signing-v1` and `response-signing-feature-flags-v1`. The task (`PullFeatureFlagsFixturesTask` in `build-logic`) declares the pin file and the script as inputs and the `destination` folders of its sources as outputs, so Gradle skips it while they do not change.
+The `pullFeatureFlagsFixtures` task runs only before unit-test resources are processed. In `features/dd-sdk-android-flags`, it also runs before the instrumented-test assets are merged. It fetches the pinned commit and verifies its digests. When the local snapshot already matches the pin, it only verifies, without networking.
+Each module fetches only its own sources with `--only`: `pullFeatureFlagsFixtures` in `reliability/single-fit/flags` fetches `precomputed-assignments` and `single-fit-response-signing-chain`, and `pullFeatureFlagsFixtures` in `features/dd-sdk-android-flags` fetches `ufc-protobuf-decoding`, `browser-rules`, `response-signing-v1`, `response-signing-feature-flags-v1` and `response-signing-chain`. The task (`PullFeatureFlagsFixturesTask` in `build-logic`) declares the pin file and the script as inputs and the `destination` folders of its sources as outputs, so Gradle skips it while they do not change.
 Each fetch attempt has a timeout, and a failed attempt is retried. The task has a 10-minute timeout.
 The snapshot check ignores `.DS_Store` files. Any other file that is not in the snapshot fails the check.
 
@@ -667,3 +741,21 @@ A PR that changes only the pin runs the `test:single-fit-flags` GitLab job, whic
 It waits when an update PR is already open. Normal SDK CI must pass before merge.
 Merge the upstream fixture contract before merging its consumer PRs.
 The update workflow never merges or publishes an SDK release.
+
+### Response signing tests
+
+Three more sources pin the signing corpora: `response-signing-v1` (the RFC 9421 profile corpus),
+`response-signing-feature-flags-v1` (the chain corpus) and `response-signing-chain` (test credentials). The fetch
+writes them to git-ignored folders in `features/dd-sdk-android-flags/src/test/resources/`.
+
+- `rfc9421/ResponseSigningV1ConformanceTest` and `CertificateChainFeatureFlagsV1ConformanceTest` run every case of
+  the two corpora through the RFC 9421 verifier and the chain verifier alone.
+- `ResponseSigningVerifierV1ConformanceTest` runs every v1 response case through `ResponseSigningVerifier`: both
+  verifiers and the client state together. It asserts the decision, the `sdk_reason`, the rule code and the covered headers.
+- `ResponseSigningRealChainTest` checks the chain that each staging and production edge serves (public
+  certificates only): it verifies for its own endpoints, fails with `expired-proof` after the leaf `notAfter`, and
+  does not verify for another DC.
+- `ResponseSigningVerificationTest` signs responses with the `response-signing-chain` credential. It checks the
+  client state: the high-water mark, the leaf floor, the origin check, the request and the scope.
+- The instrumented test checks the corpus checksum and counts, and asserts each decision and `sdk_reason` with
+  the device crypto providers: `./gradlew :features:dd-sdk-android-flags:connectedDebugAndroidTest`.

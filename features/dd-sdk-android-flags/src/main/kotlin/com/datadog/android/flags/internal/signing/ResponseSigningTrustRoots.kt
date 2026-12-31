@@ -39,41 +39,67 @@ internal class ResponseSigningEnvironment(
 internal object ResponseSigningTrustRoots {
 
     /**
-     * `CN=Datadog Customer Signing Root CA - staging`, padded base64 DER (DER: the X.690 Distinguished Encoding Rules).
-     * A root CA certificate is public data, not a secret: it holds no private key. The chain verifier pins it outside
-     * the system trust store, so that verifyChain returns a leaf key only for a chain that ends at this root.
-     * SHA-256 of the DER: `0e469f3cecc9cd51fd64373879636540512d56e99eecd70361c78b98c47ea934`.
-     * Subject key identifier: `aa5e91e52cdb130d175eed1010a501c0ef45d60d`. Valid from 2026-11-19 to 2036-11-16.
+     * The Remote Config root R1 (libdd-rc `rc-x509-roots` `r1.crt`), `CN=Attestation Root R1, O=Datadog Inc.,
+     * OU=Remote Config`, padded base64 DER (DER: the X.690 Distinguished Encoding Rules). A root CA certificate is
+     * public data, not a secret: it holds no private key. The chain verifier pins it outside the system trust store,
+     * so that verifyChain returns a leaf key only for a chain that ends at this root. Staging and every production
+     * chain end at R1.
+     * SHA-256 of the DER: `dd6943ca4f8395eb7ea2cccae04cab3274db9b4b5808d66ad89665ea2a04c681`.
+     * Subject key identifier: `45165290ae19fe0ccb95f015e2921362d1bc26e6`, and the same value as its AKI.
+     * Valid from 2026-05-26 to 2046-05-21.
      */
-    const val STAGING_ROOT: String =
-        "MIIB0TCCAXigAwIBAgIUeuKLTmp+6/G7at2Gdr8kEvQXr+MwCgYIKoZIzj0EAwIwNTEzMDEGA1UEAxMqRGF0YWRvZyBDdXN0b21l" +
-            "ciBTaWduaW5nIFJvb3QgQ0EgLSBzdGFnaW5nMB4XDTI2MTExOTIzNTYzOVoXDTM2MTExNjIzNTcwOVowNTEzMDEGA1UEAxMqRGF0" +
-            "YWRvZyBDdXN0b21lciBTaWduaW5nIFJvb3QgQ0EgLSBzdGFnaW5nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnqgqgmas0ot4" +
-            "6nCUq418zkd+SCG5EzGmtxKAFSAT4rGTtmylNee/9Asw5nKeV5eLN5Ki7zZ/3wBgIBL/owvov6NmMGQwDgYDVR0PAQH/BAQDAgEG" +
-            "MBIGA1UdEwEB/wQIMAYBAf8CAQIwHQYDVR0OBBYEFKpekeUs2xMNF17tEBClAcDvRdYNMB8GA1UdIwQYMBaAFKpekeUs2xMNF17t" +
-            "EBClAcDvRdYNMAoGCCqGSM49BAMCA0cAMEQCIC6R3Cx6TgUbrKOr+jG2wvrbmNLt97tVUqEOne3nKrdtAiAXfSsjQefOVfiEFg+5" +
-            "G3ksGZzZTkfOPxf0Zl1WOqmrgA=="
+    const val R1_ROOT: String =
+        "MIICADCCAaWgAwIBAgIUBk5sIl4XbuauwyNzh1hevGPnc/swCgYIKoZIzj0EAwIwTTEcMBoGA1UEAwwTQXR0ZXN0YXRpb24gUm9v" +
+            "dCBSMTEVMBMGA1UECgwMRGF0YWRvZyBJbmMuMRYwFAYDVQQLDA1SZW1vdGUgQ29uZmlnMB4XDTI2MDUyNjA5MTUwOFoXDTQ2MDUy" +
+            "MTA5MTUwOFowTTEcMBoGA1UEAwwTQXR0ZXN0YXRpb24gUm9vdCBSMTEVMBMGA1UECgwMRGF0YWRvZyBJbmMuMRYwFAYDVQQLDA1S" +
+            "ZW1vdGUgQ29uZmlnMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZIvKNQvhd0NlUA8NgBKaa20DZ6Pqf7s7uP8AJIxzihgIpAi5" +
+            "G3v+t8+ecB58wWoiGwXbkgFW+ox5heVjBmoDXaNjMGEwHQYDVR0OBBYEFEUWUpCuGf4My5XwFeKSE2LRvCbmMB8GA1UdIwQYMBaA" +
+            "FEUWUpCuGf4My5XwFeKSE2LRvCbmMA4GA1UdDwEB/wQEAwIBBjAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQDz" +
+            "DN/Aub8HLlbWQIYfwvdDKJBx7eCQjMvuQqOmFHOVcwIhAL6LmT+gT/cGnErlagI9JR7lCo3gpPBxZ4XCEI9QPRG6"
 
-    /** The [SigningBytes.anchor] of [STAGING_ROOT], as the request header sends it. */
-    const val STAGING_ROOT_ANCHOR: String = "3ujO5rUEw4vgI4KKr00NYc9q4ZJJszrtzCNUt9HQzQc="
+    /** The [SigningBytes.anchor] of [R1_ROOT], as the request header sends it. */
+    const val R1_ROOT_ANCHOR: String = "twlRfpApRT3A+bC+jiK+aUHLEZyerKJ9KsNs1mUYDb4="
+
+    private val R1 = PinnedRoot(R1_ROOT, R1_ROOT_ANCHOR)
 
     /**
-     * The FFE staging flags server, which the SDK calls for [com.datadog.android.DatadogSite.STAGING]. [origin] is
-     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("compute")`; a unit test keeps the two equal. The origin is
-     * a literal on purpose: a pin must not change when the endpoint code changes. Production has no entry yet.
+     * The FFE staging flags server, which the SDK calls for [com.datadog.android.DatadogSite.STAGING]. Its origin is
+     * the origin of `DatadogSite.STAGING.getFlagsEndpoint("compute")`; a unit test keeps the two equal.
      */
-    val STAGING: ResponseSigningEnvironment = ResponseSigningEnvironment(
-        origin = "https://compute.ff-cdn.datad0g.com",
-        roots = listOf(PinnedRoot(STAGING_ROOT, STAGING_ROOT_ANCHOR)),
-        leafHost = "ff-cdn.datad0g.com"
+    val STAGING: ResponseSigningEnvironment = environment("https://compute.ff-cdn.datad0g.com", "ff-cdn.datad0g.com")
+
+    /**
+     * One environment for each flags origin that signs: the precompute host `compute.ff-cdn.<site>` and the legacy
+     * host `preview.ff-cdn.<site>` of each site. Both hosts of a site share the signing leaf of its DC, so both name
+     * the same leaf SAN host. Every origin pins R1. The origins are literals on purpose: a pin must not change when
+     * the endpoint code changes. Add an origin only after its DC serves signed responses, and never take trust from a
+     * response or from an overridden site. A custom or proxy endpoint has no environment.
+     */
+    private val ENVIRONMENTS: List<ResponseSigningEnvironment> = listOf(
+        STAGING,
+        environment("https://preview.ff-cdn.datad0g.com", "ff-cdn.datad0g.com"),
+        environment("https://compute.ff-cdn.ap1.datadoghq.com", "ff-cdn.ap1.datadoghq.com"),
+        environment("https://preview.ff-cdn.ap1.datadoghq.com", "ff-cdn.ap1.datadoghq.com"),
+        environment("https://compute.ff-cdn.ap2.datadoghq.com", "ff-cdn.ap2.datadoghq.com"),
+        environment("https://preview.ff-cdn.ap2.datadoghq.com", "ff-cdn.ap2.datadoghq.com"),
+        environment("https://compute.ff-cdn.uk1.datadoghq.com", "ff-cdn.uk1.datadoghq.com"),
+        environment("https://preview.ff-cdn.uk1.datadoghq.com", "ff-cdn.uk1.datadoghq.com"),
+        environment("https://compute.ff-cdn.datadoghq.eu", "ff-cdn.datadoghq.eu"),
+        environment("https://preview.ff-cdn.datadoghq.eu", "ff-cdn.datadoghq.eu"),
+        environment("https://compute.ff-cdn.us5.datadoghq.com", "ff-cdn.us5.datadoghq.com"),
+        environment("https://preview.ff-cdn.us5.datadoghq.com", "ff-cdn.us5.datadoghq.com"),
+        environment("https://compute.ff-cdn.us3.datadoghq.com", "ff-cdn.us3.datadoghq.com"),
+        environment("https://preview.ff-cdn.us3.datadoghq.com", "ff-cdn.us3.datadoghq.com"),
+        environment("https://compute.ff-cdn.datadoghq.com", "ff-cdn.datadoghq.com"),
+        environment("https://preview.ff-cdn.datadoghq.com", "ff-cdn.datadoghq.com")
     )
+
+    private fun environment(origin: String, leafHost: String) = ResponseSigningEnvironment(origin, listOf(R1), leafHost)
 
     /** The request header that tells the server the signing profiles and the pinned roots of this build. */
     const val HEADER: String = "x-dd-feature-flags-signing"
 
     private const val PROFILE = "feature-flags-v1"
-
-    private val ENVIRONMENTS = listOf(STAGING)
 
     private const val HTTPS_PORT = 443
 
@@ -84,7 +110,7 @@ internal object ResponseSigningTrustRoots {
     fun environment(endpoint: String?): ResponseSigningEnvironment? {
         val url = endpoint?.toHttpUrlOrNull() ?: return null
         val signable = url.isHttps && url.username.isEmpty() && url.password.isEmpty()
-        // One environment for each pinned flags origin: today one, at most a few. No per-request root work.
+        // One environment for each signing flags origin: 16 today. No per-request root work.
         val origin = if (signable) origin(url) else null
         return ENVIRONMENTS.firstOrNull { origin != null && it.origin == origin }
     }

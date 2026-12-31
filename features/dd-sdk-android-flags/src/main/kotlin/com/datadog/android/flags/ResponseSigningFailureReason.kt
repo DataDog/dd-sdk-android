@@ -16,8 +16,8 @@ private const val CONTACT_SUPPORT = "Contact Datadog support"
  * @param failure what failed, for the user log message.
  * @param hint how to fix it, for the user log message.
  */
-@Suppress("PackageNameVisibility") // Internal until the public response signing API ships.
-internal enum class ResponseSigningFailureReason(
+@ExperimentalFlagsApi
+enum class ResponseSigningFailureReason(
     val code: String,
     internal val failure: String,
     internal val hint: String
