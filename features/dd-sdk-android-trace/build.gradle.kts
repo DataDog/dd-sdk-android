@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.nio.file.Paths
@@ -94,11 +95,13 @@ unMock {
 }
 
 createJsonModelsGenerationTask("generateTraceModelsFromJson") {
-    inputDirPath = "src/main/json/trace"
-    ignoredFiles = listOf(
-        "_common-schema.json"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/trace"))
+    targetPackageName.set("com.datadog.android.trace.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(file = inputDir.file("span-schema.json").get().asFile)
+        )
     )
-    targetPackageName = "com.datadog.android.trace.model"
     extraInputWatchDir = project.layout.projectDirectory.dir(
         Paths.get("../dd-sdk-android-rum/src/main/json/rum").toString()
     )

@@ -21,16 +21,17 @@ class JsonSchemaReaderTest {
     ) {
         val clazz = JsonSchemaReaderTest::class.java
         val inputPath = clazz.getResource("/input/$inputSchema.json").file
+        val nameOverride = when (inputSchema) {
+            "all_of_merged" -> "UserMerged"
+            "additional_props_merged" -> "AdditionalPropsMerged"
+            "additional_props_single_merge" -> "AdditionalPropsSingleMerge"
+            else -> null
+        }
         val testedReader = JsonSchemaReader(
-            mapOf(
-                "all_of_merged.json" to "UserMerged",
-                "additional_props_merged.json" to "AdditionalPropsMerged",
-                "additional_props_single_merge.json" to "AdditionalPropsSingleMerge"
-            ),
             NoOpLogger()
         )
 
-        val generatedType = testedReader.readSchema(File(inputPath))
+        val generatedType = testedReader.readSchema(File(inputPath), nameOverride = nameOverride)
 
         assertThat(generatedType)
             .overridingErrorMessage(

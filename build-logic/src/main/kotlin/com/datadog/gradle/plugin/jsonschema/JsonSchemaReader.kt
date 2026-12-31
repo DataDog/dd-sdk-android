@@ -12,7 +12,6 @@ import org.gradle.api.logging.Logger
 import java.io.File
 
 class JsonSchemaReader(
-    private val nameMapping: Map<String, String>,
     private val logger: Logger
 ) {
 
@@ -24,13 +23,12 @@ class JsonSchemaReader(
 
     // region JsonSchemaReader
 
-    fun readSchema(schemaFile: File): TypeDefinition {
+    fun readSchema(schemaFile: File, nameOverride: String?): TypeDefinition {
         logger.info("Reading schema ${schemaFile.name}")
         val schema = loadSchema(schemaFile)
         currentFile = schemaFile
-        val customName = nameMapping[schemaFile.name]
         val fileName = schemaFile.nameWithoutExtension
-        val typeName = (customName ?: schema.title ?: fileName).toCamelCase()
+        val typeName = (nameOverride ?: schema.title ?: fileName).toCamelCase()
 
         val rawType = transform(schema, typeName, schemaFile)
         return sanitize(rawType)

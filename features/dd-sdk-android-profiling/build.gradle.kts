@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.cloneRumEventsFormat
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import com.datadog.gradle.utils.createRumEventsFormatCloneTask
@@ -112,14 +113,21 @@ createRumEventsFormatCloneTask("cloneProfilingSchema") {
 }
 
 createJsonModelsGenerationTask("generateProfilingModelsFromJson") {
-    inputDirPath = "src/main/json/profiling/mobile"
-    // watch for changes in the referenced schema
-    extraInputWatchDir = project.layout.projectDirectory.dir("src/main/json/profiling")
-    inputNameMapping = mapOf(
-        "profile-event-schema.json" to "ProfileEvent",
-        "profile-rum-metadata-event-schema.json" to "RumMetadataEvent"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/profiling/mobile"))
+    targetPackageName.set("com.datadog.android.profiling.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(
+                file = inputDir.file("profile-event-schema.json").get().asFile,
+                nameOverride = "ProfileEvent"
+            ),
+            ModelCodegenConfig(
+                file = inputDir.file("profile-rum-metadata-event-schema.json").get().asFile,
+                nameOverride = "RumMetadataEvent"
+            )
+        )
     )
-    targetPackageName = "com.datadog.android.profiling.model"
+    extraInputWatchDir = project.layout.projectDirectory.dir("src/main/json/profiling")
 }
 
 datadogBuild {

@@ -5,6 +5,7 @@
  */
 @file:Suppress("StringLiteralDuplication")
 
+import com.datadog.android.model.codegen.schema.ModelCodegenConfig
 import com.datadog.gradle.utils.createJsonModelsGenerationTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.nio.file.Paths
@@ -75,11 +76,13 @@ unMock {
 }
 
 createJsonModelsGenerationTask("generateLogModelsFromJson") {
-    inputDirPath = "src/main/json/log"
-    ignoredFiles = listOf(
-        "_common-schema.json"
+    inputDir.set(layout.projectDirectory.dir("src/main/json/log"))
+    targetPackageName.set("com.datadog.android.log.model")
+    inputFiles.set(
+        listOf(
+            ModelCodegenConfig(file = inputDir.file("log-schema.json").get().asFile)
+        )
     )
-    targetPackageName = "com.datadog.android.log.model"
     extraInputWatchDir = project.layout.projectDirectory.dir(
         Paths.get("../dd-sdk-android-rum/src/main/json/rum").toString()
     )
