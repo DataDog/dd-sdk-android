@@ -31,7 +31,7 @@ internal fun Action.Builder.setMonitoredClickListener(
     return setOnClickListener {
         GlobalRumMonitor.get(sdkCore).addAction(
             type = RumActionType.TAP,
-            name = builtAction.title?.toString() ?: builtAction.icon.toString()
+            name = builtAction.title?.toString() ?: builtAction.icon?.toString().orEmpty()
         )
         listener.onClick()
     }

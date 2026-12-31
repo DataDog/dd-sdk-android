@@ -9,8 +9,8 @@ package com.datadog.sample.automotive.screen
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.Header
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
@@ -26,10 +26,10 @@ class SecondScreen(carContext: CarContext) : Screen(carContext) {
         val row = Row.Builder().setTitle("This is a second screen").build()
         val pane = Pane.Builder().addRow(row).build()
         return PaneTemplate.Builder(pane)
-            .setHeaderAction(Action.BACK)
-            .setActionStrip(
-                ActionStrip.Builder()
-                    .addAction(
+            .setHeader(
+                Header.Builder()
+                    .setStartHeaderAction(Action.BACK)
+                    .addEndHeaderAction(
                         Action.Builder()
                             .setIcon(CarIcon.COMPOSE_MESSAGE)
                             .setMonitoredClickListener {
