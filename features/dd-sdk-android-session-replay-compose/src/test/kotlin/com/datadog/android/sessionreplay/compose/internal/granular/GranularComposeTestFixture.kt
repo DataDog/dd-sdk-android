@@ -69,11 +69,13 @@ internal abstract class GranularComposeTestFixture {
         children: List<SemanticsNode> = emptyList(),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40),
         input: Boolean = false,
+        clearingSemantics: Boolean = false,
         boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f),
         density: Density = Density(2f)
     ): SemanticsNode {
         val config = SemanticsConfiguration()
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
+        if (clearingSemantics) config.isClearingSemantics = true
         val stubCoordinates: LayoutCoordinates = mock()
         whenever(stubCoordinates.localBoundingBoxOf(any(), any())).thenReturn(boundsInRoot)
         val stubLayout = mockJavaClass(layoutClass) as LayoutInfo

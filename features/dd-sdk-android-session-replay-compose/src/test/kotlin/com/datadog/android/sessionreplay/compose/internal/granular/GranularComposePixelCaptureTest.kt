@@ -40,6 +40,7 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.sessionreplay.IMAGE_DIMEN_CONSIDERED_PII_IN_DP
 import com.datadog.android.sessionreplay.ImagePrivacy
+import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.compose.internal.utils.ComposeWindowOffset
 import com.datadog.android.sessionreplay.compose.test.elmyr.SessionReplayComposeForgeConfigurator
 import com.datadog.android.sessionreplay.internal.composition.PendingPixelCapture
@@ -1063,6 +1064,57 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         // Then
         val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
         assertThat(placeholder.label).isEqualTo(fakeLabel)
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M block host rasterization W decompose() { sibling uses clearAndSetSemantics }`() {
+        // Given
+        val fakeCleared = node(
+            clearingSemantics = true,
+            bounds = GlobalBounds(0, 0, 20, 20),
+            boundsInRoot = ComposeRect(0f, 0f, 40f, 40f)
+        )
+        val fakeDisjointImage = node(
+            bounds = GlobalBounds(100, 0, 20, 20),
+            boundsInRoot = ComposeRect(200f, 0f, 240f, 40f)
+        )
+        scene(fakeCleared, fakeDisjointImage)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.PrivacyPlaceholder>()).hasSize(1)
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M fail closed to structural fallback W decompose() { drawing container clears semantics }`(
+        @BoolForgery fakeOnDescendant: Boolean
+    ) {
+        // Given
+        val fakeText = forge.anAlphabeticalString()
+        val fakeChild = node(clearingSemantics = fakeOnDescendant)
+        text(fakeChild, fakeText)
+        val fakeParent = node(children = listOf(fakeChild), clearingSemantics = !fakeOnDescendant)
+        installModifier(fakeParent, Modifier.drawBehind {})
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(privacy = TextAndInputPrivacy.MASK_ALL_INPUTS)
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single().text).isEqualTo(fakeText)
         assertThat(fakeRasterizer.callCount).isZero()
     }
 

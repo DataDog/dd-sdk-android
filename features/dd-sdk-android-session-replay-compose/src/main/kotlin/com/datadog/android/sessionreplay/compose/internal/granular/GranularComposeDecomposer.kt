@@ -228,7 +228,8 @@ internal class GranularComposeDecomposer(
         fun run(): CompositionHostDecomposeResult? {
             val root = findRoot(hostView) ?: return null
             if (!root.hasAvailablePosition()) return null
-            hasProtectedContent = semanticsUtils.isNodeHidden(root) || root.isInput()
+            hasProtectedContent =
+                semanticsUtils.isNodeHidden(root) || root.isInput() || root.config.isClearingSemantics
             touchPrivacy.captureNode(root)
             val textPrivacy = semanticsUtils.getTextAndInputPrivacyOverride(root) ?: request.textAndInputPrivacy
             val imageScope = resolveImageScope(root, ImagePrivacyScope(request.imagePrivacy))
@@ -256,7 +257,7 @@ internal class GranularComposeDecomposer(
             val nodeIdentity = request.identityFactory.composeNode(request.hostIdentity, node.id.toString())
             val bounds = innerBoundsOf(node)
 
-            if (node.isInput()) hasProtectedContent = true
+            if (node.isInput() || node.config.isClearingSemantics) hasProtectedContent = true
             if (semanticsUtils.isNodeHidden(node)) {
                 hasProtectedContent = true
                 if (!touchPrivacy.captureSubtree(node)) return null
@@ -408,7 +409,7 @@ internal class GranularComposeDecomposer(
             imageScope: ImagePrivacyScope,
             children: MutableList<CapturedChild>
         ): PendingCapture? {
-            if (node.isInput()) hasProtectedContent = true
+            if (node.isInput() || node.config.isClearingSemantics) hasProtectedContent = true
             val drawingEffect = fallbackOwner == null && hasDrawingEffect(node)
             if (drawingEffect) {
                 tryQueuePixelCapture(node, nodeIdentity, bounds, null, imageScope, hasDrawingEffect = true)
@@ -493,7 +494,7 @@ internal class GranularComposeDecomposer(
 
         // Atomic crops cannot omit overflowing descendants or reconstruct differing privacy/native handoffs.
         private fun hasRestrictedContent(node: SemanticsNode, imagePrivacy: ImagePrivacy): Boolean {
-            if (node.isInput()) return true
+            if (node.isInput() || node.config.isClearingSemantics) return true
             val bounds = node.boundsInRoot
             val pending = node.children.toMutableList()
             var isRestricted = false
@@ -518,7 +519,8 @@ internal class GranularComposeDecomposer(
         }
 
         private fun SemanticsNode.isRestricted(): Boolean =
-            isInput() || semanticsUtils.isNodeHidden(this) || reflectionUtils.getInteropView(this) != null
+            isInput() || config.isClearingSemantics || semanticsUtils.isNodeHidden(this) ||
+                reflectionUtils.getInteropView(this) != null
 
         private fun SemanticsNode.hasImageOverrideOtherThan(imagePrivacy: ImagePrivacy): Boolean {
             val override = semanticsUtils.getImagePrivacyOverride(this)
