@@ -46,7 +46,9 @@ internal class NoOpFactoryProviderTest {
             "PublicOuterInternalInner.kt:NoOpPublicOuterInternalInner.kt",
             "InternalOuterPublicInner.kt:NoOpInternalOuterPublicInner.kt",
             "InternalOuterInternalInner.kt:NoOpInternalOuterInternalInner.kt",
-            "CustomNameInterface.kt:MyCustomNoOp.kt"
+            "CustomNameInterface.kt:MyCustomNoOp.kt",
+            "MethodGenericInterface.kt:NoOpMethodGenericInterface.kt",
+            "ClassAndMethodGenericInterface.kt:NoOpClassAndMethodGenericInterface.kt"
         ]
     )
     fun `implement a NoOp class from interface`(srcFileName: String, genFileName: String) {
