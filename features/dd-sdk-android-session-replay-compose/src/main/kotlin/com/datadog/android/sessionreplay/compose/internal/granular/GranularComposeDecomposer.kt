@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.node.MeasureAndLayoutDelegate
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.InspectableValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -762,7 +763,8 @@ private object StructuralContent {
         Modifier.defaultMinSize(0.dp).javaClass,
         Modifier.wrapContentSize().javaClass,
         Modifier.semantics {}.javaClass,
-        Modifier.clearAndSetSemantics {}.javaClass
+        Modifier.clearAndSetSemantics {}.javaClass,
+        Modifier.testTag("").javaClass
     )
 
     fun isPaintFree(node: SemanticsNode): Boolean {

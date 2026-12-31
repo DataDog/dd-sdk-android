@@ -286,6 +286,25 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M still queue pixel capture W decompose() { tagged childless leaf with unknown modifier }`() {
+        // Given
+        val fakeUnknownModifier = object : Modifier.Element {}
+        val fakeLeaf = node(
+            bounds = GlobalBounds(0, 0, 40, 40),
+            boundsInRoot = ComposeRect(0f, 0f, 80f, 80f)
+        )
+        installModifier(fakeLeaf, Modifier.size(40.dp).testTag("custom").then(fakeUnknownModifier))
+        scene(fakeLeaf)
+
+        // When
+        val result = testedPixelDecomposer.decompose(mockHost, request())
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
     fun `M still queue pixel capture W decompose() { tagged childless leaf with custom drawing }`() {
         // Given
         val fakeLeaf = node(
