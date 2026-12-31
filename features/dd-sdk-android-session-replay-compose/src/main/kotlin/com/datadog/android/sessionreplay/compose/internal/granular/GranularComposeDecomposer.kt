@@ -664,14 +664,20 @@ internal class GranularComposeDecomposer(
             )
             return request.pixelCapturePlaceholderLabelFor(displayedBounds, privacy)
                 ?: semanticsUtils.resolveSourceImageSizePx(node)?.let { (sourceWidthPx, sourceHeightPx) ->
+                    val sourceDensity = sourceImageDensity(node)
                     request.pixelCapturePlaceholderLabelFor(
                         measured.copy(
-                            width = (sourceWidthPx / request.screenDensity).toLong(),
-                            height = (sourceHeightPx / request.screenDensity).toLong()
+                            width = (sourceWidthPx / sourceDensity).toLong(),
+                            height = (sourceHeightPx / sourceDensity).toLong()
                         ),
                         privacy
                     )
                 }
+        }
+
+        private fun sourceImageDensity(node: SemanticsNode): Float {
+            val nodeDensity = node.layoutInfo.density.density
+            return if (nodeDensity.isFinite() && nodeDensity > 0f) nodeDensity else request.screenDensity
         }
 
         private fun resolveBackgroundWireframe(

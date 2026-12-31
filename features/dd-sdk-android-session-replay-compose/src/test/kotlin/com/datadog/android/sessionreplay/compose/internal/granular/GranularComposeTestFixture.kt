@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
@@ -68,7 +69,8 @@ internal abstract class GranularComposeTestFixture {
         children: List<SemanticsNode> = emptyList(),
         bounds: GlobalBounds = GlobalBounds(10, 20, 30, 40),
         input: Boolean = false,
-        boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f)
+        boundsInRoot: Rect = Rect(10f, 20f, 40f, 60f),
+        density: Density = Density(2f)
     ): SemanticsNode {
         val config = SemanticsConfiguration()
         if (input) config[SemanticsProperties.EditableText] = AnnotatedString(forge.anAlphabeticalString())
@@ -78,6 +80,7 @@ internal abstract class GranularComposeTestFixture {
         whenever(stubLayout.coordinates).thenReturn(stubCoordinates)
         whenever(stubLayout.isAttached).thenReturn(true)
         whenever(stubLayout.isPlaced).thenReturn(true)
+        whenever(stubLayout.density).thenReturn(density)
         whenever(stubLayout.getModifierInfo()).thenReturn(emptyList())
         val fakeId = forge.anInt()
         val node: SemanticsNode = mock {

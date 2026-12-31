@@ -247,12 +247,45 @@ internal class SemanticsUtils(
     }
 
     internal fun resolveSourceImageSizePx(semanticsNode: SemanticsNode): Pair<Float, Float>? {
-        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
-        val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
-        val bitmap = when (painter) {
-            is BitmapPainter -> reflectionUtils.getBitmapInBitmapPainter(painter)
-            is VectorPainter -> reflectionUtils.getBitmapInVectorPainter(painter)
-            else -> null
+        var maxWidth = 0f
+        var maxHeight = 0f
+        for (painter in resolveSourcePainters(semanticsNode)) {
+            val (width, height) = sourceImageSizePx(painter)
+            if (width > maxWidth) maxWidth = width
+            if (height > maxHeight) maxHeight = height
+        }
+        return if (maxWidth > 0f || maxHeight > 0f) maxWidth to maxHeight else null
+    }
+
+    private fun resolveSourcePainters(semanticsNode: SemanticsNode): List<Painter> {
+        val painters = mutableListOf<Painter>()
+        for (modifierInfo in semanticsNode.layoutInfo.getModifierInfo()) {
+            val localPainter = reflectionUtils.getLocalImagePainter(modifierInfo.modifier)
+            if (localPainter != null) {
+                painters += unwrapNestedPainter(localPainter)
+            }
+        }
+        reflectionUtils.getAsyncImagePainter(semanticsNode)?.let {
+            painters += unwrapNestedPainter(it)
+        }
+        reflectionUtils.getCoil3AsyncImagePainter(semanticsNode)?.let {
+            painters += unwrapNestedPainter(it)
+        }
+        return painters
+    }
+
+    private fun unwrapNestedPainter(painter: Painter): Painter =
+        if (reflectionUtils.isAsyncImagePainter(painter)) {
+            reflectionUtils.getNestedPainter(painter) ?: painter
+        } else {
+            painter
+        }
+
+    private fun sourceImageSizePx(painter: Painter): Pair<Float, Float> {
+        val bitmap = if (painter is BitmapPainter) {
+            reflectionUtils.getBitmapInBitmapPainter(painter)
+        } else {
+            null
         }
         val intrinsic = painter.intrinsicSize
         val intrinsicWidth = if (intrinsic.isSpecified && intrinsic.width.isFinite() && intrinsic.width > 0f) {
@@ -265,9 +298,8 @@ internal class SemanticsUtils(
         } else {
             0f
         }
-        val width = maxOf(bitmap?.width?.toFloat() ?: 0f, intrinsicWidth)
-        val height = maxOf(bitmap?.height?.toFloat() ?: 0f, intrinsicHeight)
-        return if (width > 0f || height > 0f) width to height else null
+        return maxOf(bitmap?.width?.toFloat() ?: 0f, intrinsicWidth) to
+            maxOf(bitmap?.height?.toFloat() ?: 0f, intrinsicHeight)
     }
 
     private fun resolvePainter(semanticsNode: SemanticsNode, painterModifier: Modifier?): Painter? {

@@ -215,6 +215,7 @@ internal class ReflectionUtils {
     }
 
     fun getLocalImagePainter(painterModifier: Modifier): Painter? {
+        if (PainterElementClass?.isInstance(painterModifier) != true) return null
         return PainterField?.getSafe(painterModifier) as? Painter
     }
 

@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -923,6 +924,98 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         // Then
         assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
         assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M use Compose node density W decompose() { MASK_LARGE_ONLY lower node density masks source }`() {
+        // Given - window screenDensity is 2f (150px / 2f = 75dp < 100dp), but Compose node density is 1f (150dp).
+        val fakeThumbnail = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            density = Density(1f)
+        )
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(150f to 60f)
+        scene(fakeThumbnail)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+                pixelCapturePlaceholderLabelFor = { bounds, _ ->
+                    "Content Image".takeIf {
+                        bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+                            bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+                    }
+                }
+            )
+        )
+
+        // Then
+        val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M use Compose node density W decompose() { MASK_LARGE_ONLY higher node density captures source }`() {
+        // Given - window screenDensity is 2f (240px / 2f = 120dp >= 100dp), but Compose node density is 4f (60dp).
+        val fakeIcon = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            density = Density(4f)
+        )
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(240f to 80f)
+        scene(fakeIcon)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+                pixelCapturePlaceholderLabelFor = { bounds, _ ->
+                    "Content Image".takeIf {
+                        bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+                            bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+                    }
+                }
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
+    fun `M fall back to window density W decompose() { MASK_LARGE_ONLY non-positive node density }`() {
+        // Given - non-positive node density falls back to window screenDensity (2f), so 200px / 2f = 100dp masks.
+        val fakeThumbnail = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f),
+            density = Density(0f)
+        )
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(200f to 80f)
+        scene(fakeThumbnail)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+                pixelCapturePlaceholderLabelFor = { bounds, _ ->
+                    "Content Image".takeIf {
+                        bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+                            bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+                    }
+                }
+            )
+        )
+
+        // Then
+        val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(fakeRasterizer.callCount).isZero()
     }
 
     @Test
