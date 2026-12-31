@@ -1,15 +1,15 @@
-# sdk-pr-stack create — Stacked PR creation via Graphite with optional auto-rebase
+# sdk-pr-stack create — Stacked PR creation via gh-stack with optional auto-rebase
 
 Follow the shared rules in [../SKILL.md](../SKILL.md), then execute this workflow.
 
-Commit messages and PR titles produced by this skill follow the sibling `sdk-commit` skill at [../../sdk-commit/SKILL.md](../../sdk-commit/SKILL.md). Before generating any commit message (in Steps 3.1, 3.4, and 4.2), invoke that skill via the `Skill` tool to load its current rules, then apply them to every subject/body you generate. Do this once at the start of a generation step and reuse the loaded rules for all commits in that step.
+Commit messages and PR titles produced by this skill follow the sibling `sdk-commit` skill at [../../sdk-commit/SKILL.md](../../sdk-commit/SKILL.md). Before generating any commit message (in Steps 0.3, 3.1, and 4.2), invoke that skill via the `Skill` tool to load its current rules, then apply them to every subject/body you generate. Do this once at the start of a generation step and reuse the loaded rules for all commits in that step.
 
-This skill turns the current feature branch into a series of stacked pull requests via the [Graphite CLI (`gt`)](https://graphite.com/docs/graphite-cli). It supports two modes:
+This skill turns the current feature branch into a series of stacked pull requests via the [gh-stack](https://github.com/github/gh-stack) extension of the GitHub CLI (`gh stack`), which uses GitHub's native stacked PRs. It supports two modes:
 
-1. **Direct** — group existing commits into logical PRs and reconstruct the gt stack (one gt branch per PR, each branch may contain multiple commits).
-2. **Auto-rebase** — analyse the full diff with an LLM subagent, propose a clean commit split, group those commits into reviewable PRs, build a fresh gt stack, verify diff-equivalence, then submit.
+1. **Direct** — group existing commits into logical PRs and build the stack (one stack branch per PR, each branch may contain multiple commits).
+2. **Auto-rebase** — analyse the full diff with an LLM subagent, propose a clean commit split, group those commits into reviewable PRs, build a fresh stack, verify diff-equivalence, then submit.
 
-**Key principle: one gt branch = one PR, but one PR can contain multiple commits.** Do not force a 1-commit-per-PR structure. Organise commits into PRs that make logical sense for a reviewer — target ~400 lines of changed code per PR, but never split artificially.
+**Key principle: one stack branch = one PR, but one PR can contain multiple commits.** Do not force a 1-commit-per-PR structure. Organise commits into PRs that make logical sense for a reviewer — keep each PR within the PR size budget from [../SKILL.md](../SKILL.md#pr-size-budget) (at most 500 changed lines of production code; tests do not count), but never split artificially.
 
 ## PR content rules
 
@@ -62,72 +62,58 @@ If the result is `main`, `master`, or `develop`, abort: "`/sdk-pr-stack create` 
 git status --porcelain
 ```
 
-Ignore entries that are purely untracked build artefacts (`__pycache__/`, `node_modules/`, `dist/`, `build/`, `.gradle/`, `target/`) — they do not interfere with a rebase.
+Ignore entries that are purely untracked build artefacts (`build/`, `.gradle/`, `.kotlin/`, `.cxx/`, `local.properties`) — they do not interfere with a rebase.
 
 For any remaining non-empty output, show `git status` to the user and use `AskUserQuestion`:
 
-- **Commit all changes** — load the `sdk-commit` skill, draft a commit message following its rules, and confirm it via a second `AskUserQuestion` (Approve / "Other" → edit). Validate an edited message against the same rules, then `git add -A && git commit -m "<msg>"`.
-- **Stash** — `git stash push -u -m "autostack-<timestamp>"`; remember the stash id to suggest restoring it later.
+- **Commit the changes** — list the changed files and ask which to include (default: all listed). Load the `sdk-commit` skill, draft a commit message following its rules, and confirm it via a second `AskUserQuestion` (Approve / "Other" → edit). Validate an edited message against the same rules, then stage only the approved files with `git add -- <files>` and run `git commit -m "<msg>"`. Never use `git add -A`.
+- **Stash** — `git stash push -u -m "autostack-<timestamp>"`, then record the created entry's SHA from `git stash list --format='%H %gs'`. The stash stack is shared with other worktrees, so restore it only with `git stash apply <sha>`, never with `git stash pop`.
 - **Abort** — exit the skill.
 
-### 0.4 Graphite CLI (`gt`) availability, auth, and repo init
+### 0.4 GitHub CLI, gh-stack, and stacked PRs
 
-Three sub-checks. All must pass before continuing.
+Three sub-checks. 0.4.a and 0.4.b must pass; 0.4.c is a soft check.
 
-**0.4.a — `gt` binary is installed**
+**0.4.a — `gh` is installed and authenticated**
 
 ```
-command -v gt && gt --version
+command -v gh && gh auth status
+```
+
+If `gh` is missing, abort: "GitHub CLI (`gh`) is not installed. Install it (https://cli.github.com) and retry."
+
+If `gh auth status` reports that no account is logged in, tell the user to run `! gh auth login` (an interactive login in this session) and reply once done. Never ask the user to paste a token into the chat: it would end up in the model context and the session transcript. If the user pastes a token anyway, do not echo or use it, and recommend revoking it. After the user confirms, re-run the check. If still failing, abort.
+
+**0.4.b — the gh-stack extension is installed**
+
+```
+gh extension list | grep -q 'github/gh-stack' && gh stack --version
 ```
 
 If missing, use `AskUserQuestion`:
 
-- **Install via Homebrew (Recommended)** — confirm via `AskUserQuestion`, then run `brew install withgraphite/tap/graphite`. Re-run the check; if still missing, abort with the fallback link `https://graphite.com/docs/graphite-cli#install-the-graphite-cli`.
-- **Install via npm** — run `npm install -g @withgraphite/graphite-cli@stable`. Re-run the check.
+- **Install gh-stack (Recommended)** — run `gh extension install github/gh-stack`, then re-run the check. If it still fails, abort with the link `https://github.com/github/gh-stack`.
 - **Abort** — exit.
 
-**0.4.b — `gt` is authenticated**
-
-`gt` stores its auth token in `~/.graphite_user_config` (or similar) and does not expose a dedicated `gt whoami` / `gt auth status` command. Use an indirect check:
+**0.4.c — stacked PRs are enabled for the repository**
 
 ```
-gt log short 2>&1 | head -5
+REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+gh api "repos/$REPO/cli_internal/pulls/stacks" > /dev/null
 ```
 
-If the output contains `Please authenticate` / `Missing auth token` / `401` / similar, treat as not authenticated. A clean output (even if empty) means auth is fine.
-
-If not authenticated, use `AskUserQuestion`:
-
-- **Authenticate in a separate terminal (Recommended)** — tell the user:
-  1. Open https://app.graphite.com/activate (or https://app.graphite.com/settings/cli).
-  2. Create a new auth token.
-  3. Run `gt auth --token <token>` in a separate terminal, outside this chat, and reply here once done. Never paste the token or the command into the chat: it would end up in the model context and the session transcript.
-
-  If the user pastes a token anyway, do not echo or use it, and recommend revoking it. After the user confirms, re-run the auth check. If still failing, abort.
-- **Abort** — exit the skill.
-
-**0.4.c — Graphite is initialised for this repo**
-
-```
-gt log short 2>&1 | head -5
-```
-
-If the output contains `gt has not been initialized` / `Please run gt init` / similar, Graphite has no metadata for this repo yet. Use `AskUserQuestion`:
-
-- **Initialise with detected trunk (Recommended)** — run `gt init --trunk "$BASE"` (where `$BASE` is resolved in 0.5 — so defer this check until after 0.5 if needed). If the command prompts interactively despite `--trunk`, tell the user to run `! gt init` and pick the trunk manually.
-- **Abort** — exit.
-
-If `gt init` fails for another reason, surface the error verbatim and abort.
+gh-stack uses this endpoint to list stacks. Discard only the successful response body; on failure `gh api` exits non-zero and prints the error message to stderr, so read it. If the message says `Stacked PRs are not enabled for this repository`, abort with that message. If the call fails for another reason (the endpoint is internal and may change), warn the user and continue: `gh stack submit` reports the same error later.
 
 ### 0.5 Base-branch detection
 
-Try these sources in order, stopping at the first success. A source that resolves to the current branch itself (a pushed feature branch tracking its own remote) does not count as a success:
+First, if `gh stack view --json` succeeds and lists the current branch under `branches`, the branch is already part of a stack. Abort: "`<branch>` is already tracked by gh-stack. Use `/sdk-pr-stack update` to update its stack."
 
-1. Existing Graphite config: `gt trunk 2>/dev/null` — if it returns a branch name, use it.
-2. `git rev-parse --abbrev-ref @{upstream}` — if it resolves, strip the `origin/` prefix first, then use it only if it is not the current branch.
-3. `git config --get branch.<current>.remote` + `git config --get branch.<current>.merge` — strip `refs/heads/` first, then use it only if it is not the current branch.
-4. Reflog inspection: `git reflog show <current>` — look for the branch this one was created from.
-5. `develop` (the repository's default PR base) — use it if `git rev-parse --verify develop` succeeds.
+Otherwise, try these sources in order, stopping at the first success. A source that resolves to the current branch itself (a pushed feature branch tracking its own remote) does not count as a success:
+
+1. `git rev-parse --abbrev-ref @{upstream}` — if it resolves, strip the `origin/` prefix first, then use it only if it is not the current branch.
+2. `git config --get branch.<current>.remote` + `git config --get branch.<current>.merge` — strip `refs/heads/` first, then use it only if it is not the current branch.
+3. Reflog inspection: `git reflog show <current>` — look for the branch this one was created from.
+4. `develop` (the repository's default PR base) — use it if `git rev-parse --verify develop` succeeds.
 
 If none of the above uniquely identifies a base branch, use `AskUserQuestion`:
 
@@ -136,7 +122,7 @@ If none of the above uniquely identifies a base branch, use `AskUserQuestion`:
 
 **If the user-supplied branch does not exist** (`git rev-parse --verify <name>` fails): tell the user, and ask once more. Second failure → abort: "Base branch could not be resolved. Exiting."
 
-Save the resolved base branch name as `$BASE`. If Graphite was not yet initialised (0.4.c), initialise now with `gt init --trunk "$BASE"`.
+Save the resolved base branch name as `$BASE`.
 
 ### 0.6 Merge-commit refusal
 
@@ -156,10 +142,11 @@ Run `git log --oneline $BASE..HEAD | wc -l`. Note the commit count for later dec
 
 Show the user a summary of everything detected so far:
 
-- Current branch, resolved base branch, Graphite trunk.
+- Current branch and resolved base branch.
 - Commit count on the branch.
 - Total lines changed: `git diff --shortstat $BASE...HEAD`.
-- Graphite / git status checks (clean tree, no merge commits, gt auth).
+- Changed lines of production code, counted as in [../SKILL.md](../SKILL.md#pr-size-budget), against the 500-line PR budget.
+- Tool and git status checks (clean tree, no merge commits, `gh` auth, gh-stack, stacked PRs enabled).
 
 Then go through the following confirmation questions **in order** — do not batch them, as each answer may affect the next.
 
@@ -183,7 +170,7 @@ Display the **complete output** as a plain list in the conversation — do not s
 Use `AskUserQuestion`:
 
 - **No exclusions — include all files**
-- **Exclude files** — "Other" → user types a space- or newline-separated list of paths or glob patterns (e.g. `package-lock.json`, `*.generated.ts`, `dist/`).
+- **Exclude files** — "Other" → user types a space- or newline-separated list of paths or glob patterns (e.g. `sample/kotlin/`, `**/api/apiSurface`, `docs/`).
 
 Save the resolved patterns as the shell array `EXCLUDED` (`EXCLUDED=()` if none). Build a separate pathspec array once:
 
@@ -229,8 +216,8 @@ Commits are grouped into PRs — do not create one PR per commit.
    ```
    SRC_BRANCH=$(git rev-parse --abbrev-ref HEAD)
    ```
-3. Show the commit list to the user and propose a PR grouping — group consecutive commits that belong to the same logical feature or concern into one PR. Apply the ~400 lines per PR guideline. Present the grouping via `AskUserQuestion` (Approve / Edit).
-4. Proceed to **Step 4 — Build the gt stack** using the approved PR groups.
+3. Show the commit list to the user and propose a PR grouping — group consecutive commits that belong to the same logical feature or concern into one PR. Keep each PR within the 500-line production-code budget from [../SKILL.md](../SKILL.md#pr-size-budget) and show each group's production-line count, computed with that section's pathspecs over the group's commit range. Present the grouping via `AskUserQuestion` (Approve / Edit).
+4. Proceed to **Step 4 — Build the stack** using the approved PR groups.
 
 ---
 
@@ -267,9 +254,12 @@ Full diff (git diff $BASE...HEAD):
 TASK — organise the diff into stacked PRs. Each PR:
 - represents a coherent, self-contained unit of work a reviewer can understand independently,
 - may contain one or more commits,
-- targets ~400 lines of changed code (additions + deletions). If a logical unit exceeds 400 lines,
-  try to split it into sub-PRs. If a clean split is not possible without breaking compilation or
-  logical cohesion, keep it as a single PR — never force artificial splits,
+- contains at most 500 changed lines (additions + deletions) of production code: Kotlin, Java,
+  C/C++ sources and Gradle build scripts. Tests, sample apps, generated api/* files,
+  transitiveDependencies, LICENSE-3rdparty.csv, docs, detekt YAML and JSON schemas do not count.
+  If a logical unit exceeds 500 production lines, try to split it into sub-PRs.
+  If a clean split is not possible without breaking compilation or logical
+  cohesion, keep it as a single PR — never force artificial splits,
 - compiles on its own (no dangling references from later PRs).
 
 Within each PR, split changes into atomic commits where it makes sense:
@@ -308,29 +298,30 @@ Parse the returned JSON. If parsing fails, retry once with a stricter prompt. If
 
 ### 3.2 Present the rebase idea
 
-Render the parsed plan as a numbered list of PRs, each with its commits indented beneath. For every PR show a total lines count; for every commit show per-file stats:
+Render the parsed plan as a numbered list of PRs, each with its commits indented beneath. For every PR show its production-line count against the budget and its total lines count; for every commit show per-file stats:
 
 ```
-PR 1: <pr_title>  (branch: <pr_slug>)  [total: +142 / -3]
+PR 1: <pr_title>  (branch: <pr_slug>)  [prod: 98 / 500, total: +142 / -3]
   commit 1: <commit title>
      path/one                    | 42 ++++++++++
      path/two                    | 10 +-
   commit 2: <commit title>
      path/three                  |  5 +-
 
-PR 2: <pr_title>  (branch: <pr_slug>)  [total: +519 / -0]
+PR 2: <pr_title>  (branch: <pr_slug>)  [prod: 310 / 500, total: +410 / -0]
   commit 1: <commit title>
-     path/four                   | 519 ++++++++++++++++
+     path/four                   | 310 ++++++++++++++++
+     path/four-test              | 100 ++++++
 ...
 ```
 
-The `[total: +X / -Y]` on each PR is the sum across all its commits' files. Always show it — it lets the user judge PR size at a glance.
+`prod` is the PR's changed lines of production code, counted with the file rules from [../SKILL.md](../SKILL.md#pr-size-budget) (for a file split by hunks, count only the lines of its hunks in this PR). `total` is the sum across all its commits' files. Always show both — they let the user judge PR size at a glance. Flag any PR above 500 production lines.
 
 Then use `AskUserQuestion`:
 
 - **Approve and execute** — proceed to 3.3.
 - **Request changes** — "Other" → free-text feedback, feed back to subagent for a refined split, re-render, re-ask (loop until approved or aborted).
-- **🛑 Dry run** — build the local gt branches and staging branch so you can inspect the result, but do NOT create any PRs on GitHub. After inspection, clean up all local gt branches and the staging branch before exiting.
+- **🛑 Dry run** — continue through Steps 3.3–4.3 exactly as for **Approve**, then stop at Step 4.4 with its dry-run option selected: no PRs are created on GitHub. Step 4.4 describes how to inspect and clean up.
 
 ### 3.3 Compile-check configuration
 
@@ -357,7 +348,7 @@ MERGE_BASE=$(git merge-base "$BASE" "$SRC_HEAD")
 
 If `$STAGING` already exists, ask via `AskUserQuestion` to delete it (`git branch -D $STAGING`) or pick a suffixed name.
 
-Create a temporary branch from `$MERGE_BASE` and rebuild the linear history of all planned commits there (without Graphite metadata yet). The staging branch is flat — all commits in sequence regardless of PR grouping. PR boundaries are applied later in Step 4 when building gt branches.
+Create a temporary branch from `$MERGE_BASE` and rebuild the linear history of all planned commits there (without stack tracking yet). The staging branch is flat — all commits in sequence regardless of PR grouping. PR boundaries are applied later in Step 4 when building stack branches.
 
 Before switching branches, save the complete source diff with `git diff --binary "$MERGE_BASE" "$SRC_HEAD" -- . "${EXCLUDE_PATHSPECS[@]}"`. Store the patch in a temporary file. Capture the full merge-base-to-source diff, not only the last commit's patch. Do not diff from `$BASE` directly: if `$BASE` has moved ahead, that diff also reverts the new upstream commits. Step 4 cherry-picks the staging commits onto the current `$BASE`.
 
@@ -422,14 +413,14 @@ Show the user:
 
 Then `AskUserQuestion`:
 
-- **Proceed to gt stack build** — Step 4 using the $STAGING commits as the plan.
+- **Proceed to stack build** — Step 4 using the $STAGING commits as the plan.
 - **Stop here** — exit; tell the user how to pick up later (`git checkout $STAGING`).
 
 ---
 
-## Step 4 — Build the gt stack
+## Step 4 — Build the stack
 
-At this point we have an ordered list of N PRs (each containing one or more commits) to turn into N stacked gt branches. The source is:
+At this point we have an ordered list of N PRs (each containing one or more commits) to turn into N stacked branches. The source is:
 
 - **Direct mode**: approved PR groups from `$SRC_BRANCH` relative to `$BASE`.
 - **Auto-rebase mode**: PR groups from the 3.1 plan, commits on `$STAGING` relative to `$BASE`.
@@ -438,79 +429,89 @@ Call the source branch `$SOURCE`. Each PR has a `pr_slug`, a `pr_title`, and an 
 
 ### 4.1 Confirm branch naming
 
-One gt branch = one PR. Derive a slug for each **PR** (not each commit):
+One stack branch = one PR. Derive a slug for each **PR** (not each commit):
 
 - Auto-rebase mode: use the `pr_slug` from the plan JSON.
 - Direct mode: group commits into PRs first (see Step 2), then slugify the PR title.
 
-Always ask the user for the prefix via `AskUserQuestion` before rendering the branch list, even if a Graphite default is configured. Branch names must follow the repository format from `AGENTS.md`: `<username>/<ticket>/<short-description>`. Offer these options (substituting the actual git username for `<username>`):
+Always ask the user for the prefix via `AskUserQuestion` before rendering the branch list. Branch names must follow the repository format from `AGENTS.md`: `<username>/<ticket>/<short-description>`. Offer these options (substituting the actual git username for `<username>`):
 
 - **`<username>/<ticket>/` (Recommended)** — use the ticket from the source branch name (e.g. `tvaleev/rum-1234/`). If the source branch has no ticket, a follow-up `AskUserQuestion` asks for it (e.g. `RUM-1234`).
 - **Other** — free-text input (user types the full prefix); it must still contain a ticket segment.
 
-If a Graphite default prefix is configured (`gt config`), mark it as "(current default)" next to the matching option, but still ask — do not silently use it.
+Do not use gh-stack's `--prefix` or `--numbered` options: pass full branch names.
 
 Show the planned (prefix+slug) list. Use `AskUserQuestion`:
 
 - **Approve** — proceed to 4.2.
 - **Edit username or slugs** — "Other" → user edits; re-render; re-ask. Validate the final names against the repository branch format `<username>/<ticket>/<short-description>`.
 
-### 4.2 Reconstruct the stack with gt
+### 4.2 Build the stack with gh-stack
 
-**Before this step**, load the `sdk-commit` skill via the `Skill` tool (if not already loaded) and read its full rules. Generate every commit message in this step with those rules: extract the ticket ID from the current branch name, write an imperative header, and add a brief body when the change warrants it. Don't write bare titles or copy PR descriptions into commit bodies.
+**Before this step**, load the `sdk-commit` skill via the `Skill` tool (if not already loaded) and read its full rules. Check every commit message in this step against those rules and rewrite only those that do not conform: a ticket-prefixed imperative header and a brief body when the change warrants it. Don't write bare titles or copy PR descriptions into commit bodies.
+
+Refresh the local base branch on a best-effort basis:
 
 ```
-git checkout "$BASE"
-git pull --ff-only          # best-effort; skip on failure with a warning
+git fetch origin "$BASE:$BASE"
 ```
+
+If this fails (for example, `$BASE` is checked out in another worktree), warn the user and continue with the local `$BASE`. Do not check out `$BASE`.
+
+Prepare the commit messages before building the branches, and get them approved once:
+
+- **Auto-rebase mode**: reuse the messages approved in Step 3.2 and committed on `$STAGING` in Step 3.4 (`git log -1 --format=%B "$H"`). They already follow `sdk-commit`.
+- **Direct mode**: reuse each commit's original message. Rewrite only messages that do not follow the `sdk-commit` rules (for example, a missing ticket prefix). Extract the ticket ID from `$SRC_BRANCH` per the commit skill header rule.
+
+Show the full list (PR → commits → message headers, marking rewritten ones) in one `AskUserQuestion` (Approve all / Edit). Write each approved message to a temporary file. Do not ask again per commit.
 
 For each **PR** in the plan (oldest→newest):
 
-1. Create the gt branch for this PR:
-   ```
-   gt create "<prefix><pr_slug>"
-   ```
-   (This creates an empty branch stacked on the current branch.)
+1. Create the stack branch for this PR:
+   - First PR: `gh stack init --base "$BASE" "<prefix><pr_slug>"`. This creates the branch from `$BASE`, starts tracking the stack, and checks the branch out.
+   - Each later PR: `gh stack add "<prefix><pr_slug>"`. This creates an empty branch on top of the current one and checks it out.
 
 2. For each commit belonging to this PR (in order):
    a. Cherry-pick the commit onto the current branch without committing (this stages its changes):
       ```
       git cherry-pick --no-commit "$H"
       ```
-   b. Generate the commit message using the `sdk-commit` skill rules:
-      - Read `git diff --cached --stat` to understand what is staged.
-      - Extract the ticket ID from `$SRC_BRANCH` (or `$STAGING` in auto-rebase mode) per the commit skill header rule.
-      - The planned commit title is a starting point; rewrite it into a conforming imperative header with the ticket prefix.
-      - Add a brief body if the change is non-trivial, describing *what* changed; don't paste the PR description here.
-      - Show the drafted message to the user via `AskUserQuestion` (Approve / Edit).
-   c. Commit with the approved message:
+      If it stops on a conflict (for example, because `$BASE` moved ahead), follow **Cherry-pick conflicts** below.
+   b. Commit with the approved message:
       ```
-      git commit -m "<approved commit message>"
+      git commit -F "<approved-message-file>"
       ```
 
-3. The PR title is applied after submission in Step 4.4 via `gh pr edit --title`, using the approved `pr_title`.
+3. The PR title is applied after submission in Step 4.6 via `gh pr edit --title`, using the approved `pr_title`.
+
+**Cherry-pick conflicts.** Show the conflicting commit and files, then use `AskUserQuestion`:
+
+- **Help me resolve the conflicts (Recommended)** — for each conflicting file, show both sides and propose a resolution that preserves the intent of both changes. Apply it only after the user approves that file; if the intent is unclear, ask instead of guessing. Then `git add` the resolved files and continue with step 2b.
+- **Abort** — run `git cherry-pick --abort` and check out `$SRC_BRANCH`. Keep the stack branches created so far for inspection, report them, and offer the cleanup from Step 4.4 (`gh stack unstack --local`, then `git branch -D` for branches created in this session). Exit.
 
 After the loop, verify the stack:
 
 ```
-gt log short
+gh stack view --short
 ```
 
-Must show `$BASE` → PR-branch-1 → PR-branch-2 → … → PR-branch-N, each with its own commits visible via `gt log`.
+Must show `$BASE` → PR-branch-1 → PR-branch-2 → … → PR-branch-N. Check each branch's own commits with `git log --oneline <parent>..<branch>`.
 
-### 4.2.3 Generate stack summary markdown
+### 4.3 Generate stack summary markdown
 
 Before asking the user what to do next, generate a markdown summary file of the full stack plan.
 
 **Determine the output path:**
 
-1. Use the repo root as the base (resolved via `git rev-parse --show-toplevel`).
-2. Default to `<repo-root>/plans/<branch-slug>-pr-stack.md` — the file stays with the project.
-3. Propose the path via `AskUserQuestion`:
-   - **`plans/<branch-slug>-pr-stack.md` in the repo root (Recommended)**
+The summary is a local working file, not part of any PR. Keep it out of the repository by default:
+
+1. Default to `${TMPDIR:-/tmp}/sdk-pr-stack/<branch-slug>-pr-stack.md`.
+2. Propose the path via `AskUserQuestion`:
+   - **`${TMPDIR:-/tmp}/sdk-pr-stack/<branch-slug>-pr-stack.md` (Recommended)**
+   - **`plans/<branch-slug>-pr-stack.md` in the repo root** — untracked; never stage or commit it.
    - **Other** — user types a custom absolute or relative path.
 
-Create the `plans/` directory if it does not exist (`mkdir -p`).
+Create the target directory if it does not exist (`mkdir -p`).
 
 **Write the file** using the `Write` tool with this structure:
 
@@ -523,8 +524,8 @@ Generated: <date>
 
 ```
 <BASE>
-  └── PR 1: <pr_title>  (<prefix><pr_slug>)  [+X / -Y, N commits]
-        └── PR 2: <pr_title>  (<prefix><pr_slug>)  [+X / -Y, N commits]
+  └── PR 1: <pr_title>  (<prefix><pr_slug>)  [prod: P / 500, +X / -Y, N commits]
+        └── PR 2: <pr_title>  (<prefix><pr_slug>)  [prod: P / 500, +X / -Y, N commits]
               └── PR 3: ...
 ```
 
@@ -533,7 +534,7 @@ Generated: <date>
 ## PR 1 — <pr_title>
 
 **Branch:** `<prefix><pr_slug>` → `<BASE or previous PR branch>`
-**Lines:** +X / -Y across N files, M commits
+**Lines:** P / 500 production lines; +X / -Y across N files, M commits
 
 ### What and why
 
@@ -574,9 +575,9 @@ Generated: <date>
 
 Tell the user the file path once written: "Summary written to `<path>`."
 
-### 4.2.5 Pre-submit checkpoint
+### 4.4 Pre-submit checkpoint
 
-Before creating any PRs, show the user the full local stack (`gt log short` output).
+Before creating any PRs, show the user the full local stack (`gh stack view --short` output).
 
 Then display this warning prominently in the session language:
 
@@ -584,15 +585,15 @@ Then display this warning prominently in the session language:
 
 Then use `AskUserQuestion`:
 
-- **🛑 Dry run — inspect locally, no PRs** — do NOT run `gt submit`. The local gt branches are already built and can be inspected with `gt log short`, `gt log`, etc. When the user is done inspecting, ask via `AskUserQuestion` whether to **keep the local branches** (exit as-is) or **clean up** (delete all gt branches created in this session and the staging branch if any, then check out the original source branch).
-- **Submit stack as draft PRs (Recommended)** — proceed to 4.3 with `--draft`.
-- **Submit stack as open PRs** — proceed to 4.3 with `--publish`.
+- **🛑 Dry run — inspect locally, no PRs** — do NOT run `gh stack submit`. The local branches are already built and can be inspected with `gh stack view`, `git log`, etc. When the user is done inspecting, ask via `AskUserQuestion` whether to **keep the local branches** (exit as-is) or **clean up**: run `gh stack unstack --local <top-branch>` (never without `--local`), check out the original source branch, then delete with `git branch -D` only the branches created in this session and the staging branch if any.
+- **Submit stack as draft PRs (Recommended)** — proceed to 4.5 with `--draft`.
+- **Submit stack as open PRs** — proceed to 4.5 without `--draft`.
 
-### 4.3 Generate PR descriptions (separate from commit messages)
+### 4.5 Generate PR descriptions (separate from commit messages)
 
 Every PR gets a non-empty description, including small or "obvious" ones.
 
-PR descriptions are GitHub metadata — they must NOT be embedded in git commit messages. Generate one PR description per PR branch now, before submission, so they can be applied via `gh pr edit` after `gt submit`.
+PR descriptions are GitHub metadata — they must NOT be embedded in git commit messages. Generate one PR description per PR branch now, before submission, so they can be applied via `gh pr edit` after `gh stack submit`.
 
 Steps:
 
@@ -603,28 +604,28 @@ Steps:
      - **If a template exists**: follow its prompts and keep applicable sections and the review checklist in order.
      - **If no template**: write a 2–4 sentence summary covering, in order: what changed (user-visible / behavioural effect), why (motivation: ticket, bug, performance, follow-up), and any relevant notes (caveats, migration steps, test coverage, deliberate omissions).
    - Show the drafted description to the user via `AskUserQuestion` (Approve / Edit / Regenerate) before storing it. The user may edit the wording but **may not approve an empty description** — if the user attempts to leave it blank, prompt again.
-3. Store the approved `pr_title` and description per branch in a map `{ "<branch-name>": { "title": "<pr_title>", "body": "<pr-description>" } }` for use in Step 4.4.
+3. Store the approved `pr_title` and description per branch in a map `{ "<branch-name>": { "title": "<pr_title>", "body": "<pr-description>" } }` for use in Step 4.6.
 
 Do NOT amend any commits. Commit messages remain what was written in Step 4.2.
 
-### 4.4 Submit the stack
+### 4.6 Submit the stack
 
-Ensure the current branch is the top of the stack (`gt top`), then run with the flag chosen in 4.2.5:
+Check out the top of the stack (`gh stack top`), then run with the choice from 4.4:
 
 ```
-gt submit --stack --no-interactive --draft    # default
+gh stack submit --auto --draft    # default
 # or
-gt submit --stack --no-interactive --publish  # if user chose open PRs
+gh stack submit --auto            # if user chose open PRs
 ```
 
 Flag notes:
-- `--stack` submits the current branch, its ancestors back to trunk, and its descendants.
-- `--no-interactive` avoids editor prompts (PR title defaults to the first commit's subject; it is replaced with the approved `pr_title` below).
+- `gh stack submit` pushes every branch of the stack, creates a PR per branch with the previous branch as its base, and links the PRs into a GitHub stack.
+- `--auto` uses auto-generated PR titles without prompting; they are replaced with the approved `pr_title` below.
 - `--draft` creates draft PRs; reviewers can still see them, but they are marked as not ready for review.
 
-If `gt submit` fails (auth issue, branch protection, network), surface the error verbatim and stop. Do NOT attempt workarounds — tell the user to resolve manually (e.g. re-run `gt auth` with a fresh token, check branch protection rules, etc.).
+If `gh stack submit` fails (auth issue, stacked PRs disabled, branch protection, network), surface the error verbatim and stop. Do NOT attempt workarounds — tell the user to resolve it manually (e.g. `! gh auth login`, check branch protection rules, etc.).
 
-For each PR branch, apply the PR title and description stored in Step 4.3 by branch name (`gt submit` prints Graphite links, which `gh` does not accept):
+For each PR branch, apply the PR title and description stored in Step 4.5 by branch name:
 
 ```
 gh pr edit <branch-name> --title "<pr_title>" --body-file "<approved-description-file>"
@@ -641,46 +642,10 @@ Present a summary list of GitHub PR URLs (`gh pr view <branch-name> --json url -
 Tell the user:
 
 - The list of PR URLs created.
-- Names of the gt branches in the stack (`gt log short` output).
-- If a stash was created in Step 0.3, remind them of the stash id and how to pop it.
+- Names of the branches in the stack (`gh stack view --short` output).
+- If a stash was created in Step 0.3, remind them of its SHA and how to restore it: `git stash apply <sha>`, then drop that entry after finding its current `stash@{n}` by SHA.
 - If auto-rebase was used: the source branch is unchanged and can be used as a rollback reference.
-- Then include the **"How to use Graphite from here"** primer below (translated to the session language).
-
-### How to use Graphite from here — developer primer
-
-Give this to the user verbatim (translated into the session language). Keep it short — a handful of bullet points per section.
-
-**Daily workflow:**
-- `gt log` — see the full stack as a tree.
-- `gt log short` — compact one-line-per-branch view.
-- `gt up` / `gt down` — move up/down the stack by one branch.
-- `gt checkout` — interactive branch picker within the stack.
-- `gt top` / `gt bottom` — jump to the top or bottom of the current stack.
-
-**Making changes:**
-- Edit a branch in the middle of the stack → `gt modify -a` (stages all, amends the branch's commit, and automatically restacks every descendant). No manual rebase needed.
-- Start a new feature on top of the current branch → stage changes → `gt create <name> -m "<msg>" -a`.
-- Interactive rebase on the current branch's commits → `gt branch edit`.
-
-**Syncing with trunk:**
-- `gt sync` — pulls latest trunk, rebases all your open stacks on top, prompts to delete merged/stale branches. Run this at the start of your day.
-- `gt restack` — re-runs the rebase logic if something drifted (e.g. after a manual `git rebase`).
-
-**Submitting / updating PRs:**
-- `gt submit` — submits the current branch downward to trunk (creates/updates PRs for the current branch and all ancestors).
-- `gt submit --stack` — submits the current branch AND all its descendants (the whole stack going up).
-- `gt submit --draft` — same but creates PRs as drafts.
-- After amending any branch, just re-run `gt submit --stack` — Graphite force-pushes with lease and updates every affected PR.
-
-**Merging:**
-- Merge PRs bottom-up (closest to trunk first). Graphite's web UI at https://app.graphite.com has a one-click "merge when ready" queue that does this automatically.
-- After a merge, `gt sync` cleans up the merged branch locally and rebases the rest of the stack onto the new trunk tip.
-
-**Getting unstuck:**
-- `gt track` — repair corrupted Graphite metadata on an existing branch (select its parent interactively).
-- `gt branch fold` — merge a branch into its parent (useful when a branch turns out to be too small to stand alone).
-- `gt branch delete <name>` — local-only deletion; PR on GitHub is NOT touched.
-- Full docs: https://graphite.com/docs/graphite-cli
+- Then include the "Using `/sdk-pr-stack`" and "Useful gh-stack commands" parts of the usage hint in [../SKILL.md](../SKILL.md#usage-hint), translated into the session language, followed by a link to https://github.com/github/gh-stack.
 
 End the session.
 
@@ -694,7 +659,7 @@ End the session.
 - Never touch `main` / `master` / `develop`.
 - Never rewrite history on the source branch — staging work always happens on `<branch>-autorebase`.
 - Verify diff-equivalence before submitting; one retry max, then ask the user.
-- Fail loudly and clearly — surface gt/git errors verbatim. Never attempt silent recovery.
-- The gt stack is built as one branch per PR; each PR in the stack targets the previous PR's branch as its base (Graphite wires this automatically via `gt submit`).
+- Fail loudly and clearly — surface gh/git errors verbatim. Never attempt silent recovery.
+- The stack is built as one branch per PR; each PR in the stack targets the previous PR's branch as its base (`gh stack submit` wires this automatically).
 - NEVER add Co-authored-by trailers to any commit.
-- **PR descriptions are mandatory** — every PR must have a non-empty description. `gt submit --no-interactive` does not populate PR bodies from commit messages; always apply descriptions via `gh pr edit` immediately after submission (Step 4.4). Never consider a PR "done" until its body has been set and spot-checked.
+- **PR descriptions are mandatory** — every PR must have a non-empty description. `gh stack submit` does not take PR bodies; always apply descriptions via `gh pr edit` immediately after submission (Step 4.6). Never consider a PR "done" until its body has been set and spot-checked.

@@ -58,6 +58,17 @@ git branch --show-current
 
 If the current branch does not match the pattern, surface a warning before proceeding (this is a soft check — only Step 0 hard-aborts).
 
+## Step 1.5 — Check the PR size budget
+
+Count the PR's changed lines of production code against its parent branch (the previous stack branch for a stacked PR, otherwise `develop` unless the user named another), as described in the [sdk-pr-stack PR size budget](../sdk-pr-stack/SKILL.md#pr-size-budget). Skip this step if only `api` or `dep` arguments were given.
+
+If the count exceeds 500 and the change can be split cleanly, follow that section: show the count and the usage hint, then use `AskUserQuestion`:
+
+- **Continue with a single PR** — proceed to Step 2.
+- **Split into stacked PRs** — stop this skill and run `/sdk-pr-stack create`.
+
+Do not split, rewrite commits, or create branches without this explicit approval.
+
 ## Step 2 — Format and compile (shared artifacts)
 
 Format sources first, then run clean + compile once to produce all build artifacts. Both commands are sequential, so the parallel Step 3 builds never see sources being rewritten. **Skip if only `api` or `dep` arguments were given** (they do not need compiled artifacts). When only `test` or `lint` was given, run just the format command.
