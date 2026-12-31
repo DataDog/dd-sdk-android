@@ -412,8 +412,15 @@ internal class GranularComposeDecomposer(
             if (node.isInput() || node.config.isClearingSemantics) hasProtectedContent = true
             val drawingEffect = fallbackOwner == null && hasDrawingEffect(node)
             if (drawingEffect) {
-                tryQueuePixelCapture(node, nodeIdentity, bounds, null, imageScope, hasDrawingEffect = true)
-                    ?.let { return it }
+                tryQueuePixelCapture(
+                    node,
+                    nodeIdentity,
+                    bounds,
+                    null,
+                    textPrivacy,
+                    imageScope,
+                    hasDrawingEffect = true
+                )?.let { return it }
             }
             val shapeWireframe = resolveBackgroundWireframe(node, nodeIdentity, bounds)
             shapeWireframe?.let { shape ->
@@ -431,6 +438,7 @@ internal class GranularComposeDecomposer(
                     nodeIdentity,
                     bounds,
                     shapeWireframe,
+                    textPrivacy,
                     imageScope
                 )
             }
@@ -464,6 +472,7 @@ internal class GranularComposeDecomposer(
             nodeIdentity: CapturedIdentity,
             bounds: CapturedBounds,
             shapeWireframe: CapturedWireframe.Shape?,
+            textPrivacy: TextAndInputPrivacy,
             imageScope: ImagePrivacyScope,
             hasDrawingEffect: Boolean = false
         ): PendingCapture? {
@@ -476,7 +485,7 @@ internal class GranularComposeDecomposer(
                 hasProtectedContent = true
             }
             if (shapeWireframe != null || pendingCaptures.size >= MAX_PIXEL_CAPTURES_PER_HOST) return null
-            if (hasRestrictedContent(node, imageScope.imagePrivacy)) return null
+            if (hasRestrictedContent(node, imageScope.imagePrivacy, textPrivacy)) return null
             val hostBoundsPx = hostRelativeBoundsPx(node) ?: return null
             val pending = PendingCapture(
                 nodeIdentity,
@@ -493,24 +502,43 @@ internal class GranularComposeDecomposer(
         }
 
         // Atomic crops cannot omit overflowing descendants or reconstruct differing privacy/native handoffs.
-        private fun hasRestrictedContent(node: SemanticsNode, imagePrivacy: ImagePrivacy): Boolean {
-            if (node.isInput() || node.config.isClearingSemantics) return true
+        private fun hasRestrictedContent(
+            node: SemanticsNode,
+            imagePrivacy: ImagePrivacy,
+            textPrivacy: TextAndInputPrivacy
+        ): Boolean {
+            if (node.isRestricted(textPrivacy)) return true
             val bounds = node.boundsInRoot
-            val pending = node.children.toMutableList()
+            val pending = mutableListOf<Pair<SemanticsNode, TextAndInputPrivacy>>()
+            node.children.forEach { child -> pending += child to textPrivacy }
             var isRestricted = false
             while (!isRestricted && pending.isNotEmpty()) {
-                val current = pending.removeAt(pending.lastIndex)
+                val (current, parentTextPrivacy) = pending.removeAt(pending.lastIndex)
+                val currentTextPrivacy = semanticsUtils.getTextAndInputPrivacyOverride(current) ?: parentTextPrivacy
                 // An unfinished check counts as restricted; the walk then stops at its own deadline check.
-                isRestricted = !request.shouldContinue() || current.isRestricted() ||
-                    current.hasImageOverrideOtherThan(imagePrivacy) || current.boundsInRoot.extendsBeyond(bounds) ||
-                    (
-                        imagePrivacy == ImagePrivacy.MASK_LARGE_ONLY &&
-                            pixelPlaceholderLabel(current, imagePrivacy) != null
-                        )
-                pending.addAll(current.children)
+                isRestricted = isRestrictedDescendant(current, bounds, imagePrivacy, currentTextPrivacy)
+                current.children.forEach { child -> pending += child to currentTextPrivacy }
             }
             return isRestricted
         }
+
+        private fun isRestrictedDescendant(
+            current: SemanticsNode,
+            parentBounds: ComposeRect,
+            imagePrivacy: ImagePrivacy,
+            textPrivacy: TextAndInputPrivacy
+        ): Boolean = !request.shouldContinue() ||
+            current.isRestricted(textPrivacy) ||
+            current.hasImageOverrideOtherThan(imagePrivacy) ||
+            current.boundsInRoot.extendsBeyond(parentBounds) ||
+            (
+                imagePrivacy == ImagePrivacy.MASK_LARGE_ONLY &&
+                    pixelPlaceholderLabel(current, imagePrivacy) != null
+                )
+
+        private fun SemanticsNode.hasMaskedText(textPrivacy: TextAndInputPrivacy): Boolean =
+            textPrivacy == TextAndInputPrivacy.MASK_ALL &&
+                (config.contains(SemanticsProperties.Text) || config.contains(SemanticsProperties.EditableText))
 
         private fun ComposeRect.extendsBeyond(parent: ComposeRect): Boolean {
             val outsideX = left < parent.left || right > parent.right
@@ -518,9 +546,9 @@ internal class GranularComposeDecomposer(
             return !isEmpty && (outsideX || outsideY)
         }
 
-        private fun SemanticsNode.isRestricted(): Boolean =
-            isInput() || config.isClearingSemantics || semanticsUtils.isNodeHidden(this) ||
-                reflectionUtils.getInteropView(this) != null
+        private fun SemanticsNode.isRestricted(textPrivacy: TextAndInputPrivacy): Boolean =
+            isInput() || config.isClearingSemantics || hasMaskedText(textPrivacy) ||
+                semanticsUtils.isNodeHidden(this) || reflectionUtils.getInteropView(this) != null
 
         private fun SemanticsNode.hasImageOverrideOtherThan(imagePrivacy: ImagePrivacy): Boolean {
             val override = semanticsUtils.getImagePrivacyOverride(this)

@@ -30,7 +30,9 @@ import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.datadog.android.api.InternalLogger
@@ -1116,6 +1118,90 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
         assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single().text).isEqualTo(fakeText)
         assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M keep structural masked Text W decompose() { drawing container with Text under MASK_ALL }`() {
+        // Given
+        val fakeText = forge.anAlphabeticalString()
+        val fakeChild = node()
+        fakeChild.config[SemanticsProperties.Text] = listOf(AnnotatedString(fakeText))
+        text(fakeChild, fakeText)
+        val fakeParent = drawingEffectNode(fakeChild)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(privacy = TextAndInputPrivacy.MASK_ALL)
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        val textWireframe = captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single()
+        assertThat(textWireframe.text).isEqualTo("x".repeat(fakeText.length))
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M keep structural masked Text W decompose() { descendant MASK_ALL text privacy override }`(
+        @BoolForgery fakeOverrideOnIntermediate: Boolean
+    ) {
+        // Given
+        val fakeText = forge.anAlphabeticalString()
+        val fakeTextLeaf = node()
+        fakeTextLeaf.config[SemanticsProperties.Text] = listOf(AnnotatedString(fakeText))
+        text(fakeTextLeaf, fakeText)
+        val fakeIntermediate = node(children = listOf(fakeTextLeaf))
+        whenever(
+            mockSemanticsUtils.getTextAndInputPrivacyOverride(
+                if (fakeOverrideOnIntermediate) fakeIntermediate else fakeTextLeaf
+            )
+        ).thenReturn(TextAndInputPrivacy.MASK_ALL)
+        val fakeParent = drawingEffectNode(fakeIntermediate)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(privacy = TextAndInputPrivacy.MASK_ALL_INPUTS)
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        val textWireframe = captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single()
+        assertThat(textWireframe.text).isEqualTo("x".repeat(fakeText.length))
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M queue pixel capture W decompose() { drawing container with non-input Text under MASK_ALL_INPUTS }`() {
+        // Given
+        val fakeText = forge.anAlphabeticalString()
+        val fakeChild = node()
+        fakeChild.config[SemanticsProperties.Text] = listOf(AnnotatedString(fakeText))
+        text(fakeChild, fakeText)
+        val fakeParent = drawingEffectNode(fakeChild)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+        scene(fakeParent)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(privacy = TextAndInputPrivacy.MASK_ALL_INPUTS)
+        )
+
+        // Then
+        val captured = checkNotNull(result)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single().text).isEqualTo(fakeText)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
     }
 
     @Test
