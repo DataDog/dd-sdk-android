@@ -799,6 +799,65 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
     }
 
     @Test
+    fun `M emit Content Image placeholder W decompose() { MASK_LARGE_ONLY large source image displayed small }`() {
+        // Given
+        val fakeThumbnail = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f)
+        )
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeThumbnail)).thenReturn(200f to 160f)
+        scene(fakeThumbnail)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+                pixelCapturePlaceholderLabelFor = { bounds, _ ->
+                    "Content Image".takeIf {
+                        bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+                            bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+                    }
+                }
+            )
+        )
+
+        // Then
+        val placeholder = checkNotNull(result).wireframes.single() as CapturedWireframe.PrivacyPlaceholder
+        assertThat(placeholder.label).isEqualTo("Content Image")
+        assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M capture pixels W decompose() { MASK_LARGE_ONLY small source image displayed small }`() {
+        // Given
+        val fakeIcon = node(
+            bounds = GlobalBounds(0, 0, 60, 60),
+            boundsInRoot = ComposeRect(0f, 0f, 120f, 120f)
+        )
+        whenever(mockSemanticsUtils.resolveSourceImageSizePx(fakeIcon)).thenReturn(198f to 120f)
+        scene(fakeIcon)
+
+        // When
+        val result = testedPixelDecomposer.decompose(
+            mockHost,
+            request(
+                imagePrivacy = ImagePrivacy.MASK_LARGE_ONLY,
+                pixelCapturePlaceholderLabelFor = { bounds, _ ->
+                    "Content Image".takeIf {
+                        bounds.width >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP ||
+                            bounds.height >= IMAGE_DIMEN_CONSIDERED_PII_IN_DP
+                    }
+                }
+            )
+        )
+
+        // Then
+        assertThat(checkNotNull(result).wireframes.single()).isInstanceOf(CapturedWireframe.Pixel::class.java)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
+    }
+
+    @Test
     fun `M keep structural content W decompose() { drawing crop is denied or unavailable }`(
         @BoolForgery fakePrivacyDenied: Boolean
     ) {

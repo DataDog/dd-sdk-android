@@ -12,6 +12,7 @@ import android.view.View
 import androidx.annotation.UiThread
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -243,6 +244,30 @@ internal class SemanticsUtils(
                 alignment = alignment
             )
         }
+    }
+
+    internal fun resolveSourceImageSizePx(semanticsNode: SemanticsNode): Pair<Float, Float>? {
+        val painterModifier = reflectionUtils.getPainterModifierInfo(semanticsNode)?.modifier
+        val painter = resolvePainter(semanticsNode, painterModifier) ?: return null
+        val bitmap = when (painter) {
+            is BitmapPainter -> reflectionUtils.getBitmapInBitmapPainter(painter)
+            is VectorPainter -> reflectionUtils.getBitmapInVectorPainter(painter)
+            else -> null
+        }
+        val intrinsic = painter.intrinsicSize
+        val intrinsicWidth = if (intrinsic.isSpecified && intrinsic.width.isFinite() && intrinsic.width > 0f) {
+            intrinsic.width
+        } else {
+            0f
+        }
+        val intrinsicHeight = if (intrinsic.isSpecified && intrinsic.height.isFinite() && intrinsic.height > 0f) {
+            intrinsic.height
+        } else {
+            0f
+        }
+        val width = maxOf(bitmap?.width?.toFloat() ?: 0f, intrinsicWidth)
+        val height = maxOf(bitmap?.height?.toFloat() ?: 0f, intrinsicHeight)
+        return if (width > 0f || height > 0f) width to height else null
     }
 
     private fun resolvePainter(semanticsNode: SemanticsNode, painterModifier: Modifier?): Painter? {

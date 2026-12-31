@@ -649,17 +649,24 @@ internal class GranularComposeDecomposer(
             @Suppress("UnsafeThirdPartyFunctionCall")
             val transformed = root.localBoundingBoxOf(coordinates, clipBounds = false)
             val crop = hostRelativeBoundsPx(node)
-            return request.pixelCapturePlaceholderLabelFor(
-                measured.copy(
-                    width = measured.width
-                        .coerceAtLeast(ceil(transformed.width.toDouble() / request.screenDensity).toLong())
-                        .coerceAtLeast(ceil((crop?.width() ?: 0).toDouble() / request.screenDensity).toLong()),
-                    height = measured.height
-                        .coerceAtLeast(ceil(transformed.height.toDouble() / request.screenDensity).toLong())
-                        .coerceAtLeast(ceil((crop?.height() ?: 0).toDouble() / request.screenDensity).toLong())
-                ),
-                privacy
+            val displayedBounds = measured.copy(
+                width = measured.width
+                    .coerceAtLeast(ceil(transformed.width.toDouble() / request.screenDensity).toLong())
+                    .coerceAtLeast(ceil((crop?.width() ?: 0).toDouble() / request.screenDensity).toLong()),
+                height = measured.height
+                    .coerceAtLeast(ceil(transformed.height.toDouble() / request.screenDensity).toLong())
+                    .coerceAtLeast(ceil((crop?.height() ?: 0).toDouble() / request.screenDensity).toLong())
             )
+            return request.pixelCapturePlaceholderLabelFor(displayedBounds, privacy)
+                ?: semanticsUtils.resolveSourceImageSizePx(node)?.let { (sourceWidthPx, sourceHeightPx) ->
+                    request.pixelCapturePlaceholderLabelFor(
+                        measured.copy(
+                            width = (sourceWidthPx / request.screenDensity).toLong(),
+                            height = (sourceHeightPx / request.screenDensity).toLong()
+                        ),
+                        privacy
+                    )
+                }
         }
 
         private fun resolveBackgroundWireframe(

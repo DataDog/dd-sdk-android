@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -1694,6 +1696,62 @@ internal class SemanticsUtilsTest {
             )
         )
         verify(mockBitmap, never()).copy(any(), any())
+    }
+
+    @Test
+    fun `M return source bitmap dimensions W resolveSourceImageSizePx() { BitmapPainter }`(forge: Forge) {
+        // Given
+        val fakeWidth = forge.anInt(min = 10, max = 1000)
+        val fakeHeight = forge.anInt(min = 10, max = 1000)
+        stubImagePainter(PainterKind.LOCAL_BITMAP, fakeWidth, fakeHeight)
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeWidth.toFloat() to fakeHeight.toFloat())
+    }
+
+    @Test
+    fun `M return painter intrinsic dimensions W resolveSourceImageSizePx() { custom Painter }`() {
+        // Given
+        val fakePainter = object : Painter() {
+            override val intrinsicSize = Size(320f, 180f)
+            override fun DrawScope.onDraw() = Unit
+        }
+        val mockPainterModifier: Modifier = mock()
+        val mockPainterModifierInfo: ModifierInfo = mock {
+            on { modifier } doReturn mockPainterModifier
+        }
+        whenever(mockReflectionUtils.getPainterModifierInfo(mockSemanticsNode)) doReturn mockPainterModifierInfo
+        whenever(mockReflectionUtils.getLocalImagePainter(mockPainterModifier)) doReturn fakePainter
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(320f to 180f)
+    }
+
+    @Test
+    fun `M return null W resolveSourceImageSizePx() { painter with unspecified intrinsic size }`() {
+        // Given
+        val fakePainter = object : Painter() {
+            override val intrinsicSize = Size.Unspecified
+            override fun DrawScope.onDraw() = Unit
+        }
+        val mockPainterModifier: Modifier = mock()
+        val mockPainterModifierInfo: ModifierInfo = mock {
+            on { modifier } doReturn mockPainterModifier
+        }
+        whenever(mockReflectionUtils.getPainterModifierInfo(mockSemanticsNode)) doReturn mockPainterModifierInfo
+        whenever(mockReflectionUtils.getLocalImagePainter(mockPainterModifier)) doReturn fakePainter
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @RepeatedTest(REPEAT_COUNT)
