@@ -534,7 +534,11 @@ internal class GranularComposeDecomposer(
 
         private fun SemanticsNode.hasMaskedText(textPrivacy: TextAndInputPrivacy): Boolean =
             textPrivacy == TextAndInputPrivacy.MASK_ALL &&
-                (config.contains(SemanticsProperties.Text) || config.contains(SemanticsProperties.EditableText))
+                (
+                    config.contains(SemanticsProperties.Text) ||
+                        config.contains(SemanticsProperties.EditableText) ||
+                        config.contains(SemanticsActions.GetTextLayoutResult)
+                    )
 
         private fun ComposeRect.extendsBeyond(parent: ComposeRect): Boolean {
             val outsideX = left < parent.left || right > parent.right

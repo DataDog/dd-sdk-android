@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.LayoutInfo
 import androidx.compose.ui.layout.ModifierInfo
 import androidx.compose.ui.platform.AbstractComposeView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -1179,6 +1181,40 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
         val textWireframe = captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single()
         assertThat(textWireframe.text).isEqualTo("x".repeat(fakeText.length))
         assertThat(fakeRasterizer.callCount).isZero()
+    }
+
+    @Test
+    fun `M keep structural masked Text W decompose() { GetTextLayoutResult without Text under MASK_ALL }`() {
+        // Given
+        val fakeText = forge.anAlphabeticalString()
+        val fakeChild = node()
+        fakeChild.config[SemanticsActions.GetTextLayoutResult] = AccessibilityAction(null) { false }
+        text(fakeChild, fakeText)
+        val fakeParent = drawingEffectNode(fakeChild)
+        whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+        scene(fakeParent)
+
+        // When
+        val maskedResult = checkNotNull(
+            testedPixelDecomposer.decompose(
+                mockHost,
+                request(privacy = TextAndInputPrivacy.MASK_ALL)
+            )
+        )
+        val inputsOnlyResult = checkNotNull(
+            testedPixelDecomposer.decompose(
+                mockHost,
+                request(privacy = TextAndInputPrivacy.MASK_ALL_INPUTS)
+            )
+        )
+
+        // Then
+        assertThat(maskedResult.wireframes).noneMatch { it is CapturedWireframe.Pixel }
+        assertThat(maskedResult.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+        assertThat(maskedResult.wireframes.filterIsInstance<CapturedWireframe.Text>().single().text)
+            .isEqualTo("x".repeat(fakeText.length))
+        assertThat(inputsOnlyResult.wireframes.filterIsInstance<CapturedWireframe.Pixel>()).hasSize(1)
+        assertThat(fakeRasterizer.callCount).isEqualTo(1)
     }
 
     @Test
