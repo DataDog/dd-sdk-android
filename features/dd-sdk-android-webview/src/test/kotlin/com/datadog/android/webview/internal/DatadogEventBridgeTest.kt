@@ -363,6 +363,57 @@ internal class DatadogEventBridgeTest {
     }
 
     @Test
+    fun `M return profiles capability W getCapabilities() { rum enabled }`(
+        @Mock stubRumFeature: FeatureScope
+    ) {
+        // Given
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME))
+            .thenReturn(stubRumFeature)
+
+        // When
+        val capabilities = testedDatadogEventBridge.getCapabilities()
+
+        // Then
+        assertThat(capabilities).isEqualTo("[\"profiles\"]")
+    }
+
+    @Test
+    fun `M return records and profiles capabilities W getCapabilities() { session replay and rum enabled }`(
+        @Mock stubSessionReplayFeature: FeatureScope,
+        @Mock stubRumFeature: FeatureScope
+    ) {
+        // Given
+        whenever(mockSdkCore.getFeature(Feature.SESSION_REPLAY_FEATURE_NAME))
+            .thenReturn(stubSessionReplayFeature)
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME))
+            .thenReturn(stubRumFeature)
+
+        // When
+        val capabilities = testedDatadogEventBridge.getCapabilities()
+
+        // Then
+        assertThat(capabilities).isEqualTo("[\"records\",\"profiles\"]")
+    }
+
+    @Test
+    fun `M return profiles capability W getCapabilities() { rum enabled after bridge creation }`(
+        @Mock stubRumFeature: FeatureScope
+    ) {
+        // Given
+        whenever(mockSdkCore.getFeature(Feature.RUM_FEATURE_NAME))
+            .thenReturn(null)
+            .thenReturn(stubRumFeature)
+
+        // When
+        val capabilitiesBefore = testedDatadogEventBridge.getCapabilities()
+        val capabilitiesAfter = testedDatadogEventBridge.getCapabilities()
+
+        // Then
+        assertThat(capabilitiesBefore).isEqualTo("[]")
+        assertThat(capabilitiesAfter).isEqualTo("[\"profiles\"]")
+    }
+
+    @Test
     fun `M return true W getIsTraceSampled() { tracked session, sampled }`(@Forgery fakeRumContext: RumContext) {
         // Given
         val sessionId = "c5b3c4ab-fa4a-4de9-8199-a522131ec48a"
