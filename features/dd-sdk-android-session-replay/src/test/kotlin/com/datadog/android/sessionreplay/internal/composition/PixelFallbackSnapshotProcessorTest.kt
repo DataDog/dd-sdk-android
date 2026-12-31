@@ -16,6 +16,8 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
+import com.datadog.android.internal.sessionreplay.composition.CapturedModifier
+import com.datadog.android.internal.sessionreplay.composition.CapturedTextStyle
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.sessionreplay.composition.RumViewIdentityScope
@@ -27,6 +29,9 @@ import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.Case
+import fr.xgouchet.elmyr.Forge
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.StringForgery
 import fr.xgouchet.elmyr.junit5.ForgeConfiguration
 import fr.xgouchet.elmyr.junit5.ForgeExtension
@@ -35,6 +40,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.Extensions
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
@@ -118,6 +125,203 @@ internal class PixelFallbackSnapshotProcessorTest {
         val otherPixel = identityFactory.imageWireframe(otherOwner)
         val twoPixelSnapshot =
             snapshot.copy(wireframes = snapshot.wireframes + pixelWireframe.copy(identity = otherPixel))
+    }
+
+    @Test
+    fun `M select structural fallback W process() { Compose pixels fail after capture }`(
+        @StringForgery fakeScope: String,
+        @BoolForgery fakeEncodingFailure: Boolean
+    ) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeText = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFixture.ownerIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    modifiers = listOf(CapturedModifier.Opacity(0.5)),
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Wireframe(fakeText.identity)
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeText
+        )
+        stubResolution(null)
+
+        // When
+        val processed = process(
+            fakeFixture,
+            textDetector = if (fakeEncodingFailure) detectedRegion() else null,
+            snapshot = fakeSnapshot
+        )
+
+        // Then
+        assertThat(processed.snapshot.wireframes).containsExactly(fakeText)
+        assertThat(processed.snapshot.layers.single().modifiers).containsExactly(CapturedModifier.Opacity(0.5))
+        assertThat(
+            processed.snapshot.layers.single().children
+        ).containsExactly(CapturedChild.Wireframe(fakeText.identity))
+    }
+
+    @Test
+    fun `M retain fallback W process() { asynchronous detection is unavailable }`(@StringForgery fakeScope: String) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeFallback = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFixture.ownerIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Wireframe(fakeFallback.identity)
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeFallback
+        )
+        lateinit var fakeDetectionCallback: (TextDetectionOutcome) -> Unit
+        val stubDetector = textDetector { _, callback -> fakeDetectionCallback = callback }
+
+        // When
+        val processed = process(fakeFixture, textDetector = stubDetector, snapshot = fakeSnapshot)
+        fakeDetectionCallback(TextDetectionOutcome.Unavailable)
+
+        // Then
+        assertThat(processed.snapshot.wireframes).containsExactly(fakeFallback)
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
+    fun `M drop structural alternatives W process() { Compose pixels resolve }`(@StringForgery fakeScope: String) {
+        // Given
+        val fakeFixture = Fixture(fakeScope)
+        val fakeFallbackIdentity = fakeFixture.identityFactory.composeNode(fakeFixture.ownerIdentity, "fallback")
+        val fakeText = CapturedWireframe.PrivacyPlaceholder(
+            fakeFixture.identityFactory.placeholderWireframe(fakeFallbackIdentity),
+            fakeFixture.bounds,
+            label = "Text"
+        )
+        val fakeFallback = CapturedLayer(
+            fakeFallbackIdentity,
+            CapturedLayerKind.COMPOSE_NODE,
+            fakeFixture.bounds,
+            listOf(CapturedChild.Wireframe(fakeText.identity))
+        )
+        val fakeSnapshot = fakeFixture.snapshot.copy(
+            layers = listOf(
+                fakeFallback,
+                fakeFixture.ownerLayer.copy(
+                    kind = CapturedLayerKind.COMPOSE_NODE,
+                    children = fakeFixture.ownerLayer.children + CapturedChild.Layer(fakeFallbackIdentity),
+                    modifiers = listOf(CapturedModifier.Opacity(0.5))
+                )
+            ),
+            wireframes = fakeFixture.snapshot.wireframes + fakeText
+        )
+        stubResolution(fakeScope)
+
+        // When
+        val processed = process(fakeFixture, textDetector = detectedRegion(), snapshot = fakeSnapshot)
+
+        // Then
+        assertThat(processed.snapshot.layers).hasSize(1)
+        assertThat(
+            processed.snapshot.layers.single().children
+        ).containsExactly(CapturedChild.Wireframe(fakeFixture.pixelIdentity))
+        assertThat(processed.snapshot.layers.single().modifiers).isEmpty()
+        assertResolved(processed.snapshot, fakeScope)
+    }
+
+    @Test
+    fun `M retain readable structural Text W process() { Compose pixels detect text regions }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeOpacity = CapturedModifier.Opacity(forge.aDouble(min = 0.1, max = 0.9))
+        val fakeResourceId = forge.anAlphabeticalString()
+        val fakeScene = ComposeTextFallbackScene(
+            forge = forge,
+            text = forge.anAlphabeticalString(case = Case.UPPER),
+            modifiers = listOf(fakeOpacity)
+        )
+        stubResolution(fakeResourceId)
+
+        // When
+        val processed = process(
+            fakeScene.fixture,
+            textDetector = detectedRegion(),
+            captures = listOf(fakeScene.pending),
+            snapshot = fakeScene.snapshot
+        )
+
+        // Then
+        assertThat(processed.snapshot.wireframes).containsExactly(fakeScene.textWireframe)
+        assertThat(processed.snapshot.layers).hasSize(2)
+        val ownerLayer = processed.snapshot.layers.first { it.identity == fakeScene.composeOwnerIdentity }
+        assertThat(ownerLayer.children).containsExactly(CapturedChild.Layer(fakeScene.fallbackIdentity))
+        assertThat(ownerLayer.modifiers).containsExactly(fakeOpacity)
+        verifyNoInteractions(mockCanvasWrapper)
+        verifyNoInteractions(mockResourceResolver)
+    }
+
+    @Test
+    fun `M select resolved pixels W process() { Compose readable Text fallback and no detected regions }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeResourceId = forge.anAlphabeticalString()
+        val fakeScene = ComposeTextFallbackScene(
+            forge = forge,
+            text = forge.anAlphabeticalString(case = Case.UPPER)
+        )
+        stubResolution(fakeResourceId)
+
+        // When
+        val processed = process(
+            fakeScene.fixture,
+            textDetector = textDetector { _, onComplete ->
+                onComplete(TextDetectionOutcome.Detected(emptyList()))
+            },
+            captures = listOf(fakeScene.pending),
+            snapshot = fakeScene.snapshot
+        )
+
+        // Then
+        assertThat(processed.snapshot.layers).hasSize(1)
+        assertResolved(processed.snapshot, fakeResourceId)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["xxxxxx", "xxx xxx", "***", "   "])
+    fun `M select resolved pixels W process() { Compose non-readable Text fallback and detected regions }`(
+        fakeNonReadableText: String,
+        forge: Forge
+    ) {
+        // Given
+        val fakeResourceId = forge.anAlphabeticalString()
+        val fakeScene = ComposeTextFallbackScene(
+            forge = forge,
+            text = fakeNonReadableText
+        )
+        stubResolution(fakeResourceId)
+
+        // When
+        val processed = process(
+            fakeScene.fixture,
+            textDetector = detectedRegion(),
+            captures = listOf(fakeScene.pending),
+            snapshot = fakeScene.snapshot
+        )
+
+        // Then
+        verify(mockCanvas).drawRect(eq(Rect(0, 0, 5, 5)), any<Paint>())
+        assertThat(processed.snapshot.layers).hasSize(1)
+        assertResolved(processed.snapshot, fakeResourceId)
     }
 
     @Test
@@ -947,6 +1151,74 @@ internal class PixelFallbackSnapshotProcessorTest {
 
         // Then
         verifyNoInteractions(mockResourceResolver)
+    }
+
+    private class ComposeTextFallbackScene(
+        forge: Forge,
+        text: String,
+        modifiers: List<CapturedModifier> = emptyList()
+    ) {
+        private val scope = forge.anAlphabeticalString()
+        val fixture = Fixture(scope)
+        private val hostIdentity = fixture.identityFactory.view(
+            fixture.identityFactory.window(forge.anAlphabeticalString()),
+            forge.anAlphabeticalString()
+        )
+        val composeOwnerIdentity = fixture.identityFactory.composeNode(hostIdentity, forge.anAlphabeticalString())
+        private val pixelIdentity = fixture.identityFactory.imageWireframe(composeOwnerIdentity)
+        val fallbackIdentity = fixture.identityFactory.composeNode(composeOwnerIdentity, forge.anAlphabeticalString())
+        private val bounds = CapturedBounds(
+            x = forge.aLong(min = 0L, max = 100L),
+            y = forge.aLong(min = 0L, max = 100L),
+            width = forge.aLong(min = 10L, max = 200L),
+            height = forge.aLong(min = 10L, max = 200L)
+        )
+        private val pixelWireframe = CapturedWireframe.Pixel(
+            identity = pixelIdentity,
+            bounds = bounds,
+            resource = PixelResource.Unresolved
+        )
+        val textWireframe = CapturedWireframe.Text(
+            identity = fixture.identityFactory.textWireframe(fallbackIdentity),
+            bounds = bounds,
+            text = text,
+            textStyle = CapturedTextStyle(
+                family = forge.anAlphabeticalString(),
+                size = forge.aLong(min = 8L, max = 32L),
+                color = "#${forge.aStringMatching("[0-9A-F]{8}")}"
+            )
+        )
+        private val fallbackLayer = CapturedLayer(
+            identity = fallbackIdentity,
+            kind = CapturedLayerKind.COMPOSE_NODE,
+            bounds = bounds,
+            children = listOf(CapturedChild.Wireframe(textWireframe.identity))
+        )
+        private val composeOwnerLayer = CapturedLayer(
+            identity = composeOwnerIdentity,
+            kind = CapturedLayerKind.COMPOSE_NODE,
+            bounds = bounds,
+            children = listOf(
+                CapturedChild.Wireframe(pixelIdentity),
+                CapturedChild.Layer(fallbackIdentity)
+            ),
+            modifiers = modifiers
+        )
+        private val root = CapturedLayer(
+            identity = fixture.identityFactory.screenRoot(),
+            kind = CapturedLayerKind.SYNTHETIC_SCREEN_ROOT,
+            bounds = bounds,
+            children = listOf(CapturedChild.Layer(composeOwnerIdentity))
+        )
+        val snapshot = CapturedFullSnapshot(
+            timestamp = forge.aPositiveLong(),
+            scope = RumViewIdentityScope(scope),
+            root = root,
+            layers = listOf(fallbackLayer, composeOwnerLayer),
+            wireframes = listOf(pixelWireframe, textWireframe),
+            viewportSize = CapturedViewportSize(bounds.width, bounds.height)
+        )
+        val pending = PendingPixelCapture(pixelIdentity, composeOwnerIdentity, fixture.bitmap)
     }
 
     private class Processed(val work: CancellableCaptureWork, val results: List<SnapshotProcessingResult>) {

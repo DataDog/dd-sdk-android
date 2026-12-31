@@ -208,26 +208,15 @@ internal class AndroidCapturedSnapshotProducer(
         }
     }
 
-    @Suppress("ReturnCount") // Unresolved parents and expiry retain the conservative ownership fallback.
     private fun resolveApplicationOwner(
         parameters: WindowManager.LayoutParams,
         roots: List<View>,
         context: CaptureGenerationContext,
         expectedToken: IBinder?
     ): IBinder? {
-        val ownerParameters = if (isSubwindow(parameters)) {
-            val parentIndex = resolveParentIndex(parameters, roots, context) ?: return null
-            if (!context.shouldContinue()) return null
-            roots[parentIndex].layoutParams as? WindowManager.LayoutParams ?: return null
-        } else {
-            parameters
-        }
-        val token = WindowDimming.resolveApplicationToken(ownerParameters) ?: return null
-        return if (expectedToken == null || expectedToken == token) {
-            token
-        } else {
-            null
-        }
+        val owner = WindowDimming.resolveOwnerParameters(parameters, roots, context) ?: return null
+        val token = WindowDimming.resolveApplicationToken(owner)
+        return if (expectedToken == null || expectedToken == token) token else null
     }
 
     private fun canContinueCapture(
@@ -313,7 +302,8 @@ internal class AndroidCapturedSnapshotProducer(
         for (root in roots) {
             if (!context.shouldContinue()) return null
             val parameters = root.layoutParams as? WindowManager.LayoutParams
-            val token = parameters?.let { resolveApplicationOwner(it, roots, context, expectedToken = null) }
+            val ownerParameters = parameters?.let { WindowDimming.resolveOwnerParameters(it, roots, context) }
+            val token = ownerParameters?.let { WindowDimming.resolveApplicationToken(it) }
             if (!context.shouldContinue()) return null
             @Suppress("UnsafeThirdPartyFunctionCall") // Owned mutable map; Binder keys are framework tokens.
             val hasOwner = owners.containsKey(token)
@@ -322,7 +312,10 @@ internal class AndroidCapturedSnapshotProducer(
                 token,
                 parameters != null && !isSubwindow(parameters),
                 parameters != null && WindowDimming.isNonDimmingSubwindow(parameters),
-                parameters != null && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0
+                parameters != null && parameters.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0,
+                isActivityWindow = ownerParameters?.let { WindowDimming.isApplicationWindow(it.type) } == true,
+                isApplicationOverlay = buildSdkVersionProvider.isAtLeastO &&
+                    ownerParameters?.type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             )
         }
         return CapturedTaskDimming(metadata, owners, windowSource, version, buildSdkVersionProvider)
@@ -370,7 +363,8 @@ internal class AndroidCapturedSnapshotProducer(
                     },
                     multiWindow,
                     independent,
-                    configuration
+                    configuration,
+                    activity.isFinishing()
                 )
             }
         }
@@ -382,14 +376,22 @@ private class CapturedActivityOwner(
     val isResumed: Boolean?,
     val multiWindow: Boolean,
     val independent: Boolean,
-    val configuration: Configuration
-)
+    val configuration: Configuration,
+    val isFinishing: Boolean
+) {
+    // Closing Tasks can remain above resumed content until their native transition completes.
+    fun sharesFullscreenStack(other: CapturedActivityOwner?): Boolean =
+        !isFinishing && other?.isFinishing == false &&
+            !multiWindow && !other.multiWindow && isResumed != null && other.isResumed != null
+}
 
 private class CapturedDimOwner(
     val token: IBinder?,
     val expandsBounds: Boolean,
     val ignoresBounds: Boolean,
-    val requestsDim: Boolean
+    val requestsDim: Boolean,
+    val isActivityWindow: Boolean,
+    val isApplicationOverlay: Boolean
 )
 
 private object ActivityOwnerContext {
@@ -445,10 +447,23 @@ private object ActivityOwnerContext {
 }
 
 private object WindowDimming {
+    @Suppress("ReturnCount") // Unresolved parents and expiry retain the conservative ownership fallback.
+    fun resolveOwnerParameters(
+        parameters: WindowManager.LayoutParams,
+        roots: List<View>,
+        context: CaptureGenerationContext
+    ): WindowManager.LayoutParams? {
+        if (!isSubwindow(parameters)) return parameters
+        val parentIndex = resolveParentIndex(parameters, roots, context) ?: return null
+        if (!context.shouldContinue()) return null
+        return roots[parentIndex].layoutParams as? WindowManager.LayoutParams
+    }
+
+    fun isApplicationWindow(type: Int): Boolean =
+        type in WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW..WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
+
     fun resolveApplicationToken(parameters: WindowManager.LayoutParams): IBinder? =
-        if (parameters.type >= WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW &&
-            parameters.type <= WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
-        ) {
+        if (isApplicationWindow(parameters.type)) {
             parameters.token
         } else {
             null
@@ -477,6 +492,23 @@ private object WindowDimming {
     fun unionWindowBounds(bounds: CoverageRectangle?, window: CapturedNativeWindow): CoverageRectangle? {
         val rootBounds = window.views.firstOrNull()?.bounds ?: return null
         return CoverageRectangle.from(rootBounds)?.let { bounds?.union(it) ?: it }
+    }
+
+    fun insertWindow(
+        order: MutableList<Int>,
+        index: Int,
+        target: Int,
+        current: Int,
+        shouldContinue: () -> Boolean
+    ): Boolean {
+        if (target < index) {
+            for (slot in index downTo target + 1) {
+                if (!shouldContinue()) return false
+                order[slot] = order[slot - 1]
+            }
+            order[target] = current
+        }
+        return true
     }
 
     fun suppressTaskDimming(
@@ -589,6 +621,7 @@ private class CapturedTaskDimming(
         return tasks
     }
 
+    @Suppress("ReturnCount") // Expiry abandons the window order before construction.
     private fun sortWindowOrder(
         size: Int,
         tasks: Map<IBinder, Int>,
@@ -596,6 +629,21 @@ private class CapturedTaskDimming(
     ): List<Int>? {
         @Suppress("UnsafeThirdPartyFunctionCall") // Nonnegative copied list size.
         val order = MutableList(size) { it }
+
+        @Suppress("UnsafeThirdPartyFunctionCall") // Owned metadata and a field comparison.
+        val firstOverlay = metadata.indexOfFirst { it.isApplicationOverlay }
+        if (firstOverlay >= 0) {
+            // Keep app overlays above Activity windows without reordering the other windows.
+            var destination = firstOverlay
+            for (index in firstOverlay until size) {
+                if (!canContinue(context)) return null
+                if (metadata[index].isActivityWindow) order[destination++] = index
+            }
+            for (index in firstOverlay until size) {
+                if (!canContinue(context)) return null
+                if (!metadata[index].isActivityWindow) order[destination++] = index
+            }
+        }
         for (index in order.indices) {
             if (!moveWindow(order, index, tasks, context)) return null
         }
@@ -613,21 +661,22 @@ private class CapturedTaskDimming(
         val current = order[index]
         val token = metadata[current].token ?: return true
         val task = tasks[token] ?: return true
-        val activityOrder = if (owners[token]?.isResumed == true) 1 else 0
-        var destination = index
+        val owner = owners[token]
+        val activityOrder = if (owner?.isResumed == true) 1 else 0
+        var target = index
         for (previous in index - 1 downTo 0) {
             if (!canContinue(context)) return false
-            val previousIndex = order[previous]
-            val previousToken = metadata[previousIndex].token
-            if (tasks[previousToken] == task) {
+            val previousToken = metadata[order[previous]].token
+            val previousTask = tasks[previousToken]
+            if (previousTask == task ||
+                (previousTask != null && owner?.sharesFullscreenStack(owners[previousToken]) == true)
+            ) {
                 val previousOrder = if (owners[previousToken]?.isResumed == true) 1 else 0
                 if (previousOrder <= activityOrder) break
-                order[destination] = previousIndex
-                destination = previous
+                target = previous
             }
         }
-        order[destination] = current
-        return true
+        return WindowDimming.insertWindow(order, index, target, current) { canContinue(context) }
     }
 
     @Suppress("ReturnCount") // Unknown owners keep the existing fallback; each union step checks expiry.

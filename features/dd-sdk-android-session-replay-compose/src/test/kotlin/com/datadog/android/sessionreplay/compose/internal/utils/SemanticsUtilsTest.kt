@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -1694,6 +1696,108 @@ internal class SemanticsUtilsTest {
             )
         )
         verify(mockBitmap, never()).copy(any(), any())
+    }
+
+    @Test
+    fun `M return source bitmap dimensions W resolveSourceImageSizePx() { BitmapPainter }`(forge: Forge) {
+        // Given
+        val fakeWidth = forge.anInt(min = 10, max = 1000)
+        val fakeHeight = forge.anInt(min = 10, max = 1000)
+        stubImagePainter(PainterKind.LOCAL_BITMAP, fakeWidth, fakeHeight)
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeWidth.toFloat() to fakeHeight.toFloat())
+    }
+
+    @Test
+    fun `M return largest dimensions W resolveSourceImageSizePx() { small painter precedes large BitmapPainter }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeSmallWidth = forge.anInt(min = 1, max = 40)
+        val fakeSmallHeight = forge.anInt(min = 1, max = 40)
+        val fakeLargeWidth = forge.anInt(min = 200, max = 1000)
+        val fakeLargeHeight = forge.anInt(min = 200, max = 1000)
+        val fakeSmallPainter = object : Painter() {
+            override val intrinsicSize = Size(fakeSmallWidth.toFloat(), fakeSmallHeight.toFloat())
+            override fun DrawScope.onDraw() = Unit
+        }
+        val mockLargeBitmap: Bitmap = mock {
+            on { width } doReturn fakeLargeWidth
+            on { height } doReturn fakeLargeHeight
+        }
+        val mockLargePainter: BitmapPainter = mock()
+        val mockSmallModifier: Modifier = mock()
+        val mockLargeModifier: Modifier = mock()
+        val mockSmallModifierInfo: ModifierInfo = mock { on { modifier } doReturn mockSmallModifier }
+        val mockLargeModifierInfo: ModifierInfo = mock { on { modifier } doReturn mockLargeModifier }
+        whenever(mockLayoutInfo.getModifierInfo()) doReturn listOf(mockSmallModifierInfo, mockLargeModifierInfo)
+        whenever(mockReflectionUtils.getLocalImagePainter(mockSmallModifier)) doReturn fakeSmallPainter
+        whenever(mockReflectionUtils.getLocalImagePainter(mockLargeModifier)) doReturn mockLargePainter
+        whenever(mockReflectionUtils.getBitmapInBitmapPainter(mockLargePainter)) doReturn mockLargeBitmap
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeLargeWidth.toFloat() to fakeLargeHeight.toFloat())
+    }
+
+    @Test
+    fun `M use intrinsicSize instead of cached bitmap W resolveSourceImageSizePx() { VectorPainter }`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeIntrinsicWidth = forge.anInt(min = 8, max = 48).toFloat()
+        val fakeIntrinsicHeight = forge.anInt(min = 8, max = 48).toFloat()
+        val mockVectorPainter: VectorPainter = mock {
+            on { intrinsicSize } doReturn Size(fakeIntrinsicWidth, fakeIntrinsicHeight)
+        }
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn mockVectorPainter
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeIntrinsicWidth to fakeIntrinsicHeight)
+        verify(mockReflectionUtils, never()).getBitmapInVectorPainter(any())
+    }
+
+    @Test
+    fun `M return painter intrinsic dimensions W resolveSourceImageSizePx() { custom Painter }`(forge: Forge) {
+        // Given
+        val fakeWidth = forge.anInt(min = 10, max = 1000).toFloat()
+        val fakeHeight = forge.anInt(min = 10, max = 1000).toFloat()
+        val fakePainter = object : Painter() {
+            override val intrinsicSize = Size(fakeWidth, fakeHeight)
+            override fun DrawScope.onDraw() = Unit
+        }
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn fakePainter
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isEqualTo(fakeWidth to fakeHeight)
+    }
+
+    @Test
+    fun `M return null W resolveSourceImageSizePx() { painter with unspecified intrinsic size }`() {
+        // Given
+        val fakePainter = object : Painter() {
+            override val intrinsicSize = Size.Unspecified
+            override fun DrawScope.onDraw() = Unit
+        }
+        whenever(mockReflectionUtils.getLocalImagePainter(mockModifier)) doReturn fakePainter
+
+        // When
+        val result = testedSemanticsUtils.resolveSourceImageSizePx(mockSemanticsNode)
+
+        // Then
+        assertThat(result).isNull()
     }
 
     @RepeatedTest(REPEAT_COUNT)

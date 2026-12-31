@@ -355,16 +355,12 @@ internal class AndroidWindowTraversal(
             view = view,
             mappingContext = mappingContext,
             shouldContinue = { context.shouldContinue() },
-            copyNativeSubtree = { interopView, childIdentity ->
+            copyNativeSubtree = { interopView, childIdentity, privacy ->
                 copyNativeSubtree(
                     interopView,
                     childIdentity,
                     state,
-                    EffectivePrivacy(
-                        mappingContext.imagePrivacy,
-                        mappingContext.textAndInputPrivacy,
-                        mappingContext.hasOptionSelectorParent
-                    ),
+                    privacy,
                     context
                 )
             }
@@ -372,6 +368,7 @@ internal class AndroidWindowTraversal(
         capturedHost.decomposition.touchOverrideAreas.forEach { (bounds, privacy) ->
             state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)
         }
+        state.pendingPixelCaptures += capturedHost.pixelCaptures
         for (copy in capturedHost.nativeCopies) {
             copy.touchOverrideAreas.forEach { (bounds, privacy) ->
                 state.touchOverrideAreas.putTouchOverrideArea(bounds, privacy)

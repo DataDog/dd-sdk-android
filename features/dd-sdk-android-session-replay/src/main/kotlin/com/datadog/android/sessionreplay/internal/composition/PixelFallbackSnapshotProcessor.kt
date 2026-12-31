@@ -16,12 +16,15 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedChild
 import com.datadog.android.internal.sessionreplay.composition.CapturedClip
 import com.datadog.android.internal.sessionreplay.composition.CapturedIdentity
 import com.datadog.android.internal.sessionreplay.composition.CapturedLayer
+import com.datadog.android.internal.sessionreplay.composition.CapturedLayerKind
 import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.CancellationAwareCallback
+import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
+import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
@@ -32,9 +35,10 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Resolves each [PendingPixelCapture] whose wireframe survived construction: text-region
  * masking (fails closed to a placeholder when text presence can't be verified), then hash/encode/
- * dedup/register via the existing [ResourceResolver] pipeline. Only ever replaces the exact
- * wireframes/child-references its own pending captures produced - everything else in the snapshot
- * passes through untouched.
+ * dedup/register via the existing [ResourceResolver] pipeline. Native captures replace only their
+ * own wireframe and child references. A Compose owner can also carry structural fallback children:
+ * resolution selects its pixel child alone, while failure retains those structural children.
+ * Unselected fallback content is removed before validation and wire mapping.
  *
  * The [TextDetector] is optional third-party code, so neither its failures nor the data it reports can
  * leave a capture unresolved or upload unmasked pixels: a detector that throws before reporting a
@@ -60,15 +64,17 @@ internal class PixelFallbackSnapshotProcessor(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
+        val snapshot = request.snapshot as CapturedFullSnapshot
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
             callback.onProcessed(
-                SnapshotProcessingResult.Completed(request.generation.id, request.snapshot as CapturedFullSnapshot)
+                SnapshotProcessingResult.Completed(request.generation.id, snapshot)
             )
             return CancellableCaptureWork.NONE
         }
 
+        val readableTextFallbackIds = snapshot.readableTextFallbackPixelIds(pending)
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val remaining = AtomicInteger(pending.size)
         val onCaptureDone: () -> Unit = {
@@ -81,7 +87,8 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token) { outcome ->
+            val preferStructuralFallback = capture.wireframeIdentity.wireId in readableTextFallbackIds
+            CaptureResolution(capture, identityFactory, token, preferStructuralFallback) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
@@ -125,6 +132,7 @@ internal class PixelFallbackSnapshotProcessor(
         val wireframesById = snapshot.wireframes.associateBy { it.identity.wireId }.toMutableMap()
         val childRewrites = mutableMapOf<Long, CapturedIdentity>()
         val omittedWireIds = mutableSetOf<Long>()
+        val alternatives = snapshot.pixelAlternatives(outcomes)
 
         outcomes.forEach { (wireId, outcome) ->
             val original = wireframesById[wireId] as? CapturedWireframe.Pixel ?: return@forEach
@@ -138,6 +146,7 @@ internal class PixelFallbackSnapshotProcessor(
                 is PixelOutcome.Placeholder -> {
                     wireframesById.remove(wireId)
                     val bounds = outcome.bounds
+                    if (alternatives.containsKey(wireId)) return@forEach
                     wireframesById[outcome.identity.wireId] = CapturedWireframe.PrivacyPlaceholder(
                         identity = outcome.identity,
                         bounds = bounds ?: original.bounds,
@@ -154,13 +163,62 @@ internal class PixelFallbackSnapshotProcessor(
             }
         }
 
-        val layers = if (childRewrites.isEmpty() && omittedWireIds.isEmpty()) {
+        val layers = if (canReuseLayers(alternatives, childRewrites, omittedWireIds)) {
             snapshot.layers
         } else {
-            snapshot.layers.map { it.withRewrittenChildren(childRewrites, omittedWireIds) }
+            snapshot.layers.map { layer ->
+                val pixel = layer.children.firstOrNull { alternatives[it.identity.wireId] === layer }
+                when (if (pixel == null) null else outcomes[pixel.identity.wireId]) {
+                    is PixelOutcome.Resolved -> layer.copy(
+                        children = layer.children.filter {
+                            it === pixel
+                        },
+                        modifiers = emptyList()
+                    )
+                    is PixelOutcome.Placeholder, is PixelOutcome.Omitted -> layer.copy(
+                        children = layer.children.filter {
+                            it !==
+                                pixel
+                        }
+                    )
+                    null -> layer.withRewrittenChildren(childRewrites, omittedWireIds)
+                }
+            }
         }
+        val selected = snapshot.copy(wireframes = wireframesById.values.toList(), layers = layers)
+        return if (alternatives.isEmpty()) selected else selected.withoutUnreferencedContent()
+    }
 
-        return snapshot.copy(wireframes = wireframesById.values.toList(), layers = layers)
+    private fun CapturedFullSnapshot.pixelAlternatives(outcomes: Map<Long, PixelOutcome>): Map<Long, CapturedLayer> {
+        // Compose owners carry structural alternatives alongside their pixel child. Native owners
+        // keep their existing child semantics. Selection happens before validation and wire mapping.
+        return layers.filter { layer ->
+            layer.kind == CapturedLayerKind.COMPOSE_NODE && layer.children.size > 1
+        }.mapNotNull { layer ->
+            layer.children.firstOrNull {
+                it is CapturedChild.Wireframe && outcomes.containsKey(it.identity.wireId)
+            }?.let { it.identity.wireId to layer }
+        }.toMap()
+    }
+
+    private fun CapturedFullSnapshot.withoutUnreferencedContent(): CapturedFullSnapshot {
+        val layersById = layers.associateBy { it.identity.wireId }
+        val layerIds = mutableSetOf<Long>()
+        val wireframeIds = mutableSetOf<Long>()
+        val pending = root?.children?.toMutableList() ?: return this
+        while (pending.isNotEmpty()) {
+            when (val child = pending.removeAt(pending.lastIndex)) {
+                is CapturedChild.Layer -> if (child.identity.wireId !in layerIds) {
+                    layerIds += child.identity.wireId
+                    layersById[child.identity.wireId]?.let { pending.addAll(it.children) }
+                }
+                is CapturedChild.Wireframe -> wireframeIds += child.identity.wireId
+            }
+        }
+        return copy(
+            layers = layers.filter { it.identity.wireId in layerIds },
+            wireframes = wireframes.filter { it.identity.wireId in wireframeIds }
+        )
     }
 
     private fun CapturedLayer.withRewrittenChildren(
@@ -193,6 +251,7 @@ internal class PixelFallbackSnapshotProcessor(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
+        private val preferStructuralFallback: Boolean,
         private val onOutcome: (PixelOutcome) -> Unit
     ) {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
@@ -266,7 +325,11 @@ internal class PixelFallbackSnapshotProcessor(
             when (detection) {
                 is TextDetectionOutcome.Unavailable -> failClosed()
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(bitmap, detection.regions)) resolveBitmap() else failClosed()
+                    if (maskRegions(bitmap, detection.regions, preferStructuralFallback)) {
+                        resolveBitmap()
+                    } else {
+                        failClosed()
+                    }
             }
         }
 
@@ -317,11 +380,14 @@ internal class PixelFallbackSnapshotProcessor(
      * the pixels can't be painted on, in which case the bitmap must not be uploaded. The regions come
      * from the detector, so they are only read inside the guard.
      */
-    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
-        guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions) } == true
+    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>, rejectRedacted: Boolean): Boolean =
+        guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions, rejectRedacted) } == true
 
-    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
-        regions.isEmpty() || drawRegions(bitmap, regions)
+    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>, rejectRedacted: Boolean): Boolean = when {
+        regions.isEmpty() -> true
+        rejectRedacted -> false
+        else -> drawRegions(bitmap, regions)
+    }
 
     private fun drawRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
         val canvas = canvasWrapper.createCanvas(bitmap) ?: return false
@@ -384,6 +450,64 @@ internal class PixelFallbackSnapshotProcessor(
             "Text detection completed more than once or too late; the extra result is ignored"
     }
 }
+
+private fun CapturedFullSnapshot.readableTextFallbackPixelIds(
+    pending: List<PendingPixelCapture>
+): Set<Long> {
+    val pendingIds = pending.mapTo(mutableSetOf()) { it.wireframeIdentity.wireId }
+    val candidateLayers = layers.filter { layer ->
+        layer.kind == CapturedLayerKind.COMPOSE_NODE && layer.children.size > 1
+    }
+    if (candidateLayers.isEmpty()) return emptySet()
+    val layersById = layers.associateBy { it.identity.wireId }
+    val wireframesById = wireframes.associateBy { it.identity.wireId }
+    val result = mutableSetOf<Long>()
+    for (layer in candidateLayers) {
+        val pixel = layer.children.firstOrNull {
+            it is CapturedChild.Wireframe && it.identity.wireId in pendingIds
+        } ?: continue
+        if (hasReadableText(layer.children, pixel, layersById, wireframesById)) {
+            result += pixel.identity.wireId
+        }
+    }
+    return result
+}
+
+private fun hasReadableText(
+    children: List<CapturedChild>,
+    excluded: CapturedChild,
+    layersById: Map<Long, CapturedLayer>,
+    wireframesById: Map<Long, CapturedWireframe>
+): Boolean {
+    val visitedLayers = mutableSetOf<Long>()
+    val stack = children.filter { it !== excluded }.toMutableList()
+    while (stack.isNotEmpty()) {
+        when (val child = stack.removeAt(stack.lastIndex)) {
+            is CapturedChild.Wireframe -> {
+                val wireframe = wireframesById[child.identity.wireId]
+                if (wireframe is CapturedWireframe.Text && isReadableText(wireframe.text)) {
+                    return true
+                }
+            }
+            is CapturedChild.Layer -> if (child.identity.wireId !in visitedLayers) {
+                visitedLayers += child.identity.wireId
+                layersById[child.identity.wireId]?.let { stack.addAll(it.children) }
+            }
+        }
+    }
+    return false
+}
+
+private fun isReadableText(text: String): Boolean =
+    text.isNotBlank() &&
+        text != TextViewMapper.FIXED_INPUT_MASK &&
+        text.any { it != StringObfuscator.CHARACTER_MASK && !Character.isWhitespace(it.code) }
+
+private fun canReuseLayers(
+    alternatives: Map<Long, CapturedLayer>,
+    childRewrites: Map<Long, CapturedIdentity>,
+    omittedWireIds: Set<Long>
+): Boolean = alternatives.isEmpty() && childRewrites.isEmpty() && omittedWireIds.isEmpty()
 
 // Construction drops occluded views' wireframes but keeps their pending captures.
 private fun SnapshotProcessingRequest.capturesInSnapshot(): List<PendingPixelCapture> {
