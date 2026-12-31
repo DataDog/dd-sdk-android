@@ -9,6 +9,7 @@ package com.datadog.android.webview.internal
 import androidx.annotation.WorkerThread
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
+import com.datadog.android.webview.internal.profiling.WebViewProfilingEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.rum.WebViewRumEventConsumer
 import com.google.gson.JsonObject
@@ -20,6 +21,7 @@ internal class MixedWebViewEventConsumer(
     internal val rumEventConsumer: WebViewEventConsumer<JsonObject>,
     internal val replayEventConsumer: WebViewEventConsumer<JsonObject>,
     internal val logsEventConsumer: WebViewEventConsumer<Pair<JsonObject, String>>,
+    internal val profilingEventConsumer: WebViewEventConsumer<JsonObject>,
     private val internalLogger: InternalLogger
 ) : WebViewEventConsumer<String> {
 
@@ -64,6 +66,9 @@ internal class MixedWebViewEventConsumer(
                 }
                 in (WebViewReplayEventConsumer.REPLAY_EVENT_TYPES) -> {
                     replayEventConsumer.consume(webEvent)
+                }
+                in (WebViewProfilingEventConsumer.PROFILING_EVENT_TYPES) -> {
+                    profilingEventConsumer.consume(wrappedEvent)
                 }
                 else -> {
                     internalLogger.log(

@@ -25,6 +25,10 @@ import com.datadog.android.webview.internal.NoOpWebViewEventConsumer
 import com.datadog.android.webview.internal.WebViewEventConsumer
 import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
 import com.datadog.android.webview.internal.log.WebViewLogsFeature
+import com.datadog.android.webview.internal.profiling.WebViewProfilingEventConsumer
+import com.datadog.android.webview.internal.profiling.WebViewProfilingEventMapper
+import com.datadog.android.webview.internal.profiling.WebViewProfilingFeature
+import com.datadog.android.webview.internal.profiling.WebViewProfilingRequestFactory
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayEventMapper
 import com.datadog.android.webview.internal.replay.WebViewReplayFeature
@@ -160,6 +164,7 @@ object WebViewTracking {
         val webViewRumFeature = resolveRumFeature(sdkCore)
         val webViewLogsFeature = resolveLogsFeature(sdkCore)
         val webViewReplayFeature = resolveReplayFeature(sdkCore)
+        val webViewProfilingFeature = resolveProfilingFeature(sdkCore)
         if (webViewLogsFeature == null && webViewRumFeature == null) {
             return NoOpWebViewEventConsumer()
         } else {
@@ -193,6 +198,11 @@ object WebViewTracking {
                     userLogsWriter = webViewLogsFeature?.dataWriter ?: NoOpDataWriter(),
                     rumContextProvider = contextProvider,
                     sampleRate = logsSampleRate
+                ),
+                WebViewProfilingEventConsumer(
+                    sdkCore = sdkCore,
+                    dataWriter = webViewProfilingFeature?.dataWriter ?: NoOpDataWriter(),
+                    webViewProfilingEventMapper = WebViewProfilingEventMapper(sdkCore.internalLogger)
                 ),
                 sdkCore.internalLogger
             )
@@ -239,6 +249,27 @@ object WebViewTracking {
                 InternalLogger.Target.USER,
                 { SESSION_REPLAY_FEATURE_MISSING_INFO }
             )
+            null
+        }
+    }
+
+    // Register eagerly when native RUM is present (matching WebViewRumFeature, WebViewLogsFeature,
+    // and WebViewReplayFeature) so persisted web_profiling batches from previous sessions are
+    // recovered for upload on restart and included in Datadog.clearAllData(), and feature
+    // initialization/teardown stays coordinated with the SDK lifecycle (Datadog.stopInstance())
+    // rather than racing from a bridge worker thread.
+    private fun resolveProfilingFeature(sdkCore: FeatureSdkCore): WebViewProfilingFeature? {
+        (
+            sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
+                ?.unwrap<StorageBackedFeature>() as? WebViewProfilingFeature
+            )?.let {
+            return it
+        }
+        return if (sdkCore.getFeature(Feature.RUM_FEATURE_NAME) != null) {
+            WebViewProfilingFeature(
+                WebViewProfilingRequestFactory(sdkCore.internalLogger)
+            ).apply { sdkCore.registerFeature(this) }
+        } else {
             null
         }
     }

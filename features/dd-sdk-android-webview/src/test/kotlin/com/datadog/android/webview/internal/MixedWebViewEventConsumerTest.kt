@@ -10,6 +10,7 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.utils.forge.Configurator
 import com.datadog.android.utils.verifyLog
 import com.datadog.android.webview.internal.log.WebViewLogEventConsumer
+import com.datadog.android.webview.internal.profiling.WebViewProfilingEventConsumer
 import com.datadog.android.webview.internal.replay.WebViewReplayEventConsumer
 import com.datadog.android.webview.internal.rum.WebViewRumEventConsumer
 import com.google.gson.JsonArray
@@ -52,6 +53,9 @@ internal class MixedWebViewEventConsumerTest {
     lateinit var mockReplayEventConsumer: WebViewReplayEventConsumer
 
     @Mock
+    lateinit var mockProfilingEventConsumer: WebViewProfilingEventConsumer
+
+    @Mock
     lateinit var mockInternalLogger: InternalLogger
 
     @BeforeEach
@@ -60,6 +64,7 @@ internal class MixedWebViewEventConsumerTest {
             mockRumEventConsumer,
             mockReplayEventConsumer,
             mockLogsEventConsumer,
+            mockProfilingEventConsumer,
             mockInternalLogger
         )
     }
@@ -125,35 +130,47 @@ internal class MixedWebViewEventConsumerTest {
     }
 
     @Test
+    fun `M delegate to ProfilingEventConsumer W consume() { PROFILING eventType }`(forge: Forge) {
+        // Given
+        val fakeBundledEvent = forge.getForgery<JsonObject>()
+        val fakeWebEvent = bundleWebEvent(fakeBundledEvent, "profile")
+
+        // When
+        testedWebViewEventConsumer.consume(fakeWebEvent.toString())
+
+        // Then
+        argumentCaptor<JsonObject> {
+            verify(mockProfilingEventConsumer).consume(capture())
+            // toString call because of how Gson is comparing Float/Double vs LazilyParsedNumber
+            // for JsonPrimitive https://github.com/google/gson/issues/1864
+            assertThat(firstValue.toString()).isEqualTo(fakeBundledEvent.toString())
+        }
+    }
+
+    @Test
     fun `M do nothing W consume() { unknown event type }`(forge: Forge) {
         // Given
         val fakeBundledEvent = forge.getForgery<JsonObject>()
-        var fakeUnknownEventType = forge.anAlphabeticalString()
-        while (fakeUnknownEventType in WebViewRumEventConsumer.RUM_EVENT_TYPES ||
-            fakeUnknownEventType in WebViewLogEventConsumer.LOG_EVENT_TYPES
-        ) {
-            fakeUnknownEventType = forge.anAlphabeticalString()
-        }
+        val fakeUnknownEventType = forgeUnknownEventType(forge)
         val fakeWebEvent = bundleWebEvent(fakeBundledEvent, fakeUnknownEventType)
 
         // When
         testedWebViewEventConsumer.consume(fakeWebEvent.toString())
 
         // Then
-        verifyNoInteractions(mockLogsEventConsumer)
-        verifyNoInteractions(mockRumEventConsumer)
+        verifyNoInteractions(
+            mockLogsEventConsumer,
+            mockRumEventConsumer,
+            mockReplayEventConsumer,
+            mockProfilingEventConsumer
+        )
     }
 
     @Test
     fun `M log internal error event W consume() { unknown event type }`(forge: Forge) {
         // Given
         val fakeBundledEvent = forge.getForgery<JsonObject>()
-        var fakeUnknownEventType = forge.anAlphabeticalString()
-        while (fakeUnknownEventType in WebViewRumEventConsumer.RUM_EVENT_TYPES ||
-            fakeUnknownEventType in WebViewLogEventConsumer.LOG_EVENT_TYPES
-        ) {
-            fakeUnknownEventType = forge.anAlphabeticalString()
-        }
+        val fakeUnknownEventType = forgeUnknownEventType(forge)
         val fakeWebEvent = bundleWebEvent(fakeBundledEvent, fakeUnknownEventType)
 
         // When
@@ -329,6 +346,18 @@ internal class MixedWebViewEventConsumerTest {
 
     // region Internal
 
+    private fun forgeUnknownEventType(forge: Forge): String {
+        val knownEventTypes = WebViewRumEventConsumer.RUM_EVENT_TYPES +
+            WebViewLogEventConsumer.LOG_EVENT_TYPES +
+            WebViewReplayEventConsumer.REPLAY_EVENT_TYPES +
+            WebViewProfilingEventConsumer.PROFILING_EVENT_TYPES
+        var fakeUnknownEventType = forge.anAlphabeticalString()
+        while (fakeUnknownEventType in knownEventTypes) {
+            fakeUnknownEventType = forge.anAlphabeticalString()
+        }
+        return fakeUnknownEventType
+    }
+
     private fun bundleWebEvent(
         fakeBundledEvent: JsonObject?,
         eventType: String?
@@ -352,7 +381,12 @@ internal class MixedWebViewEventConsumerTest {
             onlyOnce = true,
             additionalProperties = mapOf(MixedWebViewEventConsumer.EVENT_SIZE_TELEMETRY_KEY to fakeWebEvent.length)
         )
-        verifyNoInteractions(mockRumEventConsumer, mockLogsEventConsumer, mockReplayEventConsumer)
+        verifyNoInteractions(
+            mockRumEventConsumer,
+            mockLogsEventConsumer,
+            mockReplayEventConsumer,
+            mockProfilingEventConsumer
+        )
     }
 
     // endregion
