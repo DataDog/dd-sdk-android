@@ -29,7 +29,6 @@ androidXCar = "1.4.0"
 androidXCollection = "1.4.5"
 androidXComposeBom = "2023.10.01" # Next version will bring coroutines
 androidXComposeNavigation = "2.6.0"
-androidXComposeRuntime = "1.5.14"
 androidXComposeSampleBom = "2026.06.01" # Compose 1.11.4, sample apps only. Compose 1.12 needs compileSdk 37
 androidXConstraintLayout = "2.0.4"
 androidXCore = "1.15.0"
@@ -157,7 +156,6 @@ androidXAnnotation = { module = "androidx.annotation:annotation", version.ref = 
 androidXAppCompat = { module = "androidx.appcompat:appcompat", version.ref = "androidXAppCompat" }
 androidXCarApp = { module = "androidx.car.app:app", version.ref = "androidXCar" }
 androidXCarAutomotive = { module = "androidx.car.app:app-automotive", version.ref = "androidXCar" }
-androidXCarProjected = { module = "androidx.car.app:app-projected", version.ref = "androidXCar" }
 androidXCollection = { module = "androidx.collection:collection", version.ref = "androidXCollection" }
 androidXConstraintLayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidXConstraintLayout" }
 androidXCore = { module = "androidx.core:core", version.ref = "androidXCore" }
