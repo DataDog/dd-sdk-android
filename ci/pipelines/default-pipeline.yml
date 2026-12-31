@@ -353,6 +353,12 @@ test-pyramid:api-coverage:
   tags: [ "kvm:amd64" ]
   image: "${CI_EMULATOR_IMAGE_PREFIX}-api${ANDROID_API}"
   timeout: 1h
+  # Newly scaled-up KVM nodes can reject the pod before their KVM device plugin is healthy
+  # (UnexpectedAdmissionError), which fails the job during environment preparation.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
   variables:
     GRADLE_OPTS: >-
       -Dorg.gradle.project.use-api21-java-backport=true
