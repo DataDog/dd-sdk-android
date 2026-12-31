@@ -21,8 +21,10 @@ import com.datadog.android.internal.sessionreplay.composition.CapturedWireframe
 import com.datadog.android.internal.sessionreplay.composition.CompositionIdentityFactory
 import com.datadog.android.internal.sessionreplay.composition.PixelResource
 import com.datadog.android.internal.utils.CancellationAwareCallback
+import com.datadog.android.sessionreplay.internal.recorder.obfuscator.StringObfuscator
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolver
 import com.datadog.android.sessionreplay.internal.recorder.resources.ResourceResolverCallback
+import com.datadog.android.sessionreplay.recorder.mapper.TextViewMapper
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetectionOutcome
 import com.datadog.android.sessionreplay.recorder.privacy.TextDetector
 import com.datadog.android.sessionreplay.recorder.wrappers.CanvasWrapper
@@ -62,15 +64,17 @@ internal class PixelFallbackSnapshotProcessor(
         request: SnapshotProcessingRequest,
         callback: SnapshotProcessingCallback
     ): CancellableCaptureWork {
+        val snapshot = request.snapshot as CapturedFullSnapshot
         val pending = request.capturesInSnapshot()
         val identityFactory = request.identityFactory
         if (pending.isEmpty() || identityFactory == null) {
             callback.onProcessed(
-                SnapshotProcessingResult.Completed(request.generation.id, request.snapshot as CapturedFullSnapshot)
+                SnapshotProcessingResult.Completed(request.generation.id, snapshot)
             )
             return CancellableCaptureWork.NONE
         }
 
+        val readableTextFallbackIds = snapshot.readableTextFallbackPixelIds(pending)
         val outcomes = ConcurrentHashMap<Long, PixelOutcome>()
         val remaining = AtomicInteger(pending.size)
         val onCaptureDone: () -> Unit = {
@@ -83,7 +87,8 @@ internal class PixelFallbackSnapshotProcessor(
                 onCaptureDone()
                 return@mapNotNull null
             }
-            CaptureResolution(capture, identityFactory, token) { outcome ->
+            val preferStructuralFallback = capture.wireframeIdentity.wireId in readableTextFallbackIds
+            CaptureResolution(capture, identityFactory, token, preferStructuralFallback) { outcome ->
                 if (token.isValid()) outcomes[capture.wireframeIdentity.wireId] = outcome
                 token.complete()
                 onCaptureDone()
@@ -246,6 +251,7 @@ internal class PixelFallbackSnapshotProcessor(
         private val capture: PendingPixelCapture,
         private val identityFactory: CompositionIdentityFactory,
         private val token: CaptureWorkToken,
+        private val preferStructuralFallback: Boolean,
         private val onOutcome: (PixelOutcome) -> Unit
     ) {
         // A capture that skips detection has none to wait for, so the timeout never applies to it.
@@ -319,7 +325,11 @@ internal class PixelFallbackSnapshotProcessor(
             when (detection) {
                 is TextDetectionOutcome.Unavailable -> failClosed()
                 is TextDetectionOutcome.Detected ->
-                    if (maskRegions(bitmap, detection.regions)) resolveBitmap() else failClosed()
+                    if (maskRegions(bitmap, detection.regions, preferStructuralFallback)) {
+                        resolveBitmap()
+                    } else {
+                        failClosed()
+                    }
             }
         }
 
@@ -370,11 +380,14 @@ internal class PixelFallbackSnapshotProcessor(
      * the pixels can't be painted on, in which case the bitmap must not be uploaded. The regions come
      * from the detector, so they are only read inside the guard.
      */
-    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
-        guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions) } == true
+    private fun maskRegions(bitmap: Bitmap, regions: List<Rect>, rejectRedacted: Boolean): Boolean =
+        guarded(MASKING_FAILED_MESSAGE) { paintRegions(bitmap, regions, rejectRedacted) } == true
 
-    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>): Boolean =
-        regions.isEmpty() || drawRegions(bitmap, regions)
+    private fun paintRegions(bitmap: Bitmap, regions: List<Rect>, rejectRedacted: Boolean): Boolean = when {
+        regions.isEmpty() -> true
+        rejectRedacted -> false
+        else -> drawRegions(bitmap, regions)
+    }
 
     private fun drawRegions(bitmap: Bitmap, regions: List<Rect>): Boolean {
         val canvas = canvasWrapper.createCanvas(bitmap) ?: return false
@@ -437,6 +450,58 @@ internal class PixelFallbackSnapshotProcessor(
             "Text detection completed more than once or too late; the extra result is ignored"
     }
 }
+
+private fun CapturedFullSnapshot.readableTextFallbackPixelIds(
+    pending: List<PendingPixelCapture>
+): Set<Long> {
+    val pendingIds = pending.mapTo(mutableSetOf()) { it.wireframeIdentity.wireId }
+    val candidateLayers = layers.filter { layer ->
+        layer.kind == CapturedLayerKind.COMPOSE_NODE && layer.children.size > 1
+    }
+    if (candidateLayers.isEmpty()) return emptySet()
+    val layersById = layers.associateBy { it.identity.wireId }
+    val wireframesById = wireframes.associateBy { it.identity.wireId }
+    val result = mutableSetOf<Long>()
+    for (layer in candidateLayers) {
+        val pixel = layer.children.firstOrNull {
+            it is CapturedChild.Wireframe && it.identity.wireId in pendingIds
+        } ?: continue
+        if (hasReadableText(layer.children, pixel, layersById, wireframesById)) {
+            result += pixel.identity.wireId
+        }
+    }
+    return result
+}
+
+private fun hasReadableText(
+    children: List<CapturedChild>,
+    excluded: CapturedChild,
+    layersById: Map<Long, CapturedLayer>,
+    wireframesById: Map<Long, CapturedWireframe>
+): Boolean {
+    val visitedLayers = mutableSetOf<Long>()
+    val stack = children.filter { it !== excluded }.toMutableList()
+    while (stack.isNotEmpty()) {
+        when (val child = stack.removeAt(stack.lastIndex)) {
+            is CapturedChild.Wireframe -> {
+                val wireframe = wireframesById[child.identity.wireId]
+                if (wireframe is CapturedWireframe.Text && isReadableText(wireframe.text)) {
+                    return true
+                }
+            }
+            is CapturedChild.Layer -> if (child.identity.wireId !in visitedLayers) {
+                visitedLayers += child.identity.wireId
+                layersById[child.identity.wireId]?.let { stack.addAll(it.children) }
+            }
+        }
+    }
+    return false
+}
+
+private fun isReadableText(text: String): Boolean =
+    text.isNotBlank() &&
+        text != TextViewMapper.FIXED_INPUT_MASK &&
+        text.any { it != StringObfuscator.CHARACTER_MASK && !Character.isWhitespace(it.code) }
 
 private fun canReuseLayers(
     alternatives: Map<Long, CapturedLayer>,
