@@ -34,15 +34,19 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.ImagePrivacy
 import com.datadog.android.sessionreplay.TextAndInputPrivacy
 import com.datadog.android.sessionreplay.internal.composition.mapper.CapturedMappingContext
+import com.datadog.android.sessionreplay.utils.ALPHA_SHIFT_ANDROID
 import com.datadog.android.utils.verifyLog
 import com.google.android.material.internal.ForegroundLinearLayout
 import fr.xgouchet.elmyr.Forge
 import fr.xgouchet.elmyr.annotation.BoolForgery
+import fr.xgouchet.elmyr.annotation.FloatForgery
+import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.extension.Extensions
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -1193,7 +1197,10 @@ internal class ViewForegroundCaptureTest {
     }
 }
 
-@ExtendWith(MockitoExtension::class)
+@Extensions(
+    ExtendWith(MockitoExtension::class),
+    ExtendWith(ForgeExtension::class)
+)
 @MockitoSettings(strictness = Strictness.LENIENT)
 internal class ViewForegroundOutlineCaptureTest {
     @Mock lateinit var mockInternalLogger: InternalLogger
@@ -1222,23 +1229,27 @@ internal class ViewForegroundOutlineCaptureTest {
         "view",
         1L
     )
+    private var fakeWidth = 0
+    private var fakeHeight = 0
     private lateinit var fakeContext: CapturedMappingContext
     private lateinit var testedCapture: ViewForegroundCapture
 
     @BeforeEach
-    fun setUp() {
+    fun setUp(forge: Forge) {
+        fakeWidth = forge.anInt(min = 1, max = 500)
+        fakeHeight = forge.anInt(min = 1, max = 500)
+        val fakeScreenDensity = forge.aFloat(min = 0.75f, max = 4f)
         whenever(stubView.foreground).thenReturn(stubDrawable)
-        whenever(stubView.width).thenReturn(100)
-        whenever(stubView.height).thenReturn(80)
+        whenever(stubView.width).thenReturn(fakeWidth)
+        whenever(stubView.height).thenReturn(fakeHeight)
         whenever(stubView.clipToOutline).thenReturn(true)
         whenever(stubView.outlineProvider).thenReturn(mockProvider)
         whenever(mockIdentityFactory.layer(any(), any())).thenReturn(fakeIdentity)
-        whenever(mockIdentityFactory.placeholderWireframe(any())).thenReturn(fakeIdentity)
         fakeContext = CapturedMappingContext(
             mockIdentityFactory,
             fakeIdentity,
-            1f,
-            bounds = CapturedBounds(0, 0, 100, 80)
+            fakeScreenDensity,
+            bounds = CapturedBounds(0, 0, fakeWidth.toLong(), fakeHeight.toLong())
         )
         testedCapture = ViewForegroundCapture(
             mockInternalLogger,
@@ -1273,6 +1284,44 @@ internal class ViewForegroundOutlineCaptureTest {
             // Then
             assertThat(result).isNull()
             verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verifyNoInteractions(mockPixelCapture, mockRasterizer)
+        }
+    }
+
+    @Test
+    fun `M omit a solid foreground W capture { outline extends past view bounds }`(
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int,
+        @IntForgery(min = 1, max = 50) fakeOverflow: Int,
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val stubColorDrawable: ColorDrawable = mock()
+        val fakeColor = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        whenever(stubView.foreground).thenReturn(stubColorDrawable)
+        whenever(stubView.foregroundGravity).thenReturn(Gravity.FILL)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockColorResolver.resolve(stubColorDrawable)).thenReturn(fakeColor)
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.canClip()).thenReturn(true)
+            whenever(outline.getRect(any())).thenAnswer {
+                val rect = it.getArgument<Rect>(0)
+                rect.left = 0
+                rect.top = 0
+                rect.right = fakeWidth
+                rect.bottom = fakeHeight + fakeOverflow
+                true
+            }
+            whenever(outline.radius).thenReturn(fakeRadius)
+        }.use { outlines ->
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            assertThat(result).isNull()
+            verify(mockColorResolver).resolve(stubColorDrawable)
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verify(mockIdentityFactory, never()).placeholderWireframe(any())
             verifyNoInteractions(mockPixelCapture, mockRasterizer)
         }
     }

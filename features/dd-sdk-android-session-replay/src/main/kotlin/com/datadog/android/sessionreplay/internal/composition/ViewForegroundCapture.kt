@@ -91,9 +91,9 @@ internal class ViewForegroundCapture(
         bounds: CapturedBounds,
         color: Int,
         outline: ViewOutlineClip?
-    ): CapturedForeground {
+    ): CapturedForeground? {
         val shapeBounds = outline?.let {
-            it.toShapeBounds(view, bounds) ?: return placeholder(context, identity, bounds)
+            it.toShapeBounds(view, bounds) ?: return null
         } ?: bounds
         return CapturedForeground(
             identity,
@@ -161,15 +161,6 @@ internal class ViewForegroundCapture(
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Owned offsets multiplied by a finite scale.
     private fun replayOffset(pixels: Int, scale: Double): Long = (pixels * scale).roundToLong()
-
-    private fun placeholder(
-        context: CapturedMappingContext,
-        identity: CapturedIdentity,
-        bounds: CapturedBounds
-    ): CapturedForeground = CapturedForeground(
-        identity,
-        CapturedWireframe.PrivacyPlaceholder(context.identityFactory.placeholderWireframe(identity), bounds)
-    )
 
     private fun View.hasFullBoundsForeground(): Boolean =
         foregroundGravity == Gravity.FILL && paddingLeft == 0 && paddingTop == 0 &&
