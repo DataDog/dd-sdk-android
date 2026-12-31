@@ -128,11 +128,19 @@ internal class SigningFlagsRepository(
         flags: Map<String, PrecomputedFlag>,
         obfuscation: FlagKeyObfuscation?,
         observeFullEvaluationData: Boolean,
-        requestTime: RequestTime?
+        requestTime: RequestTime?,
+        assignmentAuthorized: Boolean
     ): FlagsInstallation = if (required) {
         FlagsInstallation { }
     } else {
-        ordinary().installFlagsAndContext(context, flags, obfuscation, observeFullEvaluationData, requestTime)
+        ordinary().installFlagsAndContext(
+            context,
+            flags,
+            obfuscation,
+            observeFullEvaluationData,
+            requestTime,
+            assignmentAuthorized
+        )
     }
 
     override fun installSignedFlagsAndContext(

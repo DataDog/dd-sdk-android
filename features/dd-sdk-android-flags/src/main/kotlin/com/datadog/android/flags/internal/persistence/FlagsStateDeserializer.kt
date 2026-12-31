@@ -48,6 +48,8 @@ internal class FlagsStateDeserializer(private val internalLogger: InternalLogger
                 obfuscation = obfuscation,
                 observeFullEvaluationData = state.observeFullEvaluationData == true,
                 flagSelection = state.flagSelection?.let { CanonicalFlagSelection(it.tags, it.keyPatterns) },
+                assignmentAuthorized = state.assignmentAuthorized,
+                backendScope = state.backendScope,
                 responseSigningCacheScope = state.responseSigningCacheScope
             )
         }

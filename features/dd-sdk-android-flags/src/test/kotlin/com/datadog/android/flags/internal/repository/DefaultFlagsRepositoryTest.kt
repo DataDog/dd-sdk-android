@@ -79,6 +79,8 @@ internal class DefaultFlagsRepositoryTest {
     @LongForgery(min = 0L, max = 1_000_000_000L)
     var fakeElapsedMs: Long = 0L
 
+    private var fakeNowMs: Long = 0L
+
     private lateinit var testedRepository: DefaultFlagsRepository
 
     private lateinit var testContext: EvaluationContext
@@ -788,7 +790,8 @@ internal class DefaultFlagsRepositoryTest {
         forge: Forge,
         flagSelection: CanonicalFlagSelection? = null,
         expireAfter: AgeLimit = AgeLimit.NONE,
-        staleAfter: AgeLimit = AgeLimit.NONE
+        staleAfter: AgeLimit = AgeLimit.NONE,
+        backendScope: () -> String? = { null }
     ): DataStoreReadCallback<FlagsStateEntry> {
         lateinit var callback: DataStoreReadCallback<FlagsStateEntry>
         doAnswer {
@@ -801,7 +804,8 @@ internal class DefaultFlagsRepositoryTest {
             mockDataStore,
             flagSelection,
             expireAfter = expireAfter,
-            staleAfter = staleAfter
+            staleAfter = staleAfter,
+            backendScope = backendScope
         )
         return callback
     }
@@ -1246,6 +1250,412 @@ internal class DefaultFlagsRepositoryTest {
 
     // endregion
 
+    // region reusableFlags
+
+    @Test
+    fun `M return a hit W reusableFlags() {persisted flags younger than refetchAfter}`(
+        forge: Forge,
+        @LongForgery(min = 0L, max = REFETCH_AFTER_MS - 1L) fakeAgeMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = fakeAgeMs)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Hit(fakeAgeMs))
+    }
+
+    @Test
+    fun `M return too_old W reusableFlags() {persisted flags at refetchAfter}`(
+        forge: Forge,
+        @LongForgery(min = REFETCH_AFTER_MS, max = REFETCH_AFTER_MS * 10) fakeAgeMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = fakeAgeMs)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.TOO_OLD, fakeAgeMs))
+    }
+
+    @Test
+    fun `M return no_eligible_configuration W reusableFlags() {different context}`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L)
+        val otherContext = testContext.copy(attributes = mapOf(forge.anAlphabeticalString() to forge.aString()))
+
+        // When
+        val reuse = testedRepository.reusableFlags(otherContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION))
+    }
+
+    @Test
+    fun `M return cache_read_timeout W reusableFlags() {persisted flags not loaded}`(forge: Forge) {
+        // Given
+        prepareReuseLoad(forge)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.CACHE_READ_TIMEOUT))
+    }
+
+    @Test
+    fun `M return no_fetch_time W reusableFlags() {persisted flags without a request time}`(
+        forge: Forge,
+        @LongForgery(max = 1L) fakeStoredAtMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.onSuccess(
+            DataStoreContent(
+                0,
+                FlagsStateEntry(
+                    testContext,
+                    singleFlagMap,
+                    fakeStoredAtMs,
+                    assignmentAuthorized = false,
+                    backendScope = BACKEND_SCOPE
+                )
+            )
+        )
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.NO_FETCH_TIME))
+    }
+
+    @Test
+    fun `M return no_fetch_time W reusableFlags() {persisted request time in the future}`(
+        forge: Forge,
+        @LongForgery(min = 1L, max = 86_400_000L) fakeAheadMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = -fakeAheadMs)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.NO_FETCH_TIME))
+    }
+
+    @Test
+    fun `M return assignment_token W reusableFlags() {persisted flags received with an assignment token}`(
+        forge: Forge
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L, assignmentAuthorized = true)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 1L))
+    }
+
+    @Test
+    fun `M return assignment_token W reusableFlags() {persisted flags without the token marker}`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L, assignmentAuthorized = null)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 1L))
+    }
+
+    @Test
+    fun `M return age_limit W reusableFlags() {persisted flags past staleAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1L, max = REFETCH_AFTER_MS - 1L) fakeStaleAfterMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge, staleAfter = expireAfter(fakeStaleAfterMs))
+        callback.loadEntry(ageMs = fakeStaleAfterMs)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.AGE_LIMIT, fakeStaleAfterMs))
+    }
+
+    @Test
+    fun `M return a miss W reusableFlags() {persisted flags past expireAfter}`(
+        forge: Forge,
+        @LongForgery(min = 1L, max = REFETCH_AFTER_MS - 1L) fakeExpireAfterMs: Long
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge, expireAfter = expireAfter(fakeExpireAfterMs))
+        callback.loadEntry(ageMs = fakeExpireAfterMs)
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isInstanceOf(FlagsReuse.Miss::class.java)
+    }
+
+    @Test
+    fun `M return too_old W reusableFlags() {device clock set back after the persisted load}`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L)
+        fakeElapsedMs += REFETCH_AFTER_MS
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.TOO_OLD, REFETCH_AFTER_MS + 1L))
+    }
+
+    @Test
+    fun `M return a hit W reusableFlags() {installed flags younger than refetchAfter}`(
+        forge: Forge,
+        @LongForgery(min = 0L, max = REFETCH_AFTER_MS - 1L) fakeAgeMs: Long
+    ) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+        fakeNowMs += fakeAgeMs
+        fakeElapsedMs += fakeAgeMs
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Hit(fakeAgeMs))
+    }
+
+    @Test
+    fun `M return too_old W reusableFlags() {device clock behind, installed flags}`(
+        forge: Forge,
+        @LongForgery(min = 0L, max = REFETCH_AFTER_MS - 1L) fakeDeviceAdvanceMs: Long
+    ) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+        fakeElapsedMs += REFETCH_AFTER_MS
+        fakeNowMs += fakeDeviceAdvanceMs
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.TOO_OLD, REFETCH_AFTER_MS))
+    }
+
+    @Test
+    fun `M count the age from the request W reusableFlags() {slow response}`(
+        forge: Forge,
+        @LongForgery(min = 1L, max = REFETCH_AFTER_MS - 1L) fakeResponseDurationMs: Long
+    ) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+        val requestTime = RequestTime(fakeElapsedMs, fakeNowMs)
+        fakeNowMs += fakeResponseDurationMs
+        fakeElapsedMs += fakeResponseDurationMs
+        testedRepository.installFlagsAndContext(
+            testContext,
+            singleFlagMap,
+            requestTime = requestTime,
+            assignmentAuthorized = false
+        ).complete {}
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Hit(fakeResponseDurationMs))
+    }
+
+    @Test
+    fun `M return assignment_token and persist the marker W installFlagsAndContext() {assignment token}`(
+        forge: Forge
+    ) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = true).complete {}
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS))
+            .isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 0L))
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(lastValue.assignmentAuthorized).isTrue()
+        }
+    }
+
+    @Test
+    fun `M persist no marker W installFlagsAndContext() {no assignment token}`(forge: Forge) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+
+        // Then
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(lastValue.assignmentAuthorized).isFalse()
+        }
+    }
+
+    @Test
+    fun `M return no_eligible_configuration W reusableFlags() {persisted flags from another backend}`(
+        forge: Forge,
+        @StringForgery fakeOtherScope: String
+    ) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L, backendScope = forge.aNullable { fakeOtherScope })
+
+        // When
+        val reuse = testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)
+
+        // Then
+        assertThat(reuse).isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.NO_ELIGIBLE_CONFIGURATION, 1L))
+    }
+
+    @Test
+    fun `M persist the backend scope W installFlagsAndContext()`(forge: Forge) {
+        // Given
+        prepareReuseLoad(forge).onSuccess(null)
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+
+        // Then
+        argumentCaptor<FlagsStateEntry> {
+            verify(mockDataStore).setValue(any(), capture(), any(), anyOrNull(), any())
+            assertThat(lastValue.backendScope).isEqualTo(BACKEND_SCOPE)
+        }
+    }
+
+    @Test
+    fun `M return assignment_token W excludeFromReuse() + load cached flags + reusableFlags()`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        testedRepository.excludeFromReuse()
+
+        // When
+        callback.loadEntry(ageMs = 1L)
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS))
+            .isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 1L))
+    }
+
+    @Test
+    fun `M return a hit W excludeFromReuse() + installFlagsAndContext() + reusableFlags()`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L)
+        testedRepository.excludeFromReuse()
+
+        // When
+        testedRepository.installFlagsAndContext(testContext, singleFlagMap, assignmentAuthorized = false).complete {}
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS)).isEqualTo(FlagsReuse.Hit(0L))
+    }
+
+    @Test
+    fun `M count the copy time toward expireAfter W load cached flags {slow copy}`(
+        forge: Forge,
+        @LongForgery(min = 10_000L, max = 86_400_000L) fakeLimitMs: Long
+    ) {
+        // Given
+        val fakeStoredAgeMs = forge.aLong(min = 0L, max = fakeLimitMs / 2)
+        val fakeCopyMs = forge.aLong(min = 1L, max = fakeLimitMs / 2)
+        val callback = prepareReuseLoad(forge, expireAfter = expireAfter(fakeLimitMs))
+        var copyStarted = false
+        val slowFlags = object : AbstractMap<String, PrecomputedFlag>() {
+            override val entries: Set<Map.Entry<String, PrecomputedFlag>>
+                get() {
+                    if (!copyStarted) {
+                        copyStarted = true
+                        fakeNowMs += fakeCopyMs
+                        fakeElapsedMs += fakeCopyMs
+                    }
+                    return singleFlagMap.entries
+                }
+        }
+
+        // When
+        callback.loadEntry(ageMs = fakeStoredAgeMs, flags = slowFlags)
+
+        // Then
+        assertThat(testedRepository.expireAfterRemainingMs()).isEqualTo(fakeLimitMs - fakeStoredAgeMs - fakeCopyMs)
+    }
+
+    @Test
+    fun `M return assignment_token W excludeFromReuse() + reusableFlags()`(forge: Forge) {
+        // Given
+        val callback = prepareReuseLoad(forge)
+        callback.loadEntry(ageMs = 1L)
+
+        // When
+        testedRepository.excludeFromReuse()
+
+        // Then
+        assertThat(testedRepository.reusableFlags(testContext, REFETCH_AFTER_MS))
+            .isEqualTo(FlagsReuse.Miss(FlagsReuse.Reason.ASSIGNMENT_TOKEN, 1L))
+    }
+
+    // endregion
+
+    private fun prepareReuseLoad(
+        forge: Forge,
+        expireAfter: AgeLimit = AgeLimit.NONE,
+        staleAfter: AgeLimit = AgeLimit.NONE
+    ): DataStoreReadCallback<FlagsStateEntry> {
+        fakeNowMs = forge.aLong(min = 1_700_000_000_000L, max = 1_800_000_000_000L)
+        whenever(mockTimeProvider.getDeviceTimestampMillis()) doAnswer { fakeNowMs }
+        whenever(mockTimeProvider.getDeviceElapsedRealtimeMillis()) doAnswer { fakeElapsedMs }
+        return preparePersistenceLoad(forge, expireAfter = expireAfter, staleAfter = staleAfter) { BACKEND_SCOPE }
+    }
+
+    private fun DataStoreReadCallback<FlagsStateEntry>.loadEntry(
+        ageMs: Long,
+        assignmentAuthorized: Boolean? = false,
+        backendScope: String? = BACKEND_SCOPE,
+        flags: Map<String, PrecomputedFlag> = singleFlagMap
+    ) {
+        onSuccess(
+            DataStoreContent(
+                0,
+                FlagsStateEntry(
+                    testContext,
+                    flags,
+                    fakeNowMs - ageMs,
+                    assignmentAuthorized = assignmentAuthorized,
+                    backendScope = backendScope
+                )
+            )
+        )
+    }
+
     private fun expireAfter(limitMs: Long) = AgeLimit(limitMs) { fakeElapsedMs }
 
     private fun staleAfterRepository(limitMs: Long) = DefaultFlagsRepository(
@@ -1268,5 +1678,10 @@ internal class DefaultFlagsRepositoryTest {
         it.installFlagsAndContext(testContext, singleFlagMap).complete {}
         fakeElapsedMs += limitMs
         check(it.isExpired())
+    }
+
+    companion object {
+        private const val REFETCH_AFTER_MS = 60_000L
+        private const val BACKEND_SCOPE = "backend-scope"
     }
 }
