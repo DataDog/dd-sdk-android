@@ -20,6 +20,7 @@ import com.datadog.android.internal.system.BuildSdkVersionProvider
 import com.datadog.android.sessionreplay.internal.composition.ViewTransform
 import com.datadog.android.sessionreplay.utils.GlobalBounds
 import com.datadog.android.utils.verifyLog
+import fr.xgouchet.elmyr.annotation.BoolForgery
 import fr.xgouchet.elmyr.annotation.IntForgery
 import fr.xgouchet.elmyr.junit5.ForgeExtension
 import org.assertj.core.api.Assertions.assertThat
@@ -539,15 +540,96 @@ internal class RasterizerBitmapTest {
         whenever(stubSdkVersion.isAtLeastN).thenReturn(false)
         val testedRasterizer = DefaultViewRasterizer(mockInternalLogger, stubSdkVersion)
 
-        mockStatic(Bitmap::class.java).use { bitmaps ->
-            // When
-            val result = testedRasterizer.rasterize(stubView)
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.isEmpty).thenReturn(false)
+            whenever(outline.canClip()).thenReturn(true)
+        }.use { outlines ->
+            mockStatic(Bitmap::class.java).use { bitmaps ->
+                // When
+                val result = testedRasterizer.rasterize(stubView)
 
-            // Then
-            assertThat(result).isNull()
-            bitmaps.verifyNoInteractions()
-            verify(stubView, never()).draw(any())
-            verifyNoInteractions(mockProvider)
+                // Then
+                assertThat(result).isNull()
+                val mockOutline = outlines.constructed().single()
+                verify(mockProvider).getOutline(stubView, mockOutline)
+                verify(mockOutline, never()).getRect(any())
+                verify(mockOutline, never()).radius
+                bitmaps.verifyNoInteractions()
+                verify(stubView, never()).draw(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw unclipped W rasterize() { ignored outline on API 23 }`(
+        @Mock mockProvider: ViewOutlineProvider,
+        @Mock stubSdkVersion: BuildSdkVersionProvider,
+        @BoolForgery fakeEmpty: Boolean,
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int
+    ) {
+        // Given
+        val mockView = drawnView(fakeWidth, fakeHeight)
+        whenever(mockView.clipToOutline).thenReturn(true)
+        whenever(mockView.outlineProvider).thenReturn(mockProvider)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(false)
+        val testedRasterizer = DefaultViewRasterizer(mockInternalLogger, stubSdkVersion)
+
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.isEmpty).thenReturn(fakeEmpty)
+            whenever(outline.canClip()).thenReturn(fakeEmpty)
+        }.use { outlines ->
+            mockStatic(Bitmap::class.java).use { bitmaps ->
+                bitmaps.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
+                    .thenReturn(mockBitmap)
+                mockConstruction(Canvas::class.java).use { canvases ->
+                    // When
+                    val result = testedRasterizer.rasterize(mockView)
+
+                    // Then
+                    assertThat(result).isSameAs(mockBitmap)
+                    val mockOutline = outlines.constructed().single()
+                    verify(mockProvider).getOutline(mockView, mockOutline)
+                    verify(mockOutline, never()).getRect(any())
+                    verify(mockOutline, never()).radius
+                    val canvas = canvases.constructed().single()
+                    verify(canvas, never()).clipPath(any<Path>())
+                    verify(mockView).draw(canvas)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `M draw unclipped W rasterize() { software rendered attached view }`(
+        @Mock mockProvider: ViewOutlineProvider,
+        @Mock stubSdkVersion: BuildSdkVersionProvider,
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int
+    ) {
+        // Given
+        val mockView = drawnView(fakeWidth, fakeHeight)
+        whenever(mockView.clipToOutline).thenReturn(true)
+        whenever(mockView.outlineProvider).thenReturn(mockProvider)
+        whenever(mockView.isAttachedToWindow).thenReturn(true)
+        whenever(mockView.isHardwareAccelerated).thenReturn(false)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        val testedRasterizer = DefaultViewRasterizer(mockInternalLogger, stubSdkVersion)
+
+        mockStatic(Bitmap::class.java).use { bitmaps ->
+            bitmaps.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val result = testedRasterizer.rasterize(mockView)
+
+                // Then
+                assertThat(result).isSameAs(mockBitmap)
+                verifyNoInteractions(mockProvider)
+                val canvas = canvases.constructed().single()
+                verify(canvas, never()).clipPath(any<Path>())
+                verify(mockView).draw(canvas)
+            }
         }
     }
 

@@ -233,6 +233,10 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
                 @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap canvas and outline path are owned.
                 canvas.clipPath(it.toPath())
             }
+            view.clipBounds?.let {
+                @Suppress("UnsafeThirdPartyFunctionCall") // The bitmap canvas is owned.
+                canvas.clipRect(it)
+            }
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             if (view.drawForeground(canvas, captured, width, height)) {
                 captured
@@ -305,15 +309,17 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         }
     }
 
-    // Views that override getForeground() may keep the drawable outside View and paint it in draw() rather than
-    // onDrawForeground(). When onDrawForeground() leaves the bitmap transparent, draw the foreground directly over
-    // the bounds the view already resolved, without invalidating the view or drawing forwarding overrides twice.
+    // Views that override getForeground() without overriding onDrawForeground() (such as Material's
+    // ForegroundLinearLayout) may keep the drawable outside View and paint it in draw(). When onDrawForeground()
+    // leaves the bitmap transparent, draw the foreground directly over the bounds the view already resolved without
+    // invalidating the view or drawing forwarding overrides twice. Views that override onDrawForeground() control
+    // their own foreground painting (including suppressing it in a given state).
     @UiThread
     private fun View.drawForeground(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int): Boolean {
         @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the view's own drawing.
         onDrawForeground(canvas)
         var hasPixels = !bitmap.isTransparent(width, height)
-        if (!hasPixels && overridesGetForeground()) {
+        if (!hasPixels && overridesGetForeground() && !drawsCustomForeground()) {
             @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the drawable's own drawing.
             foreground?.draw(canvas)
             hasPixels = !bitmap.isTransparent(width, height)

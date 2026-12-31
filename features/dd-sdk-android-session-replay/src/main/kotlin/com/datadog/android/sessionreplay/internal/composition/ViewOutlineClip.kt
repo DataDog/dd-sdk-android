@@ -32,14 +32,17 @@ internal class ViewOutlineClip private constructor(val bounds: Rect, val radius:
 
     companion object {
         // Outline only exposes rectangles and rounded rectangles through the public geometry getters.
+        // Android only clips to outlines on hardware-accelerated windows; software-rendered windows ignore them.
         @UiThread
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned outline and rect; the caller guards the app provider.
         fun read(view: View, provider: ViewOutlineProvider, sdkVersion: BuildSdkVersionProvider): Result {
-            if (!sdkVersion.isAtLeastN) return Result.Unsupported
+            if (view.isAttachedToWindow && !view.isHardwareAccelerated) return Result.None
             val outline = Outline()
             provider.getOutline(view, outline)
             return if (outline.isEmpty || !outline.canClip()) {
                 Result.None
+            } else if (!sdkVersion.isAtLeastN) {
+                Result.Unsupported
             } else {
                 val bounds = Rect()
                 val isRect = outline.getRect(bounds)
