@@ -78,7 +78,9 @@ internal class BatchMetricsDispatcherTest {
                 Feature.TRACING_FEATURE_NAME,
                 Feature.LOGS_FEATURE_NAME,
                 Feature.SESSION_REPLAY_FEATURE_NAME,
-                Feature.SESSION_REPLAY_RESOURCES_FEATURE_NAME
+                Feature.SESSION_REPLAY_RESOURCES_FEATURE_NAME,
+                Feature.PROFILING_FEATURE_NAME,
+                Feature.WEB_PROFILING_FEATURE_NAME
             )
         )
         whenever(mockTimeProvider.getDeviceTimestampMillis()).doReturn(fakeTimestamp)
@@ -303,6 +305,40 @@ internal class BatchMetricsDispatcherTest {
             )
         }
         verifyNoMoreInteractions(mockInternalLogger)
+    }
+
+    @Test
+    fun `M send profiler track metric W sendBatchDeletedMetric { web profiling feature }`(forge: Forge) {
+        // Given
+        fakeFeatureName = Feature.WEB_PROFILING_FEATURE_NAME
+        testedBatchMetricsDispatcher = BatchMetricsDispatcher(
+            fakeFeatureName,
+            fakeUploadConfiguration,
+            fakeFilePersistenceConfig,
+            mockInternalLogger,
+            mockTimeProvider
+        )
+        val fakeReason = forge.forgeIncludeInMetricReason()
+        val fakeFile: File = forge.forgeValidFile()
+        val expectedAdditionalProperties = resolveDefaultDeleteExtraProperties(fakeFile).apply {
+            put(BatchMetricsDispatcher.BATCH_REMOVAL_KEY, fakeReason.toString())
+        }
+
+        // When
+        testedBatchMetricsDispatcher.sendBatchDeletedMetric(fakeFile, fakeReason, fakePendingBatches)
+
+        // Then
+        val messageCaptor = argumentCaptor<() -> String>()
+        argumentCaptor<Map<String, Any?>> {
+            verify(mockInternalLogger).logMetric(
+                messageCaptor.capture(),
+                capture(),
+                eq(1.5f),
+                eq(null)
+            )
+            assertThat(messageCaptor.firstValue.invoke()).isEqualTo(BatchMetricsDispatcher.BATCH_DELETED_MESSAGE)
+            assertThat(firstValue).containsExactlyInAnyOrderEntriesOf(expectedAdditionalProperties)
+        }
     }
 
     @Test
@@ -667,7 +703,8 @@ internal class BatchMetricsDispatcherTest {
             Feature.SESSION_REPLAY_RESOURCES_FEATURE_NAME -> BatchMetricsDispatcher.SESSION_REPLAY_RESOURCES_TRACK_NAME
             Feature.FLAGS_FEATURE_NAME -> BatchMetricsDispatcher.FLAGS_TRACK_NAME
             Feature.FLAGS_EVALUATIONS_FEATURE_NAME -> BatchMetricsDispatcher.FLAGS_EVALUATIONS_TRACK_NAME
-            Feature.PROFILING_FEATURE_NAME -> BatchMetricsDispatcher.PROFILER_TRACK_NAME
+            Feature.PROFILING_FEATURE_NAME,
+            Feature.WEB_PROFILING_FEATURE_NAME -> BatchMetricsDispatcher.PROFILER_TRACK_NAME
             Feature.TRACING_CLIENT_STATS_FEATURE_NAME -> BatchMetricsDispatcher.TRACING_CLIENT_STATS_TRACK_NAME
             else -> null
         }

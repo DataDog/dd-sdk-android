@@ -128,6 +128,7 @@ interface com.datadog.android.api.feature.Feature
     const val WEB_RUM_FEATURE_NAME: String
     const val WEB_LOGS_FEATURE_NAME: String
     const val WEB_SESSION_REPLAY_FEATURE_NAME: String
+    const val WEB_PROFILING_FEATURE_NAME: String
 interface com.datadog.android.api.feature.FeatureContextUpdateReceiver
   fun onContextUpdate(featureName: String, context: Map<String, Any?>)
 interface com.datadog.android.api.feature.FeatureEventReceiver
