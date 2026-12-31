@@ -200,13 +200,15 @@ internal fun interface ViewForegroundRasterizer {
 
 /**
  * Android resolves foreground gravity, padding, layout direction and current drawable state here.
- * A foreground that paints nothing, such as a ripple at rest, yields no bitmap. Material's `ForegroundLinearLayout`
- * stores its foreground itself and paints it in `draw()`, so its drawable is drawn over the bounds that the view
- * gave it, since `onDrawForeground` only paints the foreground that `View` stores.
+ * A foreground that paints nothing, such as a ripple at rest, yields no bitmap. Views that override
+ * `getForeground()` (such as Material's `ForegroundLinearLayout` or other compat foreground layouts) can store
+ * their foreground outside `View` and paint it in `draw()` instead of `onDrawForeground()`; when
+ * `onDrawForeground()` leaves the raster transparent, the drawable is drawn directly over the bounds the view
+ * gave it.
  */
 internal class DefaultViewForegroundRasterizer(private val internalLogger: InternalLogger) : ViewForegroundRasterizer {
     // The answer follows from the class alone, and a lookup per view and capture would cost more than it is worth.
-    private val keptForegrounds = WeakHashMap<Class<*>, Boolean>()
+    private val foregroundOverrides = WeakHashMap<Class<*>, Boolean>()
     private val customForegrounds = WeakHashMap<Class<*>, Boolean>()
 
     @UiThread
@@ -232,12 +234,11 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
                 canvas.clipPath(it.toPath())
             }
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            view.drawForeground(canvas)
-            if (captured.isTransparent(width, height)) {
+            if (view.drawForeground(canvas, captured, width, height)) {
+                captured
+            } else {
                 captured.recycle()
                 null
-            } else {
-                captured
             }
         } catch (e: Exception) {
             bitmap?.recycle()
@@ -298,31 +299,32 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
             val canvas = Canvas(thumbnail)
             canvas.scale(width / view.width.toFloat(), height / view.height.toFloat())
             canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            view.drawForeground(canvas)
-            thumbnail.isTransparent(width, height)
+            !view.drawForeground(canvas, thumbnail, width, height)
         } finally {
             thumbnail.recycle()
         }
     }
 
-    // The drawable of a view that keeps it already has the bounds that the view's own drawing resolved, so it is
-    // drawn as it is, without its children, and the bounds are left alone since setting them invalidates the view.
+    // Views that override getForeground() may keep the drawable outside View and paint it in draw() rather than
+    // onDrawForeground(). When onDrawForeground() leaves the bitmap transparent, draw the foreground directly over
+    // the bounds the view already resolved, without invalidating the view or drawing forwarding overrides twice.
     @UiThread
-    private fun View.drawForeground(canvas: Canvas) {
+    private fun View.drawForeground(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int): Boolean {
         @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the view's own drawing.
         onDrawForeground(canvas)
-        if (keepsForeground()) {
+        var hasPixels = !bitmap.isTransparent(width, height)
+        if (!hasPixels && overridesGetForeground()) {
             @Suppress("UnsafeThirdPartyFunctionCall") // The callers catch the drawable's own drawing.
             foreground?.draw(canvas)
+            hasPixels = !bitmap.isTransparent(width, height)
         }
+        return hasPixels
     }
 
-    // Material stores this drawable outside View; other getter overrides may just forward to View's own storage.
-    // The existing consumer rules preserve the names of View subclasses.
     @Suppress("UnsafeThirdPartyFunctionCall") // UI-owned map accepts a non-null class.
-    private fun View.keepsForeground(): Boolean =
-        keptForegrounds.getOrPut(javaClass) {
-            javaClass.declaringViewClass(GET_FOREGROUND)?.name == MATERIAL_FOREGROUND_LAYOUT
+    private fun View.overridesGetForeground(): Boolean =
+        foregroundOverrides.getOrPut(javaClass) {
+            javaClass.declaringViewClass(GET_FOREGROUND) != View::class.java
         }
 
     // Read in strips, since copying a full-size raster into one array would double its memory.
@@ -346,7 +348,6 @@ internal class DefaultViewForegroundRasterizer(private val internalLogger: Inter
         const val SCAN_STRIP_ROWS = 32
         const val GET_FOREGROUND = "getForeground"
         const val ON_DRAW_FOREGROUND = "onDrawForeground"
-        const val MATERIAL_FOREGROUND_LAYOUT = "com.google.android.material.internal.ForegroundLinearLayout"
     }
 }
 

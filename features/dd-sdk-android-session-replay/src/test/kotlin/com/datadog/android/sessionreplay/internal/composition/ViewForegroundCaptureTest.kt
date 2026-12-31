@@ -545,17 +545,27 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M draw the foreground once W rasterize {getter forwards to View}`() {
+    fun `M draw the foreground once W rasterize {getter forwards to View}`(
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
         // Given
         val stubDrawable: Drawable = mock()
-        val stubView = stubbed(mock<ForwardingForegroundView>(), stubDrawable)
+        val stubView = stubbed(mock<ForwardingForegroundView>(), stubDrawable, fakeWidth, fakeHeight)
+        var painted = false
         whenever(stubView.onDrawForeground(any())).thenAnswer {
             stubDrawable.draw(it.getArgument(0))
+            painted = true
             null
         }
-        val mockBitmap = bitmap(isPainted = true)
+        val mockBitmap = bitmap(
+            isPainted = { painted },
+            paintedPixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        )
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
-            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
                 .thenReturn(mockBitmap)
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
@@ -569,13 +579,26 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M draw the kept foreground over its own bounds W rasterize {Material foreground}`() {
+    fun `M draw the kept foreground over its own bounds W rasterize {Material foreground}`(
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
         // Given
         val stubDrawable: Drawable = mock()
-        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable)
-        val mockBitmap = bitmap(isPainted = true)
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubDrawable, fakeWidth, fakeHeight)
+        var painted = false
+        whenever(stubDrawable.draw(any())).thenAnswer {
+            painted = true
+            null
+        }
+        val mockBitmap = bitmap(
+            isPainted = { painted },
+            paintedPixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        )
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
-            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
                 .thenReturn(mockBitmap)
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
@@ -596,17 +619,113 @@ internal class ViewForegroundCaptureTest {
     }
 
     @Test
-    fun `M draw the kept ripple on the thumbnail and the full size bitmap W rasterize {Material foreground}`() {
+    fun `M draw the kept foreground over its own bounds W rasterize {custom View overrides getForeground}`(
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val stubView = stubbed(mock<CustomForegroundView>(), stubDrawable, fakeWidth, fakeHeight)
+        var painted = false
+        whenever(stubDrawable.draw(any())).thenAnswer {
+            painted = true
+            null
+        }
+        val mockBitmap = bitmap(
+            isPainted = { painted },
+            paintedPixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        )
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                val mockCanvas = canvases.constructed().single()
+                inOrder(stubView, stubDrawable) {
+                    verify(stubView).onDrawForeground(mockCanvas)
+                    verify(stubDrawable).draw(mockCanvas)
+                }
+                verify(stubDrawable, never()).setBounds(any(), any(), any(), any())
+                verify(stubDrawable, never()).setBounds(any<Rect>())
+                verify(stubView, never()).draw(any())
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept ripple on the thumbnail and the full size bitmap W rasterize {Material foreground}`(
+        @IntForgery(min = 65, max = 500) fakeWidth: Int,
+        @IntForgery(min = 65, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
         // Given
         val stubRipple = ripple()
-        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubRipple)
-        val mockBitmap = bitmap(isPainted = true)
-        val mockThumbnail = bitmap(isPainted = true)
+        val stubView = stubbed(mock<ForegroundLinearLayout>(), stubRipple, fakeWidth, fakeHeight)
+        val fakePixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        val longSide = maxOf(fakeWidth, fakeHeight, 64)
+        val fakeThumbWidth = maxOf(1, fakeWidth * 64 / longSide)
+        val fakeThumbHeight = maxOf(1, fakeHeight * 64 / longSide)
+        var drawCount = 0
+        whenever(stubRipple.draw(any())).thenAnswer {
+            drawCount++
+            null
+        }
+        val mockThumbnail = bitmap(isPainted = { drawCount >= 1 }, paintedPixel = fakePixel)
+        val mockBitmap = bitmap(isPainted = { drawCount >= 2 }, paintedPixel = fakePixel)
         mockStatic(Bitmap::class.java).use { bitmapFactory ->
-            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888) }
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
                 .thenReturn(mockBitmap)
-            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(64, 51, Bitmap.Config.ARGB_8888) }
-                .thenReturn(mockThumbnail)
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeThumbWidth, fakeThumbHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockThumbnail)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                assertThat(canvases.constructed()).hasSize(2)
+                val (mockThumbnailCanvas, mockCanvas) = canvases.constructed()
+                verify(stubRipple).draw(mockThumbnailCanvas)
+                verify(stubRipple).draw(mockCanvas)
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept ripple on thumbnail and bitmap W rasterize {custom View overrides getForeground}`(
+        @IntForgery(min = 65, max = 500) fakeWidth: Int,
+        @IntForgery(min = 65, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
+        // Given
+        val stubRipple = ripple()
+        val stubView = stubbed(mock<CustomForegroundView>(), stubRipple, fakeWidth, fakeHeight)
+        val fakePixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        val longSide = maxOf(fakeWidth, fakeHeight, 64)
+        val fakeThumbWidth = maxOf(1, fakeWidth * 64 / longSide)
+        val fakeThumbHeight = maxOf(1, fakeHeight * 64 / longSide)
+        var drawCount = 0
+        whenever(stubRipple.draw(any())).thenAnswer {
+            drawCount++
+            null
+        }
+        val mockThumbnail = bitmap(isPainted = { drawCount >= 1 }, paintedPixel = fakePixel)
+        val mockBitmap = bitmap(isPainted = { drawCount >= 2 }, paintedPixel = fakePixel)
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            bitmapFactory.`when`<Bitmap> {
+                Bitmap.createBitmap(fakeThumbWidth, fakeThumbHeight, Bitmap.Config.ARGB_8888)
+            }.thenReturn(mockThumbnail)
             mockConstruction(Canvas::class.java).use { canvases ->
                 // When
                 val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
@@ -1200,12 +1319,18 @@ internal class ViewForegroundCaptureTest {
         isPainted: Boolean,
         paintedRow: Int = 0,
         paintedPixel: Int = 0x80112233.toInt()
+    ): Bitmap = bitmap({ isPainted }, paintedRow, paintedPixel)
+
+    private fun bitmap(
+        isPainted: () -> Boolean,
+        paintedRow: Int = 0,
+        paintedPixel: Int = 0x80112233.toInt()
     ): Bitmap {
         val mockBitmap: Bitmap = mock()
         whenever(mockBitmap.getPixels(any(), any(), any(), any(), any(), any(), any())).thenAnswer {
             val fakeTop = it.getArgument<Int>(4)
             val fakeRows = it.getArgument<Int>(6)
-            if (isPainted && paintedRow in fakeTop until fakeTop + fakeRows) {
+            if (isPainted() && paintedRow in fakeTop until fakeTop + fakeRows) {
                 it.getArgument<IntArray>(0)[(paintedRow - fakeTop) * it.getArgument<Int>(2)] = paintedPixel
             }
             null
@@ -1478,6 +1603,10 @@ internal class ForegroundPaintingView(context: Context) : View(context) {
 }
 
 internal class ForwardingForegroundView(context: Context) : View(context) {
+    override fun getForeground(): Drawable? = super.getForeground()
+}
+
+internal class CustomForegroundView(context: Context) : View(context) {
     override fun getForeground(): Drawable? = super.getForeground()
 }
 
