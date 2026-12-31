@@ -1004,8 +1004,12 @@ internal class DefaultComposeHostCaptureRasterizer : ComposeHostCaptureRasterize
                     @Suppress("UnsafeThirdPartyFunctionCall") // Only Compose content; draw failures are handled below.
                     draw.invoke(view, Canvas(bitmap))
                 } catch (error: InvocationTargetException) {
+                    val cause = error.cause
                     @Suppress("ThrowingInternalException") // Preserve drawing failures, including fatal Errors.
-                    throw error.cause ?: error
+                    throw when (cause) {
+                        null, is AssertionError, is LinkageError -> error
+                        else -> cause
+                    }
                 }
                 bitmap
             } else {

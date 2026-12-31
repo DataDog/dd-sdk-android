@@ -79,6 +79,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import java.lang.reflect.InvocationTargetException
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import org.mockito.Mockito.mock as mockJavaClass
 
@@ -1893,6 +1894,73 @@ internal class GranularComposePixelCaptureTest : GranularComposeTestFixture() {
                     // Then
                     assertThat(result.filterNotNull()).hasSize(3)
                     assertThat(result.count { bitmap -> bitmap == null }).isEqualTo(29)
+                }
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["AssertionError", "LinkageError"])
+        fun `M recycle report and retain fallback W decompose() { recoverable draw error }`(
+            fakeErrorKind: String
+        ) {
+            // Given
+            val fakeMessage = forge.anAlphabeticalString()
+            val fakeError: Error = when (fakeErrorKind) {
+                "AssertionError" -> AssertionError(fakeMessage)
+                else -> NoSuchMethodError(fakeMessage)
+            }
+            val fakeText = forge.anAlphabeticalString()
+            val fakeChild = node(
+                bounds = GlobalBounds(0, 0, 12, 12),
+                boundsInRoot = ComposeRect(0f, 0f, 24f, 24f)
+            )
+            text(fakeChild, fakeText)
+            val fakeParent = node(
+                children = listOf(fakeChild),
+                bounds = GlobalBounds(0, 0, 12, 12),
+                boundsInRoot = ComposeRect(0f, 0f, 24f, 24f)
+            )
+            installModifier(fakeParent, Modifier.drawBehind {})
+            whenever(mockSemanticsUtils.resolveBackgroundColor(fakeParent)).thenReturn(Color.Red.value.toLong())
+            val fakeRoot = node(children = listOf(fakeParent))
+            val mockSemanticsOwner: SemanticsOwner = mock {
+                on { unmergedRootSemanticsNode } doReturn fakeRoot
+            }
+            whenever(mockReflectionUtils.isAndroidComposeView(mockHost)).thenReturn(true)
+            whenever(mockReflectionUtils.getSemanticsOwner(mockHost)).thenReturn(mockSemanticsOwner)
+            whenever(mockHost.width).thenReturn(24)
+            whenever(mockHost.height).thenReturn(24)
+            whenever(dispatchDraw.invoke(mockHost, any<Canvas>())).thenThrow(fakeError)
+
+            mockStatic(Bitmap::class.java).use { factory ->
+                factory.`when`<Bitmap> { Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888) }.thenReturn(mockBitmap)
+                mockConstruction(Canvas::class.java).use {
+                    // When
+                    val regions = testedRasterizer.captureRegions(mockHost, listOf(Rect(0, 0, 24, 24)), mockLogger) {
+                        true
+                    }
+                    val decomposed = pixelDecomposer(testedRasterizer).decompose(
+                        mockHost,
+                        request(privacy = TextAndInputPrivacy.MASK_ALL_INPUTS)
+                    )
+
+                    // Then
+                    assertThat(regions).containsExactly(null)
+                    val captured = checkNotNull(decomposed)
+                    assertThat(captured.wireframes).noneMatch { wireframe -> wireframe is CapturedWireframe.Pixel }
+                    assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Shape>()).hasSize(1)
+                    assertThat(captured.wireframes.filterIsInstance<CapturedWireframe.Text>().single().text)
+                        .isEqualTo(fakeText)
+                    assertThat(fakeIsIncompatible.get()).isFalse()
+                    verify(mockBitmap, times(2)).recycle()
+                    mockLogger.verifyLog(
+                        InternalLogger.Level.WARN,
+                        InternalLogger.Target.TELEMETRY,
+                        "Failed to rasterize Compose host for pixel-fallback capture",
+                        throwableClass = InvocationTargetException::class.java,
+                        onlyOnce = true,
+                        mode = times(2)
+                    )
                 }
             }
         }
