@@ -11,13 +11,17 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.BottomNavigation
 import androidx.compose.material.BottomNavigationItem
 import androidx.compose.material.Icon
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Scaffold
 import androidx.compose.material.Tab
 import androidx.compose.material.TabRow
 import androidx.compose.material.TabRowDefaults
+import androidx.compose.material.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material.Text
 import androidx.compose.material.TopAppBar
 import androidx.compose.material.icons.Icons
@@ -35,11 +39,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.datadog.android.rum.GlobalRumMonitor
-import com.google.accompanist.appcompattheme.AppCompatTheme
-import com.google.accompanist.pager.ExperimentalPagerApi
-import com.google.accompanist.pager.HorizontalPager
-import com.google.accompanist.pager.pagerTabIndicatorOffset
-import com.google.accompanist.pager.rememberPagerState
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -49,7 +48,7 @@ internal class LegacyComposeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         actionBar?.hide()
         setContent {
-            AppCompatTheme {
+            MaterialTheme {
                 AppScaffold()
             }
         }
@@ -106,14 +105,13 @@ internal class LegacyComposeActivity : AppCompatActivity() {
     }
 
     @Composable
-    @OptIn(ExperimentalPagerApi::class)
     @Suppress("LongMethod")
     private fun AppContent(modifier: Modifier = Modifier) {
         Column(modifier) {
             val pages = remember {
                 listOf(Page.Navigation, Page.Interactions)
             }
-            val pagerState = rememberPagerState()
+            val pagerState = rememberPagerState(pageCount = { pages.size })
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -145,10 +143,7 @@ internal class LegacyComposeActivity : AppCompatActivity() {
                 selectedTabIndex = pagerState.currentPage,
                 indicator = { tabPositions ->
                     TabRowDefaults.Indicator(
-                        modifier = Modifier.pagerTabIndicatorOffset(
-                            pagerState,
-                            tabPositions
-                        ),
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
                         height = TabRowDefaults.IndicatorHeight * 2
                     )
                 }
@@ -167,7 +162,6 @@ internal class LegacyComposeActivity : AppCompatActivity() {
                 }
             }
             HorizontalPager(
-                count = pages.size,
                 state = pagerState
             ) { page ->
                 when (page) {

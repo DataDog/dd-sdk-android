@@ -70,6 +70,7 @@ import com.facebook.stetho.Stetho
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.Strictness
 import dev.openfeature.kotlin.sdk.ImmutableContext
 import dev.openfeature.kotlin.sdk.OpenFeatureAPI
 import dev.openfeature.kotlin.sdk.Value
@@ -109,7 +110,9 @@ class SampleApplication : Application() {
 
     private val retrofitClient = Retrofit.Builder()
         .baseUrl("https://api.datadoghq.com/api/v2/")
-        .addConverterFactory(GsonConverterFactory.create(GsonBuilder().setLenient().create()))
+        .addConverterFactory(
+            GsonConverterFactory.create(GsonBuilder().setStrictness(Strictness.LENIENT).create())
+        )
         .addCallAdapterFactory(RxJava3CallAdapterFactory.createSynchronous())
         .client(okHttpClient)
         .build()

@@ -9,7 +9,7 @@ package com.datadog.sample.automotive.screen
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.Header
 import androidx.car.app.model.Pane
 import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Row
@@ -26,10 +26,10 @@ class HomeScreen(carContext: CarContext) : Screen(carContext) {
         val row = Row.Builder().setTitle("Hello world!").build()
         val pane = Pane.Builder().addRow(row).build()
         return PaneTemplate.Builder(pane)
-            .setHeaderAction(Action.APP_ICON)
-            .setActionStrip(
-                ActionStrip.Builder()
-                    .addAction(
+            .setHeader(
+                Header.Builder()
+                    .setStartHeaderAction(Action.APP_ICON)
+                    .addEndHeaderAction(
                         Action.Builder()
                             .setTitle("Next screen")
                             .setMonitoredClickListener {

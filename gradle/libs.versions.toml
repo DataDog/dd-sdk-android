@@ -25,25 +25,23 @@ androidDesugaringSdk = "2.0.4"
 androidToolsPlugin = "9.4.1"
 androidXAnnotations = "1.9.1"
 androidXAppCompat = "1.4.2" # Next version will bring coroutines
-androidXCar = "1.4.0"
+androidXCar = "1.8.0"
 androidXCollection = "1.4.5"
 androidXComposeBom = "2023.10.01" # Next version will bring coroutines
 androidXComposeNavigation = "2.6.0"
-androidXComposeRuntime = "1.5.14"
-androidXComposeSampleBom = "2026.06.01" # Compose 1.11.4, sample apps only. Compose 1.12 needs compileSdk 37
+androidXComposeSampleBom = "2026.09.00" # Compose 1.12.1, sample apps only. Compose 1.13+ needs minSdk 24
 androidXConstraintLayout = "2.0.4"
 androidXCore = "1.15.0"
 androidXFragment = "1.2.4"
 androidXLeanback = "1.0.0"
-androidXLifecycle = "2.8.7"
+androidXLifecycle = "2.11.1"
 androidXLegacy = "1.0.0"
 androidXMetrics = "1.0.0-beta03"
 androidXNavigation = "2.7.7"
 androidXRecyclerView = "1.3.2"
 androidXWorkManager = "2.8.1" # Next version will bring coroutines
-googleAccompanist = "0.20.2"
 googleMaterial = "1.3.0"
-dagger = "2.56.2"
+dagger = "2.61"
 
 # JUnit
 jUnitJupiter = "5.14.1"
@@ -97,24 +95,24 @@ coil3 = "3.0.4"
 fresco = "2.3.0"
 glide = "5.0.5"
 picasso = "2.8"
-room = "2.5.1"
+room = "2.8.5"
 rxJava3 = "3.0.0"
 timber = "5.0.1"
 coroutines = "1.7.3"
-media3 = "1.1.1"
-newPipeExtractor = "v0.24.6"
-navigation3 = "1.0.0-alpha01"
-kotlinxSerializationCore = "1.8.1"
-lifecycleViewmodelNav3 = "1.0.0-alpha01"
+media3 = "1.11.2"
+newPipeExtractor = "v0.24.8"
+navigation3 = "1.1.7" # 1.2.0+ needs minSdk 24
+kotlinxSerializationCore = "1.13.0"
+lifecycleViewmodelNav3 = "2.11.1"
 openFeature = "0.6.2"
-retrofit = "2.11.0"
+retrofit = "3.0.0"
 apollo = "4.4.3"
 cronetApi = "143.7445.0"
 cronetPlayServices = "18.1.1"
 
 # Local Server
 ktor = "2.3.13"
-ktorServer = "3.0.0-rc-1"
+ktorServer = "3.1.3" # 3.2.0+ pulls Netty 4.2 which needs minSdk 26
 
 # Otel
 jctools = "3.3.0"
@@ -157,7 +155,6 @@ androidXAnnotation = { module = "androidx.annotation:annotation", version.ref = 
 androidXAppCompat = { module = "androidx.appcompat:appcompat", version.ref = "androidXAppCompat" }
 androidXCarApp = { module = "androidx.car.app:app", version.ref = "androidXCar" }
 androidXCarAutomotive = { module = "androidx.car.app:app-automotive", version.ref = "androidXCar" }
-androidXCarProjected = { module = "androidx.car.app:app-projected", version.ref = "androidXCar" }
 androidXCollection = { module = "androidx.collection:collection", version.ref = "androidXCollection" }
 androidXConstraintLayout = { module = "androidx.constraintlayout:constraintlayout", version.ref = "androidXConstraintLayout" }
 androidXCore = { module = "androidx.core:core", version.ref = "androidXCore" }
@@ -177,9 +174,6 @@ androidXLegacySupportV4 = { group = "androidx.legacy", name = "legacy-support-v4
 androidXLegacySupportV13 = { group = "androidx.legacy", name = "legacy-support-v13", version.ref = "androidXLegacy" }
 daggerLib = { module = "com.google.dagger:dagger", version.ref = "dagger" }
 daggerCompiler = { module = "com.google.dagger:dagger-compiler", version.ref = "dagger" }
-googleAccompanistAppCompatTheme = { module = "com.google.accompanist:accompanist-appcompat-theme", version.ref = "googleAccompanist" }
-googleAccompanistPager = { module = "com.google.accompanist:accompanist-pager", version.ref = "googleAccompanist" }
-googleAccompanistPagerIndicators = { module = "com.google.accompanist:accompanist-pager-indicators", version.ref = "googleAccompanist" }
 googleMaterial = { module = "com.google.android.material:material", version.ref = "googleMaterial" }
 
 androidXComposeBom = { module = "androidx.compose:compose-bom", version.ref = "androidXComposeBom" }
