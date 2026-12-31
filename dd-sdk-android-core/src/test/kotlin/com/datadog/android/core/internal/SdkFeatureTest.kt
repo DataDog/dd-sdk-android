@@ -14,11 +14,13 @@ import com.datadog.android.api.feature.EventWriteScope
 import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
 import com.datadog.android.api.feature.StorageBackedFeature
+import com.datadog.android.api.feature.UploadTimingOverride
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.datastore.DataStoreHandler
 import com.datadog.android.core.configuration.BatchProcessingLevel
 import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.UploadFrequency
+import com.datadog.android.core.configuration.UploadSchedulerStrategy
 import com.datadog.android.core.internal.SdkFeature.Companion.BATCH_COUNT_METRIC_NAME
 import com.datadog.android.core.internal.SdkFeature.Companion.METER_NAME
 import com.datadog.android.core.internal.configuration.DataUploadConfiguration
@@ -258,6 +260,76 @@ internal class SdkFeatureTest {
         assertThat(abstractStorage.sdkCoreId).isEqualTo(fakeInstanceId)
         assertThat(abstractStorage.persistenceStrategyFactory)
             .isEqualTo(mockPersistenceStrategy)
+    }
+
+    @Test
+    fun `M use feature upload frequency W initialize() {feature overrides upload timing}`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeFeatureUploadFrequency = forge.aValueFrom(UploadFrequency::class.java)
+        testedFeature = createFeatureWithUploadTiming(
+            batchSize = forge.aValueFrom(BatchSize::class.java),
+            uploadFrequency = fakeFeatureUploadFrequency
+        )
+        val expectedUploadConfiguration = DataUploadConfiguration(
+            fakeFeatureUploadFrequency,
+            fakeCoreBatchProcessingLevel.maxBatchesPerUploadJob
+        )
+
+        // When
+        testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
+
+        // Then
+        val dataUploadTask = (testedFeature.uploadScheduler as DataUploadScheduler).runnable as DataUploadTask
+        val uploadSchedulerStrategy = dataUploadTask.uploadSchedulerStrategy as DefaultUploadSchedulerStrategy
+        assertThat(uploadSchedulerStrategy.uploadConfiguration).isEqualTo(expectedUploadConfiguration)
+    }
+
+    @Test
+    fun `M use custom upload scheduler strategy W initialize() {feature overrides upload timing}`(
+        forge: Forge
+    ) {
+        // Given
+        val mockUploadSchedulerStrategy = mock<UploadSchedulerStrategy>()
+        whenever(coreFeature.mockInstance.customUploadSchedulerStrategy) doReturn mockUploadSchedulerStrategy
+        testedFeature = createFeatureWithUploadTiming(
+            batchSize = forge.aValueFrom(BatchSize::class.java),
+            uploadFrequency = forge.aValueFrom(UploadFrequency::class.java)
+        )
+
+        // When
+        testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
+
+        // Then
+        val dataUploadTask = (testedFeature.uploadScheduler as DataUploadScheduler).runnable as DataUploadTask
+        assertThat(dataUploadTask.uploadSchedulerStrategy).isSameAs(mockUploadSchedulerStrategy)
+    }
+
+    @Test
+    fun `M use feature batch size W initialize() {feature overrides upload timing}`(
+        forge: Forge
+    ) {
+        // Given
+        val fakeFeatureBatchSize = forge.aValueFrom(BatchSize::class.java)
+        testedFeature = createFeatureWithUploadTiming(
+            batchSize = fakeFeatureBatchSize,
+            uploadFrequency = forge.aValueFrom(UploadFrequency::class.java)
+        )
+        whenever(coreFeature.mockInstance.buildFilePersistenceConfig())
+            .thenReturn(FilePersistenceConfig(recentDelayMs = fakeCoreBatchSize.windowDurationMs))
+
+        // When
+        testedFeature.initialize(appContext.mockInstance, fakeInstanceId)
+
+        // Then
+        val consentAwareStorage = testedFeature.storage as ConsentAwareStorage
+        assertThat(consentAwareStorage.filePersistenceConfig.recentDelayMs)
+            .isEqualTo(fakeFeatureBatchSize.windowDurationMs)
+        val grantedFileOrchestrator = consentAwareStorage.grantedOrchestrator as BatchFileOrchestrator
+        val pendingFileOrchestrator = consentAwareStorage.pendingOrchestrator as BatchFileOrchestrator
+        assertThat(grantedFileOrchestrator.config.recentDelayMs).isEqualTo(fakeFeatureBatchSize.windowDurationMs)
+        assertThat(pendingFileOrchestrator.config.recentDelayMs).isEqualTo(fakeFeatureBatchSize.windowDurationMs)
     }
 
     @Test
@@ -843,6 +915,26 @@ internal class SdkFeatureTest {
     }
 
     // endregion
+
+    private fun createFeatureWithUploadTiming(
+        batchSize: BatchSize,
+        uploadFrequency: UploadFrequency
+    ): SdkFeature {
+        val mockFeature = mock<TimedStorageBackedFeature>()
+        whenever(mockFeature.name) doReturn fakeFeatureName
+        whenever(mockFeature.requestFactory) doReturn mock()
+        whenever(mockFeature.storageConfiguration) doReturn fakeStorageConfiguration
+        whenever(mockFeature.batchSize) doReturn batchSize
+        whenever(mockFeature.uploadFrequency) doReturn uploadFrequency
+        return SdkFeature(
+            coreFeature = coreFeature.mockInstance,
+            contextProvider = mockContextProvider,
+            wrappedFeature = mockFeature,
+            internalLogger = mockInternalLogger
+        )
+    }
+
+    private interface TimedStorageBackedFeature : StorageBackedFeature, UploadTimingOverride
 
     companion object {
         val appContext = ApplicationContextTestConfiguration(Application::class.java)

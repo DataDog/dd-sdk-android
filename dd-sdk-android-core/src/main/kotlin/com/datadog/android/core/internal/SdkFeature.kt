@@ -17,9 +17,11 @@ import com.datadog.android.api.feature.Feature
 import com.datadog.android.api.feature.FeatureEventReceiver
 import com.datadog.android.api.feature.FeatureScope
 import com.datadog.android.api.feature.StorageBackedFeature
+import com.datadog.android.api.feature.UploadTimingOverride
 import com.datadog.android.api.net.RequestFactory
 import com.datadog.android.api.storage.FeatureStorageConfiguration
 import com.datadog.android.api.storage.datastore.DataStoreHandler
+import com.datadog.android.core.configuration.BatchSize
 import com.datadog.android.core.configuration.UploadSchedulerStrategy
 import com.datadog.android.core.internal.configuration.DataUploadConfiguration
 import com.datadog.android.core.internal.data.upload.DataFlusher
@@ -111,7 +113,9 @@ internal class SdkFeature(
         }
 
         if (wrappedFeature is StorageBackedFeature) {
-            val uploadFrequency = coreFeature.uploadFrequency
+            val uploadTimingOverride = wrappedFeature as? UploadTimingOverride
+            val uploadFrequency = uploadTimingOverride?.uploadFrequency ?: coreFeature.uploadFrequency
+            val batchSize = uploadTimingOverride?.batchSize ?: coreFeature.batchSize
             val batchProcessingLevel = coreFeature.batchProcessingLevel
 
             val dataUploadConfiguration = DataUploadConfiguration(
@@ -122,6 +126,7 @@ internal class SdkFeature(
                 ?: DefaultUploadSchedulerStrategy(dataUploadConfiguration)
             storage = prepareStorage(
                 dataUploadConfiguration,
+                batchSize,
                 wrappedFeature,
                 context,
                 instanceId,
@@ -315,6 +320,7 @@ internal class SdkFeature(
 
     private fun prepareStorage(
         dataUploadConfiguration: DataUploadConfiguration?,
+        batchSize: BatchSize,
         wrappedFeature: StorageBackedFeature,
         context: Context,
         instanceId: String,
@@ -322,7 +328,7 @@ internal class SdkFeature(
     ): Storage {
         val storageConfiguration = wrappedFeature.storageConfiguration
         return if (persistenceStrategyFactory == null) {
-            val recentDelayMs = coreFeature.batchSize.windowDurationMs
+            val recentDelayMs = batchSize.windowDurationMs
             val filePersistenceConfig = coreFeature.buildFilePersistenceConfig().copy(
                 maxBatchSize = storageConfiguration.maxBatchSize,
                 maxItemSize = storageConfiguration.maxItemSize,

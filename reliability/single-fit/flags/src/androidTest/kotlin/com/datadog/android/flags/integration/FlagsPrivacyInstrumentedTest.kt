@@ -39,6 +39,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -181,6 +182,27 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     }
 
     @Test
+    fun mustUploadExposureWithoutFlush_whenSdkUsesLargeBatchesAndRareUploads() {
+        // Given
+        val exposureFlagKey = startWithExposureFlag(
+            TrackingConsent.GRANTED,
+            batchSize = BatchSize.LARGE,
+            uploadFrequency = UploadFrequency.RARE
+        )
+
+        // When
+        assertTrue(booleanValue(exposureFlagKey))
+        val upload = exposureUploads.poll(EXPOSURE_UPLOAD_BUDGET_MS, TimeUnit.MILLISECONDS)
+
+        // Then
+        assertNotNull("No exposure upload within $EXPOSURE_UPLOAD_BUDGET_MS ms", upload)
+        assertEquals(
+            listOf(exposureFlagKey),
+            events(checkNotNull(upload)).map { it.getJSONObject("flag").getString("key") }
+        )
+    }
+
+    @Test
     fun mustDeliverBufferedExposure_whenPendingConsentBecomesGranted() {
         // Given
         val exposureFlagKey = startWithExposureFlag(TrackingConsent.PENDING)
@@ -288,10 +310,14 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
         assertRestoredConsent(true, "\uDC00", null)
     }
 
-    private fun startWithExposureFlag(consent: TrackingConsent): String {
+    private fun startWithExposureFlag(
+        consent: TrackingConsent,
+        batchSize: BatchSize = BatchSize.SMALL,
+        uploadFrequency: UploadFrequency = UploadFrequency.FREQUENT
+    ): String {
         val key = forge.anAlphabeticalString()
         assignmentBody.set(assignments(consent = false, logExposures = true, enabledKey = key))
-        startSdk(consent = consent)
+        startSdk(consent = consent, batchSize = batchSize, uploadFrequency = uploadFrequency)
         refresh()
         return key
     }
@@ -344,11 +370,13 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
     private fun startSdk(
         trackEvaluations: Boolean = true,
         flushIntervalMs: Long = 60_000,
-        consent: TrackingConsent = TrackingConsent.GRANTED
+        consent: TrackingConsent = TrackingConsent.GRANTED,
+        batchSize: BatchSize = BatchSize.SMALL,
+        uploadFrequency: UploadFrequency = UploadFrequency.FREQUENT
     ) {
         val config = Configuration.Builder("pub00000000000000000000000000000000", "instrumented", "privacy")
-            .setBatchSize(BatchSize.SMALL)
-            .setUploadFrequency(UploadFrequency.FREQUENT)
+            .setBatchSize(batchSize)
+            .setUploadFrequency(uploadFrequency)
             .apply { _InternalProxy.allowClearTextHttp(this) }
             .build()
         sdkCore = Datadog.initialize(
@@ -442,6 +470,9 @@ internal class FlagsPrivacyInstrumentedTest(private val useOpenFeature: Boolean)
 
     companion object {
         private const val WAIT_MS = 60_000L
+
+        // The SDK-wide LARGE batches and RARE uploads alone would hold the exposure for at least 36 s.
+        private const val EXPOSURE_UPLOAD_BUDGET_MS = 15_000L
         private const val UNICODE_KEY = "café-\uD83D\uDE00"
         private const val HASHED_UNICODE_KEY = "sha256_8b6ed8e437d3dd3fe8b31c664aaa82cb983764a56c2f81cb7d5319d011e9895d"
         private const val TARGETING_KEY = "jane.doe@datadoghq.com"

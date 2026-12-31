@@ -16,7 +16,10 @@ import com.datadog.android.api.InternalLogger
 import com.datadog.android.api.feature.Feature.Companion.FLAGS_FEATURE_NAME
 import com.datadog.android.api.feature.FeatureSdkCore
 import com.datadog.android.api.feature.StorageBackedFeature
+import com.datadog.android.api.feature.UploadTimingOverride
 import com.datadog.android.api.storage.FeatureStorageConfiguration
+import com.datadog.android.core.configuration.BatchSize
+import com.datadog.android.core.configuration.UploadFrequency
 import com.datadog.android.core.internal.utils.scheduleSafe
 import com.datadog.android.flags.ExperimentationOptOutMode
 import com.datadog.android.flags.FlagsClient
@@ -53,7 +56,7 @@ internal typealias LogWithPolicy = (String, InternalLogger.Level) -> Unit
 internal class FlagsFeature(
     private val sdkCore: FeatureSdkCore,
     internal val flagsConfiguration: FlagsConfiguration
-) : StorageBackedFeature, TrackingConsentProviderCallback {
+) : StorageBackedFeature, UploadTimingOverride, TrackingConsentProviderCallback {
 
     @Volatile
     internal var processor: EventsProcessor = NoOpEventsProcessor()
@@ -94,6 +97,12 @@ internal class FlagsFeature(
     // region Storage Feature
 
     override val storageConfiguration = FeatureStorageConfiguration.DEFAULT
+
+    // Exposures from short sessions must reach the intake before the app goes away, or
+    // experiments can show a sample ratio mismatch. Exposures are deduplicated and low volume.
+    override val batchSize = BatchSize.SMALL
+
+    override val uploadFrequency = UploadFrequency.FREQUENT
 
     override val requestFactory =
         ExposuresRequestFactory(
