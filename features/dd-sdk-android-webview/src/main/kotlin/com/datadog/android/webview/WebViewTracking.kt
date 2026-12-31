@@ -253,6 +253,11 @@ object WebViewTracking {
         }
     }
 
+    // Register eagerly when native RUM is present (matching WebViewRumFeature, WebViewLogsFeature,
+    // and WebViewReplayFeature) so persisted web_profiling batches from previous sessions are
+    // recovered for upload on restart and included in Datadog.clearAllData(), and feature
+    // initialization/teardown stays coordinated with the SDK lifecycle (Datadog.stopInstance())
+    // rather than racing from a bridge worker thread.
     private fun resolveProfilingFeature(sdkCore: FeatureSdkCore): WebViewProfilingFeature? {
         (
             sdkCore.getFeature(Feature.WEB_PROFILING_FEATURE_NAME)
