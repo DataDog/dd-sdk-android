@@ -15,6 +15,7 @@ package com.datadog.android.api.context
  * @property serverTimeOffsetMs the difference between server time and device time, relative
  * to the device time (milliseconds)
  */
+@Suppress("ForbiddenPublicDataClass")
 data class TimeInfo(
     val deviceTimeNs: Long,
     val serverTimeNs: Long,

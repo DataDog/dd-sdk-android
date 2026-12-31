@@ -12,6 +12,7 @@ package com.datadog.android.core.configuration
  * @param onItemDropped called when an item is dropped because of this backpressure strategy
  * @param backpressureMitigation the mitigation to use when reaching the capacity
  */
+@Suppress("ForbiddenPublicDataClass")
 data class BackPressureStrategy(
     val capacity: Int,
     val onThresholdReached: () -> Unit,

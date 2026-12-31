@@ -37,6 +37,7 @@ import com.datadog.android.privacy.TrackingConsent
  * @property featuresContext agnostic dictionary with information from all features registered to
  * the parent SDK instance
  */
+@Suppress("ForbiddenPublicDataClass")
 data class DatadogContext(
     val site: DatadogSite,
     val clientToken: String,

@@ -30,6 +30,7 @@ import kotlin.jvm.Throws
  * @property strength the strength of the signal (the unit depends on the type of the signal)
  * @property cellularTechnology the type of cellular technology if known (e.g.: GPRS, LTE, 5G)
  */
+@Suppress("ForbiddenPublicDataClass")
 data class NetworkInfo(
     val connectivity: Connectivity = Connectivity.NETWORK_NOT_CONNECTED,
     val carrierName: String? = null,

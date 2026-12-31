@@ -6,6 +6,7 @@
 
 import com.datadog.gradle.config.configureDetekt
 import dev.detekt.gradle.Detekt
+import org.gradle.api.artifacts.VersionCatalogsExtension
 
 plugins {
     id("dev.detekt")
@@ -13,8 +14,11 @@ plugins {
 
 configureDetekt()
 
+val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+
 dependencies {
     detektPlugins(project(":tools:detekt"))
+    detektPlugins(libs.findLibrary("detektRulesLibraries").get())
 }
 
 detekt {

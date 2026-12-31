@@ -140,10 +140,69 @@ Exception for shared SDK internals: `dd-sdk-android-internal` is an `implementat
 - Expose collections as Kotlin read-only types (`List`, `Map`), e.g. via `toList()`. Don't return `Collections.unmodifiableList(...)`: it surfaces as `java.util.List` with mutators that throw `UnsupportedOperationException` at runtime.
 - Return empty collections instead of nullable collections. Prefer a NoOp implementation over a nullable type. Avoid unneeded default arguments.
 - Changing a public signature, nullability or a data class shape is a breaking change. Flag it explicitly and prefer deprecate-and-alias. Also consider cross-platform consumers such as Flutter, React Native and KMP.
-- Avoid `data class` in public API unless needed (`copy` becomes part of the ABI).
 - New public APIs should be consistent with the iOS SDK. If you can't verify iOS parity, say so in the PR description as an open question.
 - Drop words the scope already implies (e.g., no `Rum` prefix inside RUM APIs).
 - In cross-platform setups, `DatadogContext.sdkVersion` is the version of the host SDK (React Native, Flutter, Unity, …), not of `dd-sdk-android`; use `DatadogContext.source` to identify the platform. Don't pair `sdkVersion` with a hard-coded `dd-sdk-android` name, and don't make native behavior depend on which cross-platform SDK wraps it unless the feature requires it.
+
+### Data classes in public API
+
+There must be no data classes in the public API of the SDK that can be used by the customers. With the following exceptions:
+1. data classes annotated by `@InternalApi` annotation.
+2. data classes inside the `dd-sdk-android-internal` module.
+
+The rule above is checked by the `ForbiddenPublicDataClass` Detekt rule.
+
+If you want to create a class in the public API of the SDK that acts as a data model, you can use the following pattern:
+```kotlin
+class PublicPoint private constructor(
+    val x: Long,
+    val y: Long?
+) {
+    
+    override fun equals(other: Any?): Boolean {
+        //...
+    }
+
+    override fun hashCode(): Int {
+        //...
+    }
+    
+    class Builder(
+        @set:JvmSynthetic
+        var x: Long,
+    ) {
+        @set:JvmSynthetic
+        var y: Long? = null
+    
+        fun setX(x: Long): Builder {
+            this.x = x
+            return this
+        }
+        
+        fun setY(y: Long?): Builder {
+            this.y = y
+            return this
+        }
+        
+        fun build(): PublicPoint = PublicPoint(
+            x = x,
+            y = y
+        )
+    }
+    
+    companion object {
+        @JvmSynthetic
+        operator fun invoke(
+            x: Long,
+            initializer: Builder.() -> Unit,
+        ): PublicPoint = Builder(
+            x = x,
+        ).apply(initializer).build()
+    }
+}
+```
+
+Add `equals`, `hashCode`, `operator fun invoke` only if considered necessary in a given situation, sometimes a class with a private constructor and a builder is enough. 
 
 ## Threading
 

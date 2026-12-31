@@ -10,7 +10,7 @@ package com.datadog.android.core.feature.event
  * Thread information to be propagated on the message bus to the features doing crash reporting.
  * Is not a part of official API.
  */
-@Suppress("UndocumentedPublicClass", "UndocumentedPublicProperty")
+@Suppress("UndocumentedPublicClass", "UndocumentedPublicProperty", "ForbiddenPublicDataClass")
 data class ThreadDump(
     val name: String,
     val state: String,

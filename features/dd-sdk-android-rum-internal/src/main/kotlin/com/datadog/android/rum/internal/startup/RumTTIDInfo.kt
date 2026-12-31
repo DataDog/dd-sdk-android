@@ -16,6 +16,7 @@
 
 package com.datadog.android.rum.internal.startup
 
+@Suppress("ForbiddenPublicDataClass")
 data class RumTTIDInfo(
     val scenario: RumStartupScenario,
     val durationNs: Long,

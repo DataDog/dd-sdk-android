@@ -16,6 +16,7 @@ import com.datadog.android.sessionreplay.utils.GlobalBounds
  * @param screenDensity current screen density
  * @param themeColor application theme color
  */
+@Suppress("ForbiddenPublicDataClass")
 data class SystemInformation(
     val screenBounds: GlobalBounds,
     val screenOrientation: Int = Configuration.ORIENTATION_UNDEFINED,

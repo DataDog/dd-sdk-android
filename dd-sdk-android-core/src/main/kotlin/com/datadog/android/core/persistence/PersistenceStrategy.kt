@@ -46,6 +46,7 @@ interface PersistenceStrategy {
      * @property metadata the metadata attached to the batch
      * @property events the list of events in the batch
      */
+    @Suppress("ForbiddenPublicDataClass")
     data class Batch(
         val batchId: String,
         val metadata: ByteArray? = null,

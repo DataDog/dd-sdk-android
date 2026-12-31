@@ -16,6 +16,7 @@ package com.datadog.android.api.net
  * @property body Request payload.
  * @property contentType Content type of the request, if needed.
  */
+@Suppress("ForbiddenPublicDataClass")
 data class Request(
     val id: String,
     val description: String,
