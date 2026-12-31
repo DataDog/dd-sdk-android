@@ -22,6 +22,7 @@ import android.graphics.drawable.StateListDrawable
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import com.datadog.android.api.InternalLogger
 import com.datadog.android.internal.sessionreplay.composition.CapturedBounds
@@ -58,6 +59,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doNothing
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -841,6 +843,51 @@ internal class ViewForegroundCaptureTest {
                 verify(stubView).onDrawForeground(canvases.constructed().single())
                 verify(stubDrawable, never()).draw(any())
                 verify(mockBitmap).recycle()
+            }
+        }
+    }
+
+    @Test
+    fun `M draw the kept foreground W rasterize {Material foreground subclass overrides onDrawForeground}`(
+        @IntForgery(min = 1, max = 500) fakeWidth: Int,
+        @IntForgery(min = 1, max = 500) fakeHeight: Int,
+        @IntForgery(min = 1, max = 0xFF) fakeAlpha: Int,
+        @IntForgery(min = 0, max = 0xFFFFFF) fakeRgb: Int
+    ) {
+        // Given
+        val stubDrawable: Drawable = mock()
+        val stubView = stubbed(
+            mock<ForegroundLinearLayoutWithCustomOnDrawForeground>(),
+            stubDrawable,
+            fakeWidth,
+            fakeHeight
+        )
+        var painted = false
+        whenever(stubDrawable.draw(any())).thenAnswer {
+            painted = true
+            null
+        }
+        val mockBitmap = bitmap(
+            isPainted = { painted },
+            paintedPixel = (fakeAlpha shl ALPHA_SHIFT_ANDROID) or fakeRgb
+        )
+        mockStatic(Bitmap::class.java).use { bitmapFactory ->
+            bitmapFactory.`when`<Bitmap> { Bitmap.createBitmap(fakeWidth, fakeHeight, Bitmap.Config.ARGB_8888) }
+                .thenReturn(mockBitmap)
+            mockConstruction(Canvas::class.java).use { canvases ->
+                // When
+                val fakeResult = DefaultViewForegroundRasterizer(mock()).rasterize(stubView)
+
+                // Then
+                assertThat(fakeResult).isSameAs(mockBitmap)
+                val mockCanvas = canvases.constructed().single()
+                inOrder(stubView, stubDrawable) {
+                    verify(stubView).onDrawForeground(mockCanvas)
+                    verify(stubDrawable).draw(mockCanvas)
+                }
+                verify(stubDrawable, never()).setBounds(any(), any(), any(), any())
+                verify(stubDrawable, never()).setBounds(any<Rect>())
+                verify(stubView, never()).draw(any())
             }
         }
     }
@@ -1633,6 +1680,76 @@ internal class ViewForegroundOutlineCaptureTest {
     }
 
     @Test
+    fun `M capture unclipped W capture { software layer ancestor }`(
+        @BoolForgery fakeDirectParent: Boolean
+    ) {
+        // Given
+        val mockWireframe: CapturedWireframe = mock()
+        val mockSoftwareAncestor: ViewGroup = mock()
+        whenever(mockSoftwareAncestor.layerType).thenReturn(View.LAYER_TYPE_SOFTWARE)
+        if (fakeDirectParent) {
+            whenever(stubView.parent).thenReturn(mockSoftwareAncestor)
+        } else {
+            val mockIntermediateParent: ViewGroup = mock()
+            whenever(mockIntermediateParent.layerType).thenReturn(View.LAYER_TYPE_NONE)
+            whenever(mockIntermediateParent.parent).thenReturn(mockSoftwareAncestor)
+            whenever(stubView.parent).thenReturn(mockIntermediateParent)
+        }
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockPixelCapture.captureDecoration(any(), any(), any(), any(), any())).thenAnswer {
+            it.getArgument<() -> Bitmap?>(4).invoke()
+            mockWireframe
+        }
+
+        // When
+        val result = testedCapture.capture(stubView, fakeContext)
+
+        // Then
+        assertThat(checkNotNull(result).wireframe).isSameAs(mockWireframe)
+        verifyNoInteractions(mockProvider)
+        verify(mockRasterizer).rasterize(stubView)
+        verify(mockRasterizer, never()).rasterize(any(), any())
+    }
+
+    @Test
+    fun `M capture clipped W capture { own software layer without software ancestor }`(
+        @FloatForgery(min = 1f, max = 50f) fakeRadius: Float
+    ) {
+        // Given
+        val mockWireframe: CapturedWireframe = mock()
+        val mockParent: ViewGroup = mock()
+        whenever(mockParent.layerType).thenReturn(View.LAYER_TYPE_NONE)
+        whenever(stubView.layerType).thenReturn(View.LAYER_TYPE_SOFTWARE)
+        whenever(stubView.parent).thenReturn(mockParent)
+        whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
+        whenever(mockPixelCapture.captureDecoration(any(), any(), any(), any(), any())).thenAnswer {
+            it.getArgument<() -> Bitmap?>(4).invoke()
+            mockWireframe
+        }
+        mockConstruction(Outline::class.java) { outline, _ ->
+            whenever(outline.canClip()).thenReturn(true)
+            whenever(outline.getRect(any())).thenAnswer {
+                val rect = it.getArgument<Rect>(0)
+                rect.left = 0
+                rect.top = 0
+                rect.right = fakeWidth
+                rect.bottom = fakeHeight
+                true
+            }
+            whenever(outline.radius).thenReturn(fakeRadius)
+        }.use { outlines ->
+            // When
+            val result = testedCapture.capture(stubView, fakeContext)
+
+            // Then
+            assertThat(checkNotNull(result).wireframe).isSameAs(mockWireframe)
+            verify(mockProvider).getOutline(stubView, outlines.constructed().single())
+            verify(mockRasterizer).rasterize(eq(stubView), any())
+            verify(mockRasterizer, never()).rasterize(stubView)
+        }
+    }
+
+    @Test
     fun `M omit an uncapturable foreground W capture { outline has no readable rectangle }`() {
         // Given
         whenever(stubSdkVersion.isAtLeastN).thenReturn(true)
@@ -1772,10 +1889,19 @@ internal class ForwardingForegroundView(context: Context) : View(context) {
 
 internal class CustomForegroundView(context: Context) : View(context) {
     override fun getForeground(): Drawable? = super.getForeground()
+
+    override fun draw(canvas: Canvas) = super.draw(canvas)
+}
+
+internal class ForegroundLinearLayoutWithCustomOnDrawForeground(context: Context) :
+    ForegroundLinearLayout(context) {
+    override fun onDrawForeground(canvas: Canvas) = super.onDrawForeground(canvas)
 }
 
 internal class SuppressingForegroundView(context: Context) : View(context) {
     override fun getForeground(): Drawable? = super.getForeground()
+
+    override fun draw(canvas: Canvas) = super.draw(canvas)
 
     override fun onDrawForeground(canvas: Canvas) = Unit
 }

@@ -32,11 +32,14 @@ internal class ViewOutlineClip private constructor(val bounds: Rect, val radius:
 
     companion object {
         // Outline only exposes rectangles and rounded rectangles through the public geometry getters.
-        // Android only clips to outlines on hardware-accelerated windows; software-rendered windows ignore them.
+        // Android ignores clipToOutline on software-rendered windows and for descendants drawn into an ancestor's
+        // software layer bitmap, while still applying a view's own outline clip when compositing its own layer.
         @UiThread
         @Suppress("UnsafeThirdPartyFunctionCall") // Owned outline and rect; the caller guards the app provider.
         fun read(view: View, provider: ViewOutlineProvider, sdkVersion: BuildSdkVersionProvider): Result {
-            if (view.isAttachedToWindow && !view.isHardwareAccelerated) return Result.None
+            if ((view.isAttachedToWindow && !view.isHardwareAccelerated) || view.hasSoftwareLayerAncestor()) {
+                return Result.None
+            }
             val outline = Outline()
             provider.getOutline(view, outline)
             return if (outline.isEmpty || !outline.canClip()) {
@@ -53,6 +56,15 @@ internal class ViewOutlineClip private constructor(val bounds: Rect, val radius:
                     Result.Unsupported
                 }
             }
+        }
+
+        private fun View.hasSoftwareLayerAncestor(): Boolean {
+            var ancestor = parent as? View
+            while (ancestor != null) {
+                if (ancestor.layerType == View.LAYER_TYPE_SOFTWARE) return true
+                ancestor = ancestor.parent as? View
+            }
+            return false
         }
     }
 }
