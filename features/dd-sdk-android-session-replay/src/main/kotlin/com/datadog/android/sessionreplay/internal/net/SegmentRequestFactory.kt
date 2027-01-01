@@ -27,15 +27,15 @@ internal class SegmentRequestFactory(
         batchData: List<RawBatchEvent>,
         batchMetadata: ByteArray?
     ): Request {
-        val serializedSegmentPair = batchToSegmentsMapper.map(context, batchData.map { it.data })
-        if (serializedSegmentPair.isEmpty()) {
+        val serializedSegments = batchToSegmentsMapper.map(context, batchData.map { it.data })
+        if (serializedSegments.isEmpty()) {
             @Suppress("ThrowingInternalException")
             throw InvalidPayloadFormatException(
                 "The payload format was broken and an upload" +
                     " request could not be created"
             )
         }
-        val body = segmentRequestBodyFactory.create(serializedSegmentPair)
+        val body = segmentRequestBodyFactory.create(serializedSegments)
         return resolveRequest(context, body)
     }
 

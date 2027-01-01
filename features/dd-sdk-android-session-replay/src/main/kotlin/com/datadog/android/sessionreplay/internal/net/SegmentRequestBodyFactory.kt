@@ -6,40 +6,26 @@
 
 package com.datadog.android.sessionreplay.internal.net
 
-import com.datadog.android.sessionreplay.model.MobileSegment
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.BufferedWriter
-import java.io.OutputStreamWriter
+import java.io.OutputStream
 
 internal class SegmentRequestBodyFactory(
     private val compressor: BytesCompressor = BytesCompressor()
 ) {
 
     @Suppress("UnsafeThirdPartyFunctionCall") // Caught in the caller
-    fun create(serializedSegmentsPairs: List<Pair<MobileSegment, JsonObject>>): RequestBody {
+    fun create(serializedSegments: List<SerializedSegment>): RequestBody {
         val multipartBody = MultipartBody.Builder().setType(MultipartBody.FORM)
         val metadata = JsonArray()
-        serializedSegmentsPairs.forEachIndexed { index, segment ->
-            // because of the way the compressed segments are concatenated in order to be
-            // decompressed when retrieved by the player,
-            // we need to add a new line at the end of each segment
+        serializedSegments.forEachIndexed { index, serializedSegment ->
             val compressedSegment = compressor.compressStream { outputStream ->
-                val writer = BufferedWriter(
-                    OutputStreamWriter(outputStream, Charsets.UTF_8),
-                    WRITER_BUFFER_SIZE_BYTES
-                )
-                SEGMENT_JSON_GSON.toJson(segment.second, writer)
-                writer.write('\n'.code)
-                writer.flush()
+                writeSegment(serializedSegment, outputStream)
             }
-            val segmentAsJson = segment.first.toJson().asJsonObject.apply {
+            val segmentAsJson = serializedSegment.segment.toJson().asJsonObject.apply {
                 addProperty(COMPRESSED_SEGMENT_SIZE_FORM_KEY, compressedSegment.data.size)
                 addProperty(RAW_SEGMENT_SIZE_FORM_KEY, compressedSegment.rawSize)
             }
@@ -60,18 +46,29 @@ internal class SegmentRequestBodyFactory(
         return multipartBody.build()
     }
 
-    companion object {
-        // Matches JsonElement.toString() formatting: htmlSafe = false, serializeNulls = true,
-        // and lenient = true (applied by Gson.toJson(JsonElement, JsonWriter)).
-        private val SEGMENT_JSON_GSON: Gson by lazy(LazyThreadSafetyMode.PUBLICATION) {
-            GsonBuilder()
-                .disableHtmlEscaping()
-                .serializeNulls()
-                .create()
+    /**
+     * Copies the serialized records as they are into the segment JSON, since parsing them would
+     * take a lot of memory.
+     */
+    @Suppress("UnsafeThirdPartyFunctionCall") // Caught in the caller
+    private fun writeSegment(serializedSegment: SerializedSegment, outputStream: OutputStream) {
+        val segmentWithoutRecords = serializedSegment.segment.toJson().asJsonObject.apply {
+            remove(BatchesToSegmentsMapper.RECORDS_KEY)
         }
+        val segmentStart = segmentWithoutRecords.toString().removeSuffix("}") +
+            ",\"${BatchesToSegmentsMapper.RECORDS_KEY}\":["
+        outputStream.write(segmentStart.toByteArray(Charsets.UTF_8))
+        serializedSegment.records.forEachIndexed { index, record ->
+            if (index > 0) outputStream.write(','.code)
+            outputStream.write(record.source, record.startIndex, record.endIndex - record.startIndex)
+        }
+        // because of the way the compressed segments are concatenated in order to be
+        // decompressed when retrieved by the player,
+        // we need to add a new line at the end of each segment
+        outputStream.write("]}\n".toByteArray(Charsets.UTF_8))
+    }
 
-        private const val WRITER_BUFFER_SIZE_BYTES = 8 * 1024
-
+    companion object {
         internal const val BINARY_FILENAME_PREFIX = "file"
         internal const val BLOB_FILENAME = "blob"
         internal const val EVENT_NAME_FORM_KEY = "event"
